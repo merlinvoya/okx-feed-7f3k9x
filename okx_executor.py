@@ -48,6 +48,11 @@ v2.0（2026-11-30 晚，老板指令“好好处理下”——终结手动粘�
     校验不过继续跑旧版。老板不用再粘更新命令
   - 同步失败只记日志（节流），绝不影响下单主循环
 
+v2.0.4（2026-12-01 凌晨，老板指令“不应该是直接下吗”）：
+  - 计划加 "market": true 时走市价直接成交：按现价折算张数、ordType=market 不带 px，
+    止盈止损仍按计划绝对价挂 attachAlgoOrds；不带该字段的计划行为与旧版完全一致
+    （轮次单照旧限价 post-only 保 maker，本字段只给盘外 ad-hoc 直下用）
+
 v2.0.3（2026-11-30 深夜，老板点选“两个都改”——去死板）：
   - 单日预算改“在场风险＋今日已实现亏损”口径：单子了结自动释放预算占用
     （旧口径只进不出，赢了的单也占着预算）；已实现亏损从 OKX 持仓历史取真实数，
@@ -87,7 +92,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.3"
+VERSION = "2.0.4"
 SELF_PATH = os.path.abspath(__file__)
 # 喂单仓库（公开，只放交易计划与脚本本身，无任何密钥/账户信息）；双源互为备份
 FEED_BASES = [
@@ -205,6 +210,15 @@ class OkxClient:
             r = self.request("GET", "/api/v5/account/balance?ccy=USDT")
             det = (r["data"][0].get("details") or [{}])[0]
             v = det.get("availBal")
+            return float(v) if v not in (None, "") else None
+        except Exception:
+            return None
+
+    def last_price(self, inst_id):
+        """最新成交价（市价单折算张数用）；读不到返回 None，调用方回退计划 entry"""
+        try:
+            r = self.request("GET", f"/api/v5/market/ticker?instId={inst_id}", signed=False)
+            v = (r.get("data") or [{}])[0].get("last")
             return float(v) if v not in (None, "") else None
         except Exception:
             return None
@@ -343,6 +357,7 @@ class Executor:
         lever = int(o.get("leverage", 5))
         margin = float(o["margin_usdt"])
         entry = float(o["entry"])
+        market = bool(o.get("market"))  # v2.0.4：市价直下（盘外 ad-hoc 专用）
 
         cap = float(self.cfg.get("max_margin_per_order_usdt", 25))
         if margin > cap:
@@ -369,7 +384,12 @@ class Executor:
         self.client.set_leverage(inst, lever, pos_side)
 
         notional = margin * lever
-        total_contracts = round_step((notional / entry) / ct_val, lot)
+        ref_entry = entry
+        if market:
+            live = self.client.last_price(inst)
+            if live:
+                ref_entry = live
+        total_contracts = round_step((notional / ref_entry) / ct_val, lot)
         if total_contracts < min_sz:
             raise SkipPlan(f"名义 {notional}U 折合 {total_contracts} 张 < 最小 {min_sz} 张")
         # v1.2：不分仓，整单一次下，止盈挂 TP1（与试验结算口径一致），TP2 不用
@@ -379,8 +399,7 @@ class Executor:
             "tdMode": "isolated",
             "side": side,
             "posSide": pos_side,
-            "ordType": "post_only",
-            "px": fmt_px(entry, tick),
+            "ordType": "market" if market else "post_only",
             "sz": f"{total_contracts:g}",
             # OKX 的 clOrdId 只许字母数字，连字符会报 51000 Parameter clOrdId error
             "clOrdId": re.sub(r"[^A-Za-z0-9]", "", f"{o['id']}tp1")[:32],
@@ -391,10 +410,13 @@ class Executor:
                 "slOrdPx": "-1",
             }],
         }
+        if not market:
+            body["px"] = fmt_px(entry, tick)
         r = self.client.place_order(body)
         d = (r.get("data") or [{}])[0]
         if r.get("code") == "0" and d.get("ordId"):
-            log(f"已下单 {o['id']}：{inst} {o['direction']} 入场 {entry} "
+            log(f"已下单 {o['id']}：{inst} {o['direction']} "
+                f"{'市价' if market else '限价'} 入场 {ref_entry} "
                 f"止损 {o['stop']} 止盈 {tp} 张数 {total_contracts} ordId={d['ordId']}")
             self.state["placed"].append({
                 "plan_id": o["id"], "inst": inst, "ordId": d["ordId"],
@@ -773,6 +795,8 @@ def _selftest_inner():
                 return {"code": "0", "data": [{"posMode": "long_short_mode"}]}
             if "candles" in path:
                 return {"code": "0", "data": [["0", "0.02", "0.021", "0.016", "0.0165", "1", "1", "1", "1"]]}
+            if "market/ticker" in path:
+                return {"code": "0", "data": [{"last": "0.30"}]}
             return {"code": "0", "data": [{"ordId": "X1"}]}
 
     ex.client = Fake(cfg)
@@ -784,6 +808,15 @@ def _selftest_inner():
     assert len(posts) == 1, f"v1.2 应整单一次下，实际 {len(posts)}"
     b0 = posts[0][2]
     assert b0["ordType"] == "post_only" and b0["attachAlgoOrds"][0]["slTriggerPx"] == "0.2795", b0
+    # v2.0.4 市价直下：ordType=market、不带 px、止盈止损仍按计划绝对价挂
+    calls.clear()
+    mplan = dict(plan, id="T1M", market=True)
+    assert ex.place_plan(mplan), "市价单自测失败"
+    mposts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    assert len(mposts) == 1, f"市价应整单一次下，实际 {len(mposts)}"
+    mb = mposts[0][2]
+    assert mb["ordType"] == "market" and "px" not in mb, mb
+    assert mb["attachAlgoOrds"][0]["tpTriggerPx"] == "0.3415", mb
     cond = dict(plan, id="T2", kind="conditional", direction="short",
                 entry=0.01687, stop=0.01885, take_profit=0.01285, take_profit2=0.01093,
                 trigger_price=0.01687)
