@@ -9,7 +9,7 @@ OKX 本地自动执行脚本（跑在老板自己的设备上，密钥只存在�
   - 条件单：轮询 15m 已收盘 K 线，收盘价满足触发条件后才按正式单方式下单
     （注：计划中的“反抽乏力确认”属人工判断，脚本不做，触发即下，见使用说明）
   - 正式单入场挂单超过 entry_timeout_hours（默认 4 小时）未成交自动撤单
-  - 风控：单笔保证金上限、单日最大亏损预算（按各单最大亏损求和）、在场名义上限
+  - 风控：单笔保证金上限、单日亏损预算（在场风险＋今日已实现亏损，了结自动释放）、在场名义上限
   - 急停：同目录出现 STOP 文件 → 撤销全部未成交挂单并停止运行
   - 模式：dry_run=true 只打印将要发送的请求、不真下单；
           demo=true 走 OKX 模拟盘（需模拟盘 API 密钥，请求头 x-simulated-trading）
@@ -48,6 +48,12 @@ v2.0（2026-11-30 晚，老板指令“好好处理下”——终结手动粘�
     校验不过继续跑旧版。老板不用再粘更新命令
   - 同步失败只记日志（节流），绝不影响下单主循环
 
+v2.0.3（2026-11-30 深夜，老板点选“两个都改”——去死板）：
+  - 单日预算改“在场风险＋今日已实现亏损”口径：单子了结自动释放预算占用
+    （旧口径只进不出，赢了的单也占着预算）；已实现亏损从 OKX 持仓历史取真实数，
+    取不到才按最大亏损全额计（保守回退）
+  - 并发闸加灰尘豁免：名义 < dust_threshold_usdt（默认 5U）的残仓不算占位
+
 v2.0.2（2026-11-30 深夜，实盘事故修复）：
   - 【事故】自更新校验时子进程跑 --selftest，自测里的 reconcile_positions 会把假状态
     写回真实 executor_state.json，把手机上的“已处理名单”整表覆盖——执行器失忆后
@@ -81,7 +87,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 SELF_PATH = os.path.abspath(__file__)
 # 喂单仓库（公开，只放交易计划与脚本本身，无任何密钥/账户信息）；双源互为备份
 FEED_BASES = [
@@ -306,8 +312,27 @@ class Executor:
         today = datetime.now().strftime("%Y-%m-%d")
         if self.state.get("day") != today:
             self.state["day"] = today
-            self.state["day_maxloss"] = 0.0
+            self.state["day_realized_loss"] = 0.0
             save_json(STATE_PATH, self.state)
+
+    def _budget_used(self):
+        """今日预算占用＝在场风险（挂单/持仓中各单最大亏损，现算）＋今日已实现亏损。
+        单子了结即自动释放占用（v2.0.3；旧 day_maxloss 只进不出，太死板）"""
+        open_risk = sum(float(p.get("risk") or 0) for p in self.state.get("placed", []))
+        open_risk += sum(float(w.get("risk") or 0) for w in self.state.get("watching", []))
+        return open_risk + float(self.state.get("day_realized_loss", 0.0))
+
+    def _realized_pnl_latest(self, inst):
+        """从 OKX 持仓历史取该标的最近一笔已平仓的实现盈亏（U）；取不到返回 None"""
+        try:
+            r = self.client.request("GET", f"/api/v5/account/positions-history?instType=SWAP&instId={inst}&limit=5")
+            for row in r.get("data", []):
+                if row.get("instId") == inst:
+                    v = row.get("realizedPnl")
+                    return float(v) if v not in (None, "") else None
+        except Exception:
+            pass
+        return None
 
     # ---- 下单：正式单（条件单触发后也走这里）----
     def place_plan(self, o):
@@ -325,8 +350,9 @@ class Executor:
         ml = order_max_loss(o)
         budget = float(self.cfg.get("daily_max_loss_budget_usdt", 30))
         self._roll_day()
-        if self.state["day_maxloss"] + ml > budget:
-            raise BudgetWait(f"今日最大亏损预算 {budget}U 已用 {self.state['day_maxloss']:.2f}U，"
+        used = self._budget_used()
+        if used + ml > budget:
+            raise BudgetWait(f"今日亏损预算 {budget}U 已用 {used:.2f}U（在场风险＋今日已实现亏损），"
                              f"本单需 {ml:.2f}U，超预算")
 
         # 下单前查可用余额（2026-11-30 教训：不查就下，撞上 51008 还每轮刷屏重试）
@@ -374,8 +400,8 @@ class Executor:
                 "plan_id": o["id"], "inst": inst, "ordId": d["ordId"],
                 "placed_at": time.time(), "leg": "tp1", "pos_side": pos_side,
                 "timeout_hours": float(o.get("entry_timeout_hours", 4)),
+                "risk": ml,
             })
-            self.state["day_maxloss"] += ml
             if not self.client.dry_run:
                 save_json(STATE_PATH, self.state)
             return True
@@ -395,11 +421,16 @@ class Executor:
         if self.client.dry_run:
             return False
         try:
+            dust = float(self.cfg.get("dust_threshold_usdt", 5))
             r = self.client.request("GET", "/api/v5/account/positions")
             for p in r.get("data", []):
                 try:
-                    if float(p.get("pos", 0) or 0) != 0:
-                        return True
+                    if float(p.get("pos", 0) or 0) == 0:
+                        continue
+                    notion = p.get("notionalUsd")
+                    if notion not in (None, "") and abs(float(notion)) < dust:
+                        continue  # 灰尘仓（名义 < 阈值）不占位（v2.0.3）
+                    return True
                 except (TypeError, ValueError):
                     continue
         except Exception:
@@ -501,7 +532,8 @@ class Executor:
         w = self.state.setdefault("watching", [])
         if not any(x["plan_id"] == p["plan_id"] and x["inst"] == p["inst"] for x in w):
             w.append({"plan_id": p["plan_id"], "inst": p["inst"],
-                      "pos_side": p.get("pos_side", "net"), "since": time.time()})
+                      "pos_side": p.get("pos_side", "net"), "since": time.time(),
+                      "risk": p.get("risk")})
 
     def manage_placed(self):
         """每轮复查已下入场单：超时未成交撤单；已成交转仓位跟踪；已取消停止跟踪"""
@@ -520,6 +552,8 @@ class Executor:
                     try:
                         self.client.cancel_order(p["inst"], p["ordId"])
                         log(f"撤单 {p['plan_id']}({p['leg']})：挂单超 {p['timeout_hours']}h 未成交")
+                        if state == "partially_filled":
+                            self._watch(p)  # 已成交部分是真实仓位，转入跟踪
                     except Exception as e:
                         log(f"撤单 {p['plan_id']} 失败：{e}")
                         keep.append(p)
@@ -529,7 +563,13 @@ class Executor:
                     keep.append(p)
             elif state == "filled":
                 self._watch(p)
-            else:  # canceled / 查不到：停止跟踪
+            else:  # canceled / 查不到：停止跟踪；已有成交则仓位转入跟踪（风险占用随之转移）
+                try:
+                    filled_sz = float((st or {}).get("accFillSz") or 0)
+                except (TypeError, ValueError):
+                    filled_sz = 0
+                if filled_sz > 0:
+                    self._watch(p)
                 log(f"{p['plan_id']}({p['leg']})：入场单已结束（{state or '查不到'}），停止跟踪")
         self.state["placed"] = keep
         save_json(STATE_PATH, self.state)
@@ -556,7 +596,18 @@ class Executor:
             if (w["inst"], w.get("pos_side", "net")) in open_pos or (w["inst"], "net") in open_pos:
                 keep.append(w)
             else:
-                log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：止盈/止损/手动平仓，停止跟踪")
+                risk = float(w.get("risk") or 0)
+                if risk > 0:
+                    rp = self._realized_pnl_latest(w["inst"])
+                    if rp is None:
+                        loss = risk  # 取不到实现盈亏：按最大亏损全额计（保守，与旧口径一致）
+                        log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：实现盈亏取不到，按最大亏损 {risk:.2f}U 计入今日已实现亏损")
+                    else:
+                        loss = max(0.0, -rp)
+                        log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：实现盈亏 {rp:+.2f}U，计入今日已实现亏损 {loss:.2f}U")
+                    self.state["day_realized_loss"] = float(self.state.get("day_realized_loss", 0.0)) + loss
+                else:
+                    log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：止盈/止损/手动平仓，停止跟踪")
         if len(keep) != len(watching):
             self.state["watching"] = keep
             save_json(STATE_PATH, self.state)
@@ -710,7 +761,7 @@ def _selftest_inner():
            "max_margin_per_order_usdt": 25, "daily_max_loss_budget_usdt": 30}
     ex = Executor.__new__(Executor)
     ex.cfg = cfg
-    ex.state = {"handled": {}, "placed": [], "day": datetime.now().strftime("%Y-%m-%d"), "day_maxloss": 0.0}
+    ex.state = {"handled": {}, "placed": [], "day": datetime.now().strftime("%Y-%m-%d"), "day_maxloss": 0.0, "day_realized_loss": 0.0}
     calls = []
 
     class Fake(OkxClient):
@@ -752,7 +803,7 @@ def _selftest_inner():
         e = Executor.__new__(Executor)
         e.cfg = cfg
         e.client = client
-        e.state = {"handled": {}, "placed": [], "day": datetime.now().strftime("%Y-%m-%d"), "day_maxloss": 0.0}
+        e.state = {"handled": {}, "placed": [], "day": datetime.now().strftime("%Y-%m-%d"), "day_maxloss": 0.0, "day_realized_loss": 0.0}
         e._throttle = {}
         return e
 
@@ -773,7 +824,7 @@ def _selftest_inner():
 
     # 预算暂时不够 → BudgetWait（不标已处理）；保证金超上限 → SkipPlan（永久跳过）
     e8 = fresh_exec(Fake(cfg))
-    e8.state["day_maxloss"] = 29.0
+    e8.state["day_realized_loss"] = 29.0
     try:
         e8.place_plan(dict(plan, id="T6"))
         raise AssertionError("预算不足应抛 BudgetWait")
@@ -784,6 +835,56 @@ def _selftest_inner():
         raise AssertionError("保证金超上限应抛 SkipPlan")
     except SkipPlan:
         pass
+
+    # 在场风险口径：挂单占用 25U 风险时新单超预算被拦；占用释放后可下
+    e9 = fresh_exec(Fake(cfg))
+    e9.state["placed"] = [{"plan_id": "X", "inst": "NES-USDT-SWAP", "ordId": "1",
+                           "placed_at": 0, "leg": "tp1", "pos_side": "long",
+                           "timeout_hours": 4, "risk": 25.0}]
+    assert abs(e9._budget_used() - 25.0) < 1e-9
+    try:
+        e9.place_plan(dict(plan, id="T8"))
+        raise AssertionError("在场风险+本单超预算应抛 BudgetWait")
+    except BudgetWait:
+        pass
+    e9.state["placed"] = []
+    assert e9.place_plan(dict(plan, id="T8")), "占用释放后应可下单"
+    assert e9.state["placed"] and e9.state["placed"][0].get("risk") is not None, "新挂单应带 risk"
+
+    # 了结记账：持仓历史有实现盈亏 -3.5 → 今日已实现亏损 += 3.5；取不到 → 按 risk 全额计
+    class FakeHist(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "positions-history" in path:
+                return {"code": "0", "data": [{"instId": "NES-USDT-SWAP", "realizedPnl": "-3.5"}]}
+            if "account/positions" in path:
+                return {"code": "0", "data": []}
+            return super().request(method, path, body_obj, signed)
+    e10 = fresh_exec(FakeHist(cfg))
+    e10.state["watching"] = [{"plan_id": "T10", "inst": "NES-USDT-SWAP", "pos_side": "long", "risk": 8.0}]
+    e10.reconcile_positions()
+    assert e10.state["watching"] == [] and abs(e10.state["day_realized_loss"] - 3.5) < 1e-9, e10.state
+
+    class FakeNoHist(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "positions-history" in path:
+                return {"code": "0", "data": []}
+            if "account/positions" in path:
+                return {"code": "0", "data": []}
+            return super().request(method, path, body_obj, signed)
+    e11 = fresh_exec(FakeNoHist(cfg))
+    e11.state["watching"] = [{"plan_id": "T11", "inst": "NES-USDT-SWAP", "pos_side": "long", "risk": 8.0}]
+    e11.reconcile_positions()
+    assert abs(e11.state["day_realized_loss"] - 8.0) < 1e-9, e11.state
+
+    # 灰尘豁免：名义 3U 的残仓不占位
+    class FakeDust(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "account/positions" in path:
+                return {"code": "0", "data": [{"instId": "NES-USDT-SWAP", "posSide": "long", "pos": "1", "notionalUsd": "3"}]}
+            return super().request(method, path, body_obj, signed)
+    e12 = fresh_exec(FakeDust(cfg))
+    e12.state["watching"] = []
+    assert not e12._slot_busy(), "灰尘仓（名义 3U < 5U）不应占位"
 
     # 未上架：instruments 返回空 → InstrumentMissing
     class FakeNoInst(Fake):
@@ -811,7 +912,7 @@ def _selftest_inner():
     class FakeHasPos(Fake):
         def request(self, method, path, body_obj=None, signed=True):
             if "account/positions" in path:
-                return {"code": "0", "data": [{"instId": "NES-USDT-SWAP", "posSide": "long", "pos": "10"}]}
+                return {"code": "0", "data": [{"instId": "NES-USDT-SWAP", "posSide": "long", "pos": "10", "notionalUsd": "125"}]}
             return super().request(method, path, body_obj, signed)
     e4 = fresh_exec(FakeHasPos(cfg))
     e4.state["watching"] = [{"plan_id": "T9", "inst": "NES-USDT-SWAP", "pos_side": "long"}]
