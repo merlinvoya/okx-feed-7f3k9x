@@ -1,1 +1,1 @@
-[]
+[{"direction": "long", "entry": 39.4, "entry_timeout_hours": 4, "expires_at": "2026-12-01T08:45:00+08:00", "id": "ADHOC-1201-SOXL", "kind": "formal", "leverage": 5, "margin_usdt": 25, "stop": 37.2, "symbol": "SOXLUSDT", "take_profit": 43.8, "take_profit2": 46.2}]
