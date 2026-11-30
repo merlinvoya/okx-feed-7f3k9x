@@ -48,6 +48,12 @@ v2.0（2026-11-30 晚，老板指令“好好处理下”——终结手动粘�
     校验不过继续跑旧版。老板不用再粘更新命令
   - 同步失败只记日志（节流），绝不影响下单主循环
 
+v2.0.2（2026-11-30 深夜，实盘事故修复）：
+  - 【事故】自更新校验时子进程跑 --selftest，自测里的 reconcile_positions 会把假状态
+    写回真实 executor_state.json，把手机上的“已处理名单”整表覆盖——执行器失忆后
+    把 R89-AKE 当新单重下了一遍真单（并发闸拦住了后两条）。根治：自测全程改走
+    临时目录（STATE/LOG 路径重定向），并加回归断言“自测前后真实状态文件逐字不变”
+
 v2.0.1（2026-11-30 深夜全面审查后修）：
   - fmt_px 小数位数改用 Decimal 指数推导：旧 log10 写法在 tick=0.5/0.05/0.25 时算错
     （tick=0.5 会把 95.5 格式化成 "96"），可能下错价/被 OKX 拒单
@@ -75,7 +81,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 SELF_PATH = os.path.abspath(__file__)
 # 喂单仓库（公开，只放交易计划与脚本本身，无任何密钥/账户信息）；双源互为备份
 FEED_BASES = [
@@ -675,6 +681,29 @@ def check(cfg):
 
 
 def selftest():
+    """离线自测入口：全程把 STATE/LOG 路径重定向到临时目录，绝不碰真实文件，
+    并断言真实状态文件在自测前后逐字不变（v2.0.2 事故回归防线）"""
+    import tempfile
+    saved_state, saved_log = globals()["STATE_PATH"], globals()["LOG_PATH"]
+    before = None
+    if os.path.exists(saved_state):
+        with open(saved_state, "rb") as f:
+            before = f.read()
+    with tempfile.TemporaryDirectory() as td:
+        globals()["STATE_PATH"] = os.path.join(td, "executor_state.json")
+        globals()["LOG_PATH"] = os.path.join(td, "executor.log")
+        try:
+            _selftest_inner()
+        finally:
+            globals()["STATE_PATH"], globals()["LOG_PATH"] = saved_state, saved_log
+    if before is not None:
+        with open(saved_state, "rb") as f:
+            assert f.read() == before, "自测改动了真实状态文件！"
+    else:
+        assert not os.path.exists(saved_state), "自测凭空生成了真实状态文件！"
+
+
+def _selftest_inner():
     """离线自测：假传输捕获请求，验证签名/下单体/触发逻辑，不联网"""
     cfg = {"api_key": "k", "api_secret": "s", "passphrase": "p",
            "demo": True, "dry_run": False,
