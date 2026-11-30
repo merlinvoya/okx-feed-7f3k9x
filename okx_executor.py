@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-OKX 本地自动执行脚本 v1（跑在老板自己的设备上，密钥只存在本机 config.json，绝不外传）
+OKX 本地自动执行脚本（跑在老板自己的设备上，密钥只存在本机 config.json，绝不外传）
 
 功能：
   - 读取同目录 orders.json（每盘由参谋给出），按计划在 OKX 下 USDT 永续单
@@ -47,6 +47,16 @@ v2.0（2026-11-30 晚，老板指令“好好处理下”——终结手动粘�
     先 py_compile＋--selftest 校验，通过才换文件（旧版留 .bak）、自动重启生效；
     校验不过继续跑旧版。老板不用再粘更新命令
   - 同步失败只记日志（节流），绝不影响下单主循环
+
+v2.0.1（2026-11-30 深夜全面审查后修）：
+  - fmt_px 小数位数改用 Decimal 指数推导：旧 log10 写法在 tick=0.5/0.05/0.25 时算错
+    （tick=0.5 会把 95.5 格式化成 "96"），可能下错价/被 OKX 拒单
+  - round_step 加浮点 epsilon：38.9/0.1 在二进制浮点下是 388.99999…，旧写法直接 floor
+    会把价格错降一档（38.9→38.8），入场/止盈/止损都受影响（自测回归用例抓到的）
+  - place_plan 的“跳过”分级：结构性不可下（超上限/张数不足）才标记已处理；
+    预算暂时不够改为等待重试，不再被误标 skipped 永久丢弃（跨日预算重置后能自动恢复）
+  - 自更新加版本一致性校验：版本文件与代码内 VERSION 对不上时拒绝更新，
+    防版本错位导致每 5 分钟重启一轮的死循环
 """
 
 import base64
@@ -65,7 +75,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0"
+VERSION = "2.0.1"
 SELF_PATH = os.path.abspath(__file__)
 # 喂单仓库（公开，只放交易计划与脚本本身，无任何密钥/账户信息）；双源互为备份
 FEED_BASES = [
@@ -224,6 +234,14 @@ class InstrumentMissing(Exception):
     """OKX 未上架该永续：该单实盘下不了，跳过（只记实验账）"""
 
 
+class SkipPlan(Exception):
+    """计划本身不可下（保证金超配置上限/张数低于最小）：标记已处理，不再重试"""
+
+
+class BudgetWait(Exception):
+    """今日最大亏损预算暂时不够：不标记已处理，等预算释放（跨日重置）后自动重试"""
+
+
 # ---------------- 工具 ----------------
 
 def to_inst_id(symbol):
@@ -236,15 +254,18 @@ def to_inst_id(symbol):
 def round_step(value, step):
     if step <= 0:
         return value
-    return math.floor(value / step) * step
+    q = value / step
+    # 浮点误差修正：38.9/0.1 = 388.99999…，直接 floor 会错降一档（38.9→38.8），加相对 epsilon
+    return math.floor(q + max(1e-9, abs(q) * 1e-12)) * step
 
 
 def fmt_px(value, tick):
-    # 按 tickSz 取整并去掉多余小数
+    # 按 tickSz 向下取整并格式化。小数位数从 tick 的十进制指数推：
+    # 旧写法用 log10 取整，tick=0.5/0.05/0.25 时位数算错（0.5 会把 95.5 印成 "96"），v2.0.1 修
+    from decimal import Decimal
     v = round_step(value, tick)
-    dec = max(0, -int(round(math.log10(tick)))) if tick < 1 else 0
-    s = f"{v:.{dec}f}" if tick < 1 else f"{v:.0f}"
-    return s
+    dec = max(0, -Decimal(str(tick)).as_tuple().exponent)
+    return f"{v:.{dec}f}"
 
 
 def order_max_loss(o):
@@ -294,15 +315,13 @@ class Executor:
 
         cap = float(self.cfg.get("max_margin_per_order_usdt", 25))
         if margin > cap:
-            log(f"跳过 {o['id']}：保证金 {margin}U 超过配置上限 {cap}U")
-            return False
+            raise SkipPlan(f"保证金 {margin}U 超过配置上限 {cap}U")
         ml = order_max_loss(o)
         budget = float(self.cfg.get("daily_max_loss_budget_usdt", 30))
         self._roll_day()
         if self.state["day_maxloss"] + ml > budget:
-            log(f"跳过 {o['id']}：今日最大亏损预算 {budget}U 已用 {self.state['day_maxloss']:.2f}U，"
-                f"本单需 {ml:.2f}U，超预算")
-            return False
+            raise BudgetWait(f"今日最大亏损预算 {budget}U 已用 {self.state['day_maxloss']:.2f}U，"
+                             f"本单需 {ml:.2f}U，超预算")
 
         # 下单前查可用余额（2026-11-30 教训：不查就下，撞上 51008 还每轮刷屏重试）
         avail = self.client.available_usdt()
@@ -320,8 +339,7 @@ class Executor:
         notional = margin * lever
         total_contracts = round_step((notional / entry) / ct_val, lot)
         if total_contracts < min_sz:
-            log(f"跳过 {o['id']}：名义 {notional}U 折合 {total_contracts} 张 < 最小 {min_sz} 张")
-            return False
+            raise SkipPlan(f"名义 {notional}U 折合 {total_contracts} 张 < 最小 {min_sz} 张")
         # v1.2：不分仓，整单一次下，止盈挂 TP1（与试验结算口径一致），TP2 不用
         tp = float(o["take_profit"])
         body = {
@@ -358,7 +376,7 @@ class Executor:
         log(f"下单失败 {o['id']}：{json.dumps(r, ensure_ascii=False)[:300]}")
         if d.get("sCode") == "51008":
             # 余额不足：等资金释放，不刷屏、不标已处理
-            raise InsufficientBalance(o["id"], avail if avail is not None else -1, margin)
+            raise InsufficientBalance(o["id"], avail if avail is not None else 0, margin)
         # 其他 API 层拒绝（参数/权限等）不算计划本身无效：抛错让主循环下一轮重试，不标记已处理
         raise RuntimeError(f"OKX 拒绝下单：{d.get('sMsg') or r.get('msg') or '未知错误'}")
 
@@ -455,6 +473,11 @@ class Executor:
             except InstrumentMissing as e:
                 log(f"跳过 {oid}：OKX 未上架 {e}，该单实盘下不了（只记实验账）")
                 self.state["handled"][oid] = "skipped_no_instrument"
+            except SkipPlan as e:
+                log(f"跳过 {oid}：{e}")
+                self.state["handled"][oid] = "skipped"
+            except BudgetWait as e:
+                self._log_throttled(f"bud:{oid}", f"等预算 {oid}：{e}，跨日重置或预算释放后自动重试")
             except InsufficientBalance as e:
                 self._log_throttled(f"bal:{oid}",
                                     f"等待 {oid}：{e}，资金释放后自动下单，计划过期则作罢")
@@ -577,8 +600,13 @@ class Executor:
         new_path = SELF_PATH + ".new"
         try:
             code = self._fetch_text("okx_executor.py")
-            if not code or "VERSION" not in code:
+            m = re.search(r'^VERSION\s*=\s*"([^"]+)"', code or "", re.M)
+            if not code or not m:
                 self._log_throttled("upd", "自更新：新版脚本拉取失败或内容不对，保持旧版", minutes=30)
+                return False
+            if m.group(1) != new_version:
+                # 版本文件与代码里的 VERSION 对不上：拒绝更新，防版本错位时每 5 分钟重启一轮的死循环
+                self._log_throttled("upd", f"自更新：版本文件写 {new_version} 但代码内是 {m.group(1)}，对不上，已拒绝更新", minutes=30)
                 return False
             with open(new_path, "w", encoding="utf-8") as f:
                 f.write(code)
@@ -681,6 +709,13 @@ def selftest():
                 trigger_price=0.01687)
     assert ex.trigger_hit(cond), "条件单触发自测失败（15m 收盘 0.0165 < 0.01687 应触发）"
     assert abs(order_max_loss(plan) - 25 * 5 * abs(0.30 - 0.2795) / 0.30) < 1e-9
+    # fmt_px：tick 小数位数（v2.0.1 回归用例，旧 log10 写法在 0.5/0.05 会算错）
+    assert fmt_px(95.5, 0.5) == "95.5", fmt_px(95.5, 0.5)
+    assert fmt_px(95.5, 0.05) == "95.50", fmt_px(95.5, 0.05)
+    assert fmt_px(0.000835, 0.000001) == "0.000835"
+    assert fmt_px(38.9, 0.1) == "38.9"
+    assert fmt_px(95.0, 1) == "95"
+    assert fmt_px(0.30005, 0.0001) == "0.3000"
     sig = OkxClient._sign(ex.client, "2026-01-01T00:00:00.000Z", "GET", "/api/v5/account/config", "")
     assert len(base64.b64decode(sig)) == 32
 
@@ -706,6 +741,20 @@ def selftest():
         pass
     calls_after = len([c for c in calls if c[0] == "POST" and "trade/order" in c[1]])
     assert calls_after == calls_before, "余额不足时不应发出下单请求"
+
+    # 预算暂时不够 → BudgetWait（不标已处理）；保证金超上限 → SkipPlan（永久跳过）
+    e8 = fresh_exec(Fake(cfg))
+    e8.state["day_maxloss"] = 29.0
+    try:
+        e8.place_plan(dict(plan, id="T6"))
+        raise AssertionError("预算不足应抛 BudgetWait")
+    except BudgetWait:
+        pass
+    try:
+        fresh_exec(Fake(cfg)).place_plan(dict(plan, id="T7", margin_usdt=30))
+        raise AssertionError("保证金超上限应抛 SkipPlan")
+    except SkipPlan:
+        pass
 
     # 未上架：instruments 返回空 → InstrumentMissing
     class FakeNoInst(Fake):
@@ -770,9 +819,10 @@ def selftest():
             e7._sync_feed()
             assert open(op, encoding="utf-8").read() == remote_orders, "喂单同步应覆盖本地 orders"
             if not os.environ.get("OKX_EXECUTOR_VALIDATING"):
+                code99 = re.sub(r'^VERSION\s*=\s*"[^"]+"', 'VERSION = "9.9"', cur_code, count=1, flags=re.M)
                 e7._fetch_text = lambda path: {"orders.json": remote_orders,
                                                "executor_version.txt": "9.9",
-                                               "okx_executor.py": cur_code}.get(path)
+                                               "okx_executor.py": code99}.get(path)
                 e7._sync_feed()
                 assert os.path.exists(sp + ".bak"), "自更新成功应留 .bak 备份"
     finally:
