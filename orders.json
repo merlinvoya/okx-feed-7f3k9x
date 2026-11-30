@@ -1,1 +1,1 @@
-[{"direction": "long", "entry": 39.89, "entry_timeout_hours": 4, "expires_at": "2026-12-01T08:45:00+08:00", "id": "ADHOC-1201-SOXL2", "kind": "formal", "leverage": 5, "margin_usdt": 25, "stop": 37.2, "symbol": "SOXLUSDT", "take_profit": 45.27, "take_profit2": 48.0}]
+[{"direction": "long", "entry": 39.85, "entry_timeout_hours": 4, "expires_at": "2026-12-01T01:40:00+08:00", "id": "ADHOC-1201-SOXL3", "kind": "formal", "leverage": 5, "margin_usdt": 25, "market": true, "stop": 37.2, "symbol": "SOXLUSDT", "take_profit": 45.35, "take_profit2": 48.0}]
