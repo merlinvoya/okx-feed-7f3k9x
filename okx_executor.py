@@ -120,6 +120,14 @@ v2.0.12（2026-12-02，亏因解剖教训“浮盈 ≥1R 后仍全额止损 15 �
     成功才置 breakeven_moved 并把该仓 risk 记 0（预算随之释放，
     此记账口径为待审查决策点，见 manage_breakeven docstring）；
     --once 模式不触发移位；旧状态无入场/止损字段的存量仓跳过
+
+v2.0.13（2026-12-02，实测手机链路 SSL 瞬断修复）：
+  - 只读 GET 请求遇传输层错误（SSL UNEXPECTED_EOF、超时、连接重置）
+    自动重试，共 3 次尝试、退避 1.5s/3s，每次重试重新签名；
+    此前请求单次尝试，2026-12-02 00:44/00:51 两轮仓位复查被瞬断
+    整轮打掉（错误被捕获节流记录，未伤仓位保护，但对账侦测被延后）
+  - POST（下单/改单）绝不重试：结果未知时盲重试可能重复下单，
+    宁可由状态机下一轮核对（保本移位本身即逐轮重试）
 """
 
 import base64
@@ -138,7 +146,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.12"
+VERSION = "2.0.13"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -228,30 +236,40 @@ class OkxClient:
             log(f"[演练] 不发送：{method} {path} {body}")
             return {"code": "0", "data": [{"ordId": "DRYRUN", "clOrdId": (body_obj or {}).get("clOrdId", "")}], "msg": ""}
         url = BASE + path
-        req = urllib.request.Request(url, method=method,
-                                     data=body.encode("utf-8") if body else None)
-        req.add_header("Content-Type", "application/json")
-        # OKX 前面的 Cloudflare 会按指纹拦 Python 默认请求（403/error 1010），必须带浏览器 UA
-        req.add_header("User-Agent",
-                       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-        req.add_header("Accept", "application/json")
-        if self.demo:
-            req.add_header("x-simulated-trading", "1")
-        if signed:
-            ts = self._ts()
-            req.add_header("OK-ACCESS-KEY", self.key)
-            req.add_header("OK-ACCESS-SIGN", self._sign(ts, method, path, body))
-            req.add_header("OK-ACCESS-TIMESTAMP", ts)
-            req.add_header("OK-ACCESS-PASSPHRASE", self.passphrase)
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            raw = e.read().decode("utf-8", "ignore")
-            raise RuntimeError(f"HTTP {e.code} {method} {path}: {raw[:300]}")
-        except urllib.error.URLError as e:
-            raise RuntimeError(f"网络错误 {method} {path}: {e}")
+        # v2.0.13：GET（只读）遇传输层错误（SSL EOF、超时、连接重置）重试，
+        # 共 3 次尝试、退避 1.5s/3s，每次重试重新签名——2026-12-02 实测
+        # 手机链路 SSL 瞬断会让仓位复查整轮失败；POST 绝不重试：下单/改单
+        # 结果未知时盲重试可能重复下单，宁可由状态机下一轮核对
+        # （保本移位本身就逐轮重试）。
+        attempts = 3 if method == "GET" else 1
+        for attempt in range(1, attempts + 1):
+            req = urllib.request.Request(url, method=method,
+                                         data=body.encode("utf-8") if body else None)
+            req.add_header("Content-Type", "application/json")
+            # OKX 前面的 Cloudflare 会按指纹拦 Python 默认请求（403/error 1010），必须带浏览器 UA
+            req.add_header("User-Agent",
+                           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                           "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            req.add_header("Accept", "application/json")
+            if self.demo:
+                req.add_header("x-simulated-trading", "1")
+            if signed:
+                ts = self._ts()
+                req.add_header("OK-ACCESS-KEY", self.key)
+                req.add_header("OK-ACCESS-SIGN", self._sign(ts, method, path, body))
+                req.add_header("OK-ACCESS-TIMESTAMP", ts)
+                req.add_header("OK-ACCESS-PASSPHRASE", self.passphrase)
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                raw = e.read().decode("utf-8", "ignore")
+                raise RuntimeError(f"HTTP {e.code} {method} {path}: {raw[:300]}")
+            except (urllib.error.URLError, OSError) as e:
+                if attempt < attempts:
+                    time.sleep(1.5 * attempt)
+                    continue
+                raise RuntimeError(f"网络错误 {method} {path}: {e}")
 
     def get_pos_mode(self):
         if self.pos_mode:
@@ -1315,8 +1333,45 @@ def _selftest_inner():
     eB7.breakeven_enabled = False
     eB7.manage_breakeven()
     assert amend_calls() == [] and not eB7.state["watching"][0].get("breakeven_moved")
+    # v2.0.13 请求重试：GET 传输错误（SSL EOF）重试至 3 次尝试；POST 绝不重试
+    class _Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"code":"0","data":[]}'
+    _orig_open, _orig_sleep = urllib.request.urlopen, time.sleep
+    time.sleep = lambda s: None
+    try:
+        _n = {"c": 0}
+        def _flaky(req, timeout=20):
+            _n["c"] += 1
+            if _n["c"] < 3:
+                raise urllib.error.URLError("SSL: UNEXPECTED_EOF_WHILE_READING")
+            return _Resp()
+        urllib.request.urlopen = _flaky
+        rc = OkxClient({**cfg, "dry_run": False, "demo": False})
+        assert rc.request("GET", "/api/v5/account/positions")["code"] == "0" and _n["c"] == 3, _n
+        _n["c"] = 0
+        def _dead(req, timeout=20):
+            _n["c"] += 1
+            raise urllib.error.URLError("SSL: UNEXPECTED_EOF_WHILE_READING")
+        urllib.request.urlopen = _dead
+        try:
+            rc.request("GET", "/api/v5/account/positions")
+            raise AssertionError("GET 恒失败应抛 RuntimeError")
+        except RuntimeError:
+            pass
+        assert _n["c"] == 3, _n
+        _n["c"] = 0
+        try:
+            rc.request("POST", "/api/v5/trade/order", {"x": 1})
+            raise AssertionError("POST 失败应立即抛 RuntimeError")
+        except RuntimeError:
+            pass
+        assert _n["c"] == 1, "POST 不许重试（防重复下单）"
+    finally:
+        urllib.request.urlopen, time.sleep = _orig_open, _orig_sleep
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、请求重试（GET 传输错误 3 次尝试、POST 不重试）全部通过")
 
 
 def snapshot(client):
