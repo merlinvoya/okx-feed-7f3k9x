@@ -96,6 +96,12 @@ v2.0.8（2026-12-01 晚，老板嫌 25U 寒酸）：
 
 v2.0.9（2026-12-01 晚，老板令“24 小时在线、捕捉到机会秒出手”）：
   - 喂单拉取间隔 300 秒→60 秒（FEED_SYNC_SECONDS），压缩信号到成交的延迟
+
+v2.0.10（2026-12-01 晚，主代理审计修复）：
+  - reconcile_positions 同标的同方向拆单了结记账按组只计一次：
+    OKX 端聚合仓位只有一笔已实现盈亏，旧逻辑逐条各计一遍会虚增
+    day_realized_loss、误拦后续单（BudgetWait）；取不到实现盈亏时
+    改按组内各单 risk 之和计一次
 """
 
 import base64
@@ -114,7 +120,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.9"
+VERSION = "2.0.10"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -622,21 +628,32 @@ class Executor:
             self._log_throttled("posrecon", f"仓位复查失败：{e}", minutes=5)
             return
         keep = []
+        closing = []
         for w in watching:
             if (w["inst"], w.get("pos_side", "net")) in open_pos or (w["inst"], "net") in open_pos:
                 keep.append(w)
             else:
-                risk = float(w.get("risk") or 0)
-                if risk > 0:
-                    rp = self._realized_pnl_latest(w["inst"])
-                    if rp is None:
-                        loss = risk  # 取不到实现盈亏：按最大亏损全额计（保守，与旧口径一致）
-                        log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：实现盈亏取不到，按最大亏损 {risk:.2f}U 计入今日已实现亏损")
-                    else:
-                        loss = max(0.0, -rp)
-                        log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：实现盈亏 {rp:+.2f}U，计入今日已实现亏损 {loss:.2f}U")
-                    self.state["day_realized_loss"] = float(self.state.get("day_realized_loss", 0.0)) + loss
+                closing.append(w)
+        # 同标的同方向拆单（如 HYPE 与 HYPE-B）在 OKX 端是聚合仓位、只有一笔已实现盈亏：
+        # 了结记账按 (inst, pos_side) 分组、每组只计一次，否则同一笔亏损被逐条重复计入、
+        # 虚增 day_realized_loss 误拦后续单（v2.0.10 修复）
+        groups = {}
+        for w in closing:
+            groups.setdefault((w["inst"], w.get("pos_side", "net")), []).append(w)
+        for (inst, _side), members in groups.items():
+            total_risk = sum(float(w.get("risk") or 0) for w in members)
+            ids = "/".join(w["plan_id"] for w in members)
+            if total_risk > 0:
+                rp = self._realized_pnl_latest(inst)
+                if rp is None:
+                    loss = total_risk  # 取不到实现盈亏：按组内各单最大亏损之和计一次（保守）
+                    log(f"仓位已了结 {ids}（{inst}，同组 {len(members)} 单）：实现盈亏取不到，按最大亏损合计 {total_risk:.2f}U 计入今日已实现亏损")
                 else:
+                    loss = max(0.0, -rp)
+                    log(f"仓位已了结 {ids}（{inst}，同组 {len(members)} 单）：聚合实现盈亏 {rp:+.2f}U，计入今日已实现亏损 {loss:.2f}U（按组只计一次）")
+                self.state["day_realized_loss"] = float(self.state.get("day_realized_loss", 0.0)) + loss
+            else:
+                for w in members:
                     log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：止盈/止损/手动平仓，停止跟踪")
         if len(keep) != len(watching):
             self.state["watching"] = keep
@@ -917,6 +934,38 @@ def _selftest_inner():
     e11.state["watching"] = [{"plan_id": "T11", "inst": "NES-USDT-SWAP", "pos_side": "long", "risk": 8.0}]
     e11.reconcile_positions()
     assert abs(e11.state["day_realized_loss"] - 8.0) < 1e-9, e11.state
+
+    # v2.0.10 回归：同标的同方向双单同时了结 → 聚合实现盈亏只计一次（rp=-10 只 +10，不是 +20）
+    class FakeHistPair(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "positions-history" in path:
+                return {"code": "0", "data": [{"instId": "HYPE-USDT-SWAP", "realizedPnl": "-10"}]}
+            if "account/positions" in path:
+                return {"code": "0", "data": []}
+            return super().request(method, path, body_obj, signed)
+    e14 = fresh_exec(FakeHistPair(cfg))
+    e14.state["watching"] = [
+        {"plan_id": "T14A", "inst": "HYPE-USDT-SWAP", "pos_side": "long", "risk": 7.0},
+        {"plan_id": "T14B", "inst": "HYPE-USDT-SWAP", "pos_side": "long", "risk": 7.0},
+    ]
+    e14.reconcile_positions()
+    assert e14.state["watching"] == [] and abs(e14.state["day_realized_loss"] - 10.0) < 1e-9, e14.state
+
+    # v2.0.10 回归：双单了结且实现盈亏取不到 → 按组内 risk 之和只计一次（7.0+6.5=13.5）
+    class FakeNoHistPair(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "positions-history" in path:
+                return {"code": "0", "data": []}
+            if "account/positions" in path:
+                return {"code": "0", "data": []}
+            return super().request(method, path, body_obj, signed)
+    e15 = fresh_exec(FakeNoHistPair(cfg))
+    e15.state["watching"] = [
+        {"plan_id": "T15A", "inst": "HYPE-USDT-SWAP", "pos_side": "long", "risk": 7.0},
+        {"plan_id": "T15B", "inst": "HYPE-USDT-SWAP", "pos_side": "long", "risk": 6.5},
+    ]
+    e15.reconcile_positions()
+    assert e15.state["watching"] == [] and abs(e15.state["day_realized_loss"] - 13.5) < 1e-9, e15.state
 
 
     # 未上架：instruments 返回空 → InstrumentMissing
