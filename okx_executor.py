@@ -102,6 +102,15 @@ v2.0.10（2026-12-01 晚，主代理审计修复）：
     OKX 端聚合仓位只有一笔已实现盈亏，旧逻辑逐条各计一遍会虚增
     day_realized_loss、误拦后续单（BudgetWait）；取不到实现盈亏时
     改按组内各单 risk 之和计一次
+
+v2.0.11（2026-12-01 深夜，老板令“保证执行器正常运转”）：
+  - load_json 加损坏隔离：状态/配置文件解析失败时改名 .corrupt 留证并用
+    默认值继续，不再让执行器在启动阶段直接崩掉（状态写入本就是
+    tmp+replace 原子替换，此为兜底）
+  - 日志加大小轮转：executor.log 超 5MB 自动转存 .old 一份，防长期
+    运行把手机存储写满
+  - 主循环加连续失败自重启：tick 连续异常 30 轮（约 10 分钟）自动
+    execv 重启进程，清掉卡死的连接/句柄状态；成功一轮即清零计数
 """
 
 import base64
@@ -120,7 +129,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.10"
+VERSION = "2.0.11"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -151,6 +160,8 @@ def log(msg):
     line = f"[{now_iso()}] {msg}"
     print(line, flush=True)
     try:
+        if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 5_000_000:
+            os.replace(LOG_PATH, LOG_PATH + ".old")
         with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(line + "\n")
     except OSError:
@@ -160,8 +171,18 @@ def log(msg):
 def load_json(path, default):
     if not os.path.exists(path):
         return default
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (ValueError, UnicodeDecodeError, OSError) as e:
+        # 文件损坏兜底（v2.0.11）：隔离坏文件留证、用默认值继续，
+        # 不让执行器在启动阶段直接崩掉
+        try:
+            os.replace(path, path + ".corrupt")
+        except OSError:
+            pass
+        log(f"警告：{os.path.basename(path)} 解析失败（{e}），已隔离为 .corrupt 并使用默认值")
+        return default
 
 
 def save_json(path, data):
@@ -1093,13 +1114,21 @@ def main():
     else:
         snapshot(ex.client)
         ex._sync_feed()  # 启动先同步一次最新 orders / 版本，后续每 1 分钟自动同步
+    fail_streak = 0
     while True:
         try:
             ex.tick()
+            fail_streak = 0
         except SystemExit:
             raise
         except Exception as e:
+            fail_streak += 1
             log(f"本轮出错：{e}")
+            if fail_streak >= 30 and "--once" not in sys.argv:
+                # 连续失败约 10 分钟多半是连接/句柄卡死，自重启清状态（v2.0.11）
+                log("连续 30 轮出错，执行器自重启")
+                args = [a for a in sys.argv[1:] if a != "--once"]
+                os.execv(sys.executable, [sys.executable, SELF_PATH] + args)
         if "--once" in sys.argv:
             break
         time.sleep(int(cfg.get("poll_seconds", 20)))
