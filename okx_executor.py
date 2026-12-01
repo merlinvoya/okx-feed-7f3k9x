@@ -48,6 +48,11 @@ v2.0（2026-11-30 晚，老板指令“好好处理下”——终结手动粘�
     校验不过继续跑旧版。老板不用再粘更新命令
   - 同步失败只记日志（节流），绝不影响下单主循环
 
+v2.0.6（2026-12-01 中午，老板指令“实盘不做条件单，只做现价即时单”）：
+  - 喂单入口加口径拦截 _policy_skip：kind=conditional 的计划、以及未带 market 标记的
+    计划（限价挂单等非即时单），一律标记 skipped_policy 跳过，实盘只下现价市价单。
+    试验账不受影响（条件单照常记账，只是真钱不下）
+
 v2.0.5（2026-12-01 中午，老板指令“撤掉一单限制”）：
   - 并发闸（一单了结再下）整体撤除：多单可同时在场，条件单各自独立判触发，
     不再等空位。config 里的 max_concurrent_positions / dust_threshold_usdt 两键失效、忽略。
@@ -97,7 +102,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.5"
+VERSION = "2.0.6"
 SELF_PATH = os.path.abspath(__file__)
 # 喂单仓库（公开，只放交易计划与脚本本身，无任何密钥/账户信息）；双源互为备份
 FEED_BASES = [
@@ -458,6 +463,14 @@ class Executor:
         return False
 
     # ---- 主循环一轮 ----
+    def _policy_skip(self, o):
+        """实盘口径（2026-12-01 用户指令）：只做现价即时单——条件单与非市价单不下实盘"""
+        if o.get("kind") == "conditional":
+            return "条件单不下实盘（只记试验账）"
+        if not o.get("market"):
+            return "非现价即时单（实盘只下带 market 标记的市价单）"
+        return None
+
     def tick(self):
         # 演练模式只打印、不落状态：否则演练过的单子会被标记已处理，关掉演练后真下时被跳过
         dry = self.client.dry_run
@@ -472,6 +485,11 @@ class Executor:
         for o in orders:
             oid = o.get("id")
             if not oid or oid in self.state["handled"]:
+                continue
+            skip = self._policy_skip(o)
+            if skip:
+                log(f"跳过 {oid}：{skip}，标记已处理")
+                self.state["handled"][oid] = "skipped_policy"
                 continue
             if float(o.get("margin_usdt", 0)) > float(self.cfg.get("max_margin_per_order_usdt", 25)):
                 log(f"跳过 {oid}：保证金超上限，标记已处理（改配置后再删 state 中该条）")
@@ -921,6 +939,12 @@ def _selftest_inner():
     e5.state["watching"] = [{"plan_id": "T9", "inst": "NES-USDT-SWAP", "pos_side": "long"}]
     assert e5.place_plan(dict(plan, id="T12")), "撤除并发闸后，有仓在场也应能下新单"
 
+    # 实盘口径拦截（v2.0.6）：条件单与非市价单被拦，市价正式单放行
+    e13 = fresh_exec(Fake(cfg))
+    assert e13._policy_skip(dict(plan, id="T13C", kind="conditional")) is not None, "条件单应被拦"
+    assert e13._policy_skip(dict(plan, id="T13L")) is not None, "限价正式单应被拦"
+    assert e13._policy_skip(dict(plan, id="T13M", market=True)) is None, "市价正式单应放行"
+
     # 喂单同步：远端 orders 与本地不同 → 覆盖；版本更高且远端代码校验通过 → 换文件并留备份（不真重启）
     import tempfile
     saved_orders, saved_self = globals()["ORDERS_PATH"], globals()["SELF_PATH"]
@@ -949,7 +973,7 @@ def _selftest_inner():
                 assert os.path.exists(sp + ".bak"), "自更新成功应留 .bak 备份"
     finally:
         globals()["ORDERS_PATH"], globals()["SELF_PATH"] = saved_orders, saved_self
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、喂单同步、自更新校验全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验全部通过")
 
 
 def snapshot(client):
