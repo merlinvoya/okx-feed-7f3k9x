@@ -93,6 +93,9 @@ v2.0.8（2026-12-01 晚，老板嫌 25U 寒酸）：
   - 单笔保证金工作参数 25→50U、单日预算 30→60U，改用代码常量
     （WORKING_MAX_MARGIN_USDT / WORKING_DAILY_BUDGET_USDT），
     原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）失效
+
+v2.0.9（2026-12-01 晚，老板令“24 小时在线、捕捉到机会秒出手”）：
+  - 喂单拉取间隔 300 秒→60 秒（FEED_SYNC_SECONDS），压缩信号到成交的延迟
 """
 
 import base64
@@ -111,7 +114,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.8"
+VERSION = "2.0.9"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -123,7 +126,7 @@ FEED_BASES = [
     "https://raw.githubusercontent.com/merlinvoya/okx-feed-7f3k9x/main",
     "https://cdn.jsdelivr.net/gh/merlinvoya/okx-feed-7f3k9x@main",
 ]
-FEED_SYNC_SECONDS = 300
+FEED_SYNC_SECONDS = 60
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -689,7 +692,7 @@ class Executor:
                 self._log_throttled("upd", "自更新：新版脚本拉取失败或内容不对，保持旧版", minutes=30)
                 return False
             if m.group(1) != new_version:
-                # 版本文件与代码里的 VERSION 对不上：拒绝更新，防版本错位时每 5 分钟重启一轮的死循环
+                # 版本文件与代码里的 VERSION 对不上：拒绝更新，防版本错位时每 1 分钟重启一轮的死循环
                 self._log_throttled("upd", f"自更新：版本文件写 {new_version} 但代码内是 {m.group(1)}，对不上，已拒绝更新", minutes=30)
                 return False
             with open(new_path, "w", encoding="utf-8") as f:
@@ -1040,7 +1043,7 @@ def main():
         log("演练模式：不会真下单，只打印请求")
     else:
         snapshot(ex.client)
-        ex._sync_feed()  # 启动先同步一次最新 orders / 版本，后续每 5 分钟自动同步
+        ex._sync_feed()  # 启动先同步一次最新 orders / 版本，后续每 1 分钟自动同步
     while True:
         try:
             ex.tick()
