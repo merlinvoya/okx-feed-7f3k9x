@@ -48,6 +48,11 @@ v2.0（2026-11-30 晚，老板指令“好好处理下”——终结手动粘�
     校验不过继续跑旧版。老板不用再粘更新命令
   - 同步失败只记日志（节流），绝不影响下单主循环
 
+v2.0.5（2026-12-01 中午，老板指令“撤掉一单限制”）：
+  - 并发闸（一单了结再下）整体撤除：多单可同时在场，条件单各自独立判触发，
+    不再等空位。config 里的 max_concurrent_positions / dust_threshold_usdt 两键失效、忽略。
+    单日亏损预算（在场风险＋今日已实现亏损）与单笔保证金上限照旧，是仅剩的两道闸
+
 v2.0.4（2026-12-01 凌晨，老板指令“不应该是直接下吗”）：
   - 计划加 "market": true 时走市价直接成交：按现价折算张数、ordType=market 不带 px，
     止盈止损仍按计划绝对价挂 attachAlgoOrds；不带该字段的计划行为与旧版完全一致
@@ -92,7 +97,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.4"
+VERSION = "2.0.5"
 SELF_PATH = os.path.abspath(__file__)
 # 喂单仓库（公开，只放交易计划与脚本本身，无任何密钥/账户信息）；双源互为备份
 FEED_BASES = [
@@ -434,31 +439,6 @@ class Executor:
         # 其他 API 层拒绝（参数/权限等）不算计划本身无效：抛错让主循环下一轮重试，不标记已处理
         raise RuntimeError(f"OKX 拒绝下单：{d.get('sMsg') or r.get('msg') or '未知错误'}")
 
-    def _slot_busy(self):
-        """并发闸：一单了结再下。在场信号＝本脚本的未成交挂单/跟踪仓位，或账户真实持仓（手动仓也算）"""
-        if int(self.cfg.get("max_concurrent_positions", 1)) > 1:
-            return False
-        if self.state["placed"] or self.state.get("watching"):
-            return True
-        if self.client.dry_run:
-            return False
-        try:
-            dust = float(self.cfg.get("dust_threshold_usdt", 5))
-            r = self.client.request("GET", "/api/v5/account/positions")
-            for p in r.get("data", []):
-                try:
-                    if float(p.get("pos", 0) or 0) == 0:
-                        continue
-                    notion = p.get("notionalUsd")
-                    if notion not in (None, "") and abs(float(notion)) < dust:
-                        continue  # 灰尘仓（名义 < 阈值）不占位（v2.0.3）
-                    return True
-                except (TypeError, ValueError):
-                    continue
-        except Exception:
-            pass
-        return False
-
     # ---- 条件单触发判定：最近一根已收盘 15m K 线 ----
     def trigger_hit(self, o):
         inst = to_inst_id(o["symbol"])
@@ -489,7 +469,6 @@ class Executor:
         if time.time() - self._last_sync >= FEED_SYNC_SECONDS:
             self._sync_feed()
         orders = load_json(ORDERS_PATH, [])
-        busy = self._slot_busy()
         for o in orders:
             oid = o.get("id")
             if not oid or oid in self.state["handled"]:
@@ -510,10 +489,6 @@ class Executor:
                         continue
                 except ValueError:
                     log(f"警告 {oid}：expires_at 格式无法解析（{exp}），忽略过期检查")
-            if busy:
-                self._log_throttled(f"busy:{oid}",
-                                    f"等空位 {oid}：已有一单在场，一单了结再下（按 orders.json 顺序排队）")
-                continue
             try:
                 if o.get("kind") == "conditional":
                     # 未上架的标的条件单永远等不到触发（K 线接口无数据），先拦下免得白等
@@ -521,12 +496,10 @@ class Executor:
                     if self.trigger_hit(o):
                         if self.place_plan(o):
                             self.state["handled"][oid] = "placed_after_trigger"
-                            busy = True
                     # 未触发：保持等待，下一轮再看
                 else:
                     if self.place_plan(o):
                         self.state["handled"][oid] = "placed"
-                        busy = True
                     else:
                         self.state["handled"][oid] = "skipped"
             except InstrumentMissing as e:
@@ -909,15 +882,6 @@ def _selftest_inner():
     e11.reconcile_positions()
     assert abs(e11.state["day_realized_loss"] - 8.0) < 1e-9, e11.state
 
-    # 灰尘豁免：名义 3U 的残仓不占位
-    class FakeDust(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
-            if "account/positions" in path:
-                return {"code": "0", "data": [{"instId": "NES-USDT-SWAP", "posSide": "long", "pos": "1", "notionalUsd": "3"}]}
-            return super().request(method, path, body_obj, signed)
-    e12 = fresh_exec(FakeDust(cfg))
-    e12.state["watching"] = []
-    assert not e12._slot_busy(), "灰尘仓（名义 3U < 5U）不应占位"
 
     # 未上架：instruments 返回空 → InstrumentMissing
     class FakeNoInst(Fake):
@@ -952,15 +916,10 @@ def _selftest_inner():
     e4.reconcile_positions()
     assert len(e4.state["watching"]) == 1, "仓位还在应继续跟踪"
 
-    # 并发闸（一单了结再下）：空仓无挂单 → 空位；有跟踪仓位 → 占位；账户有真实持仓 → 占位
+    # 并发闸已撤除（v2.0.5）：有跟踪仓位在场，新单照常下单（多单并行）
     e5 = fresh_exec(FakeNoPos(cfg))
-    e5.state["watching"] = []
-    assert not e5._slot_busy(), "空仓应为空位"
     e5.state["watching"] = [{"plan_id": "T9", "inst": "NES-USDT-SWAP", "pos_side": "long"}]
-    assert e5._slot_busy(), "有跟踪仓位应占位"
-    e6 = fresh_exec(FakeHasPos(cfg))
-    e6.state["watching"] = []
-    assert e6._slot_busy(), "账户有真实持仓应占位"
+    assert e5.place_plan(dict(plan, id="T12")), "撤除并发闸后，有仓在场也应能下新单"
 
     # 喂单同步：远端 orders 与本地不同 → 覆盖；版本更高且远端代码校验通过 → 换文件并留备份（不真重启）
     import tempfile
@@ -990,7 +949,7 @@ def _selftest_inner():
                 assert os.path.exists(sp + ".bak"), "自更新成功应留 .bak 备份"
     finally:
         globals()["ORDERS_PATH"], globals()["SELF_PATH"] = saved_orders, saved_self
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、一单并发闸、喂单同步、自更新校验全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、喂单同步、自更新校验全部通过")
 
 
 def snapshot(client):
