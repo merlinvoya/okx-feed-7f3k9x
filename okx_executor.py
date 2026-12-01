@@ -88,6 +88,11 @@ v2.0.1（2026-11-30 深夜全面审查后修）：
     预算暂时不够改为等待重试，不再被误标 skipped 永久丢弃（跨日预算重置后能自动恢复）
   - 自更新加版本一致性校验：版本文件与代码内 VERSION 对不上时拒绝更新，
     防版本错位导致每 5 分钟重启一轮的死循环
+
+v2.0.8（2026-12-01 晚，老板嫌 25U 寒酸）：
+  - 单笔保证金工作参数 25→50U、单日预算 30→60U，改用代码常量
+    （WORKING_MAX_MARGIN_USDT / WORKING_DAILY_BUDGET_USDT），
+    原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）失效
 """
 
 import base64
@@ -106,7 +111,12 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.7"
+VERSION = "2.0.8"
+# 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
+# 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
+# 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
+WORKING_MAX_MARGIN_USDT = 50
+WORKING_DAILY_BUDGET_USDT = 60
 SELF_PATH = os.path.abspath(__file__)
 # 喂单仓库（公开，只放交易计划与脚本本身，无任何密钥/账户信息）；双源互为备份
 FEED_BASES = [
@@ -373,11 +383,11 @@ class Executor:
         entry = float(o["entry"])
         market = bool(o.get("market"))  # v2.0.4：市价直下（盘外 ad-hoc 专用）
 
-        cap = float(self.cfg.get("max_margin_per_order_usdt", 25))
+        cap = float(WORKING_MAX_MARGIN_USDT)
         if margin > cap:
-            raise SkipPlan(f"保证金 {margin}U 超过配置上限 {cap}U")
+            raise SkipPlan(f"保证金 {margin}U 超过工作参数上限 {cap}U")
         ml = order_max_loss(o)
-        budget = float(self.cfg.get("daily_max_loss_budget_usdt", 30))
+        budget = float(WORKING_DAILY_BUDGET_USDT)
         self._roll_day()
         used = self._budget_used()
         if used + ml > budget:
@@ -495,8 +505,8 @@ class Executor:
                 log(f"跳过 {oid}：{skip}，标记已处理")
                 self.state["handled"][oid] = "skipped_policy"
                 continue
-            if float(o.get("margin_usdt", 0)) > float(self.cfg.get("max_margin_per_order_usdt", 25)):
-                log(f"跳过 {oid}：保证金超上限，标记已处理（改配置后再删 state 中该条）")
+            if float(o.get("margin_usdt", 0)) > WORKING_MAX_MARGIN_USDT:
+                log(f"跳过 {oid}：保证金超工作参数上限 {WORKING_MAX_MARGIN_USDT}U，标记已处理（调小保证金后再删 state 中该条）")
                 self.state["handled"][oid] = "skipped_margin"
                 continue
             exp = o.get("expires_at")
@@ -776,7 +786,7 @@ def _selftest_inner():
     """离线自测：假传输捕获请求，验证签名/下单体/触发逻辑，不联网"""
     cfg = {"api_key": "k", "api_secret": "s", "passphrase": "p",
            "demo": True, "dry_run": False,
-           "max_margin_per_order_usdt": 25, "daily_max_loss_budget_usdt": 30}
+           "max_margin_per_order_usdt": 50, "daily_max_loss_budget_usdt": 60}
     ex = Executor.__new__(Executor)
     ex.cfg = cfg
     ex.state = {"handled": {}, "placed": [], "day": datetime.now().strftime("%Y-%m-%d"), "day_maxloss": 0.0, "day_realized_loss": 0.0}
@@ -853,24 +863,24 @@ def _selftest_inner():
 
     # 预算暂时不够 → BudgetWait（不标已处理）；保证金超上限 → SkipPlan（永久跳过）
     e8 = fresh_exec(Fake(cfg))
-    e8.state["day_realized_loss"] = 29.0
+    e8.state["day_realized_loss"] = 55.0
     try:
         e8.place_plan(dict(plan, id="T6"))
         raise AssertionError("预算不足应抛 BudgetWait")
     except BudgetWait:
         pass
     try:
-        fresh_exec(Fake(cfg)).place_plan(dict(plan, id="T7", margin_usdt=30))
+        fresh_exec(Fake(cfg)).place_plan(dict(plan, id="T7", margin_usdt=60))
         raise AssertionError("保证金超上限应抛 SkipPlan")
     except SkipPlan:
         pass
 
-    # 在场风险口径：挂单占用 25U 风险时新单超预算被拦；占用释放后可下
+    # 在场风险口径：挂单占用 55U 风险时新单超预算被拦；占用释放后可下
     e9 = fresh_exec(Fake(cfg))
     e9.state["placed"] = [{"plan_id": "X", "inst": "NES-USDT-SWAP", "ordId": "1",
                            "placed_at": 0, "leg": "tp1", "pos_side": "long",
-                           "timeout_hours": 4, "risk": 25.0}]
-    assert abs(e9._budget_used() - 25.0) < 1e-9
+                           "timeout_hours": 4, "risk": 55.0}]
+    assert abs(e9._budget_used() - 55.0) < 1e-9
     try:
         e9.place_plan(dict(plan, id="T8"))
         raise AssertionError("在场风险+本单超预算应抛 BudgetWait")
@@ -1025,7 +1035,7 @@ def main():
         return
     ex = Executor(cfg)
     log(f"启动执行器：demo={ex.client.demo} dry_run={ex.client.dry_run} "
-        f"单笔保证金上限={cfg.get('max_margin_per_order_usdt')}U 单日最大亏损预算={cfg.get('daily_max_loss_budget_usdt')}U")
+        f"单笔保证金上限={WORKING_MAX_MARGIN_USDT}U 单日最大亏损预算={WORKING_DAILY_BUDGET_USDT}U")
     if ex.client.dry_run:
         log("演练模式：不会真下单，只打印请求")
     else:
