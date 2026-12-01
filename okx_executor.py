@@ -44,9 +44,13 @@ v2.0（2026-11-30 晚，老板指令“好好处理下”——终结手动粘�
   - 自动喂单：每 5 分钟从固定地址（GitHub 仓库，见 FEED_BASES）拉取 orders.json，
     有变化才覆盖本地文件，老板不用再粘下载命令
   - 自我更新：仓库里的 executor_version.txt 版本高于本机时，自动下载新版脚本，
-    先 py_compile＋--selftest 校验，通过才换文件（旧版留 .bak）、自动重启生效；
+    先 py_compile＋--selftest 校验，通过才换文件（不留旧版，只留最新版）、自动重启生效；
     校验不过继续跑旧版。老板不用再粘更新命令
   - 同步失败只记日志（节流），绝不影响下单主循环
+
+v2.0.7（2026-12-01 下午，老板指令“启动器只留最新版本”）：
+  - 自更新不再留 .bak 旧版备份：新版先过编译＋自测才换文件，换完即最新版唯一副本；
+    启动时顺带清掉旧版本遗留的 okx_executor.py.bak，本机与仓库都只留最新版
 
 v2.0.6（2026-12-01 中午，老板指令“实盘不做条件单，只做现价即时单”）：
   - 喂单入口加口径拦截 _policy_skip：kind=conditional 的计划、以及未带 market 标记的
@@ -102,7 +106,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.6"
+VERSION = "2.0.7"
 SELF_PATH = os.path.abspath(__file__)
 # 喂单仓库（公开，只放交易计划与脚本本身，无任何密钥/账户信息）；双源互为备份
 FEED_BASES = [
@@ -666,7 +670,7 @@ class Executor:
             self._self_update(vtxt.strip())
 
     def _self_update(self, new_version):
-        """下载新版脚本 → 编译＋自测校验 → 换文件（旧版留 .bak）→ 重启生效；不过校验继续跑旧版"""
+        """下载新版脚本 → 编译＋自测校验 → 换文件（不留旧版）→ 重启生效；不过校验继续跑旧版"""
         new_path = SELF_PATH + ".new"
         try:
             code = self._fetch_text("okx_executor.py")
@@ -687,13 +691,14 @@ class Executor:
             if r.returncode != 0:
                 self._log_throttled("upd", f"自更新：新版 v{new_version} 自测未过，保持旧版 v{VERSION}", minutes=30)
                 return False
-            bak = SELF_PATH + ".bak"
-            with open(SELF_PATH, "r", encoding="utf-8") as f:
-                old = f.read()
-            with open(bak, "w", encoding="utf-8") as f:
-                f.write(old)
             os.replace(new_path, SELF_PATH)
-            log(f"执行器已自动更新 v{VERSION} → v{new_version}，重启生效（旧版备份在 okx_executor.py.bak）")
+            bak = SELF_PATH + ".bak"
+            if os.path.exists(bak):
+                try:
+                    os.remove(bak)
+                except OSError:
+                    pass
+            log(f"执行器已自动更新 v{VERSION} → v{new_version}，重启生效（不留旧版备份）")
             if self._no_exec:
                 return True
             args = [a for a in sys.argv[1:] if a != "--once"]
@@ -970,7 +975,7 @@ def _selftest_inner():
                                                "executor_version.txt": "9.9",
                                                "okx_executor.py": code99}.get(path)
                 e7._sync_feed()
-                assert os.path.exists(sp + ".bak"), "自更新成功应留 .bak 备份"
+                assert not os.path.exists(sp + ".bak"), "自更新成功后不留旧版备份（只留最新版）"
     finally:
         globals()["ORDERS_PATH"], globals()["SELF_PATH"] = saved_orders, saved_self
     print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验全部通过")
@@ -1005,6 +1010,12 @@ def main():
     if "--selftest" in sys.argv:
         selftest()
         return
+    # 只留最新版（v2.0.7 起）：清掉旧版本自更新遗留的 .bak 备份
+    try:
+        if os.path.exists(SELF_PATH + ".bak"):
+            os.remove(SELF_PATH + ".bak")
+    except OSError:
+        pass
     cfg = load_json(CONFIG_PATH, None)
     if cfg is None:
         print("找不到 config.json：请先复制 config.example.json 为 config.json 并填入你的 OKX API 密钥")
