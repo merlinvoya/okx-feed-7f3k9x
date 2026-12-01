@@ -111,6 +111,15 @@ v2.0.11（2026-12-01 深夜，老板令“保证执行器正常运转”）：
     运行把手机存储写满
   - 主循环加连续失败自重启：tick 连续异常 30 轮（约 10 分钟）自动
     execv 重启进程，清掉卡死的连接/句柄状态；成功一轮即清零计数
+
+v2.0.12（2026-12-02，亏因解剖教训“浮盈 ≥1R 后仍全额止损 15 笔 −445U”）：
+  - 保本移位：已成交仓位浮盈达 +1R（顺向幅度 ≥ 初始止损距离）时，
+    用 POST /api/v5/trade/amend-algos 把附带止损单的触发价原子改到
+    入场价（保本位）——不撤单不重挂、全程无“无止损”窗口；不传
+    cxlOnFail（默认 false），改失败原止损原样保留、下一轮重试；
+    成功才置 breakeven_moved 并把该仓 risk 记 0（预算随之释放，
+    此记账口径为待审查决策点，见 manage_breakeven docstring）；
+    --once 模式不触发移位；旧状态无入场/止损字段的存量仓跳过
 """
 
 import base64
@@ -129,7 +138,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.11"
+VERSION = "2.0.12"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -300,6 +309,26 @@ class OkxClient:
         r = self.request("GET", f"/api/v5/trade/order?instId={inst_id}&ordId={ord_id}")
         return r["data"][0] if r.get("data") else None
 
+    def pending_algos(self, inst_id):
+        """待生效的止盈止损 algo 单（ordType=conditional 单向 / oco 双向，可逗号同查）；
+        附带 TP/SL 在入场单成交后即以这种普通 algo 单形态存在，带 algoId。
+        接口：GET /api/v5/trade/orders-algo-pending（OKX v5 官方文档 Algo order list）"""
+        r = self.request("GET", f"/api/v5/trade/orders-algo-pending?ordType=conditional,oco&instId={inst_id}")
+        return r.get("data", []) if r.get("code") == "0" else []
+
+    def amend_algo_sl(self, inst_id, algo_id, new_sl_trigger_px):
+        """原子修改 algo 单的止损触发价（POST /api/v5/trade/amend-algos，官方文档
+        Amend algo order：仅支持止盈止损/计划委托单）。只传 instId＋algoId＋
+        newSlTriggerPx：不带 posSide（文档无此参数，algoId 已唯一定位订单）；
+        不传 cxlOnFail（默认 false——修改失败时原单原样保留，绝不出现无止损窗口）；
+        不传 newSlOrdPx/newSlTriggerPxType（原止损的市价执行与 last 触发类型保持不变）。
+        成功（code=0 且 data[0].sCode=0）返回 True，其余 False（调用方保留原止损重试）"""
+        r = self.request("POST", "/api/v5/trade/amend-algos",
+                         {"instId": inst_id, "algoId": algo_id,
+                          "newSlTriggerPx": new_sl_trigger_px})
+        d = (r.get("data") or [{}])[0]
+        return r.get("code") == "0" and d.get("sCode") == "0"
+
 
 class InsufficientBalance(Exception):
     """可用余额不足：不是计划无效，等资金释放或计划过期，不刷屏重试"""
@@ -367,6 +396,7 @@ class Executor:
         self._last_beat = 0.0
         self._last_sync = 0.0
         self._no_exec = False  # 自测时置 True：自更新只校验换文件、不真的重启进程
+        self.breakeven_enabled = True  # v2.0.12：保本移位开关；--once 模式由 main() 关掉
         self._roll_day()
 
     def _log_throttled(self, key, msg, minutes=30):
@@ -477,6 +507,11 @@ class Executor:
                 "placed_at": time.time(), "leg": "tp1", "pos_side": pos_side,
                 "timeout_hours": float(o.get("entry_timeout_hours", 4)),
                 "risk": ml,
+                # v2.0.12 保本移位所需：入场（市价单为折算张数用的现价）/止损/止盈/
+                # 方向/张数，以及实际发送的触发价字符串（事后在 algo 列表里对位认单）
+                "entry": ref_entry, "stop": float(o["stop"]), "take_profit": tp,
+                "direction": o["direction"], "sz": f"{total_contracts:g}",
+                "sl_px": fmt_px(float(o["stop"]), tick), "tp_px": fmt_px(tp, tick),
             })
             if not self.client.dry_run:
                 save_json(STATE_PATH, self.state)
@@ -582,15 +617,21 @@ class Executor:
         if not dry:
             self.manage_placed()
             self.reconcile_positions()
+            self.manage_breakeven()
             self._heartbeat(orders)
 
     def _watch(self, p):
         """已成交的入场单转入仓位跟踪（去重），了结时由 reconcile_positions 收尾"""
         w = self.state.setdefault("watching", [])
         if not any(x["plan_id"] == p["plan_id"] and x["inst"] == p["inst"] for x in w):
-            w.append({"plan_id": p["plan_id"], "inst": p["inst"],
-                      "pos_side": p.get("pos_side", "net"), "since": time.time(),
-                      "risk": p.get("risk")})
+            nw = {"plan_id": p["plan_id"], "inst": p["inst"],
+                  "pos_side": p.get("pos_side", "net"), "since": time.time(),
+                  "risk": p.get("risk")}
+            # v2.0.12：保本移位所需字段随仓位跟踪透传（旧状态没有就不带，移位时自动跳过）
+            for k in ("entry", "stop", "take_profit", "direction", "sz", "sl_px", "tp_px"):
+                if p.get(k) is not None:
+                    nw[k] = p[k]
+            w.append(nw)
 
     def manage_placed(self):
         """每轮复查已下入场单：超时未成交撤单；已成交转仓位跟踪；已取消停止跟踪"""
@@ -678,6 +719,118 @@ class Executor:
                     log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：止盈/止损/手动平仓，停止跟踪")
         if len(keep) != len(watching):
             self.state["watching"] = keep
+            save_json(STATE_PATH, self.state)
+
+    # ---- v2.0.12 保本移位 ----
+    def _find_algo(self, w, claimed):
+        """在 OKX 待生效 algo 单里认领本仓的附带止盈止损单，返回 algoId 或 None。
+        按 inst（查询已限定）＋posSide＋张数＋下单时存下的触发价字符串（sl_px/tp_px）匹配；
+        claimed 是本轮已被其他仓位认领的 algoId 集合——同标的拆单（如 HYPE/HYPE-B）
+        两份 algo 参数完全相同时靠它逐个分配，不会两条仓位抢同一张单。
+        认单必须两价（sl＋tp）全对上才算数（主代理审查收紧）：只对上一价一律不认、
+        记节流日志后本轮跳过——防把别仓的 algo 单误认成本仓的、把它的止损改错价。"""
+        try:
+            algos = self.client.pending_algos(w["inst"])
+        except Exception as e:
+            self._log_throttled(f"bealgo:{w['plan_id']}", f"保本移位 {w['plan_id']}：查 algo 单失败：{e}", minutes=5)
+            return None
+        partial = False
+        for a in algos:
+            if a.get("state") not in (None, "", "live"):
+                continue
+            aid = a.get("algoId")
+            if not aid or aid in claimed:
+                continue
+            if a.get("posSide") not in (None, "", w.get("pos_side"), "net"):
+                continue
+            try:
+                if abs(float(a.get("sz") or 0) - float(w.get("sz") or 0)) > 1e-9:
+                    continue
+            except (TypeError, ValueError):
+                continue
+            sl_ok = str(a.get("slTriggerPx") or "") == str(w.get("sl_px") or "")
+            tp_ok = str(a.get("tpTriggerPx") or "") == str(w.get("tp_px") or "")
+            if sl_ok and tp_ok:
+                return aid
+            if sl_ok or tp_ok:
+                partial = True
+        if partial:
+            self._log_throttled(f"bepartial:{w['plan_id']}",
+                                f"保本移位 {w['plan_id']}（{w['inst']}）：有 algo 单只对上一价（两价未全对），跳过移位防认错单",
+                                minutes=5)
+        return None
+
+    def manage_breakeven(self):
+        """保本移位（v2.0.12）：已成交仓位（watching）浮盈顺向幅度 ≥ 初始止损距离
+        （即 +1R）时，把附带止损单的触发价原子改到入场价（保本位）。
+        移位走 amend-algos 原子修改，不撤单不重挂，全程无“无止损”窗口；
+        修改失败（cxlOnFail 默认 false）原止损原样保留，只记节流日志、下一轮重试，
+        绝不抛错打断主循环；成功才置 breakeven_moved（幂等，后续轮次不再重复改）。
+        【待审查决策点】移位成功后该仓 risk 记 0：_budget_used 随之释放该仓占用
+        （止损已在保本位，理论最大亏损≈0，未计滑点/跳空）；reconcile_positions 的
+        实现盈亏回退口径也随之按该单 risk=0 计（真实实现盈亏仍优先取 positions-history，
+        不受影响）。审查若不认可此口径，删掉置 0 一行即恢复原占用。
+        --once 模式（breakeven_enabled=False）与演练模式不触发；旧状态里没有
+        入场/止损字段的存量仓（如本版上线前已在场的仓位）算不出 R，跳过不处理。"""
+        if self.client.dry_run or not getattr(self, "breakeven_enabled", True):
+            return
+        watching = self.state.get("watching", [])
+        if not watching:
+            return
+        changed = False
+        claimed = set()
+        last_cache = {}
+        tick_cache = {}
+        for w in watching:
+            try:
+                if w.get("breakeven_moved"):
+                    if w.get("algo_id"):
+                        claimed.add(w["algo_id"])
+                    continue
+                entry, stop = w.get("entry"), w.get("stop")
+                if entry is None or stop is None or not w.get("direction"):
+                    continue  # 旧状态无入场/止损字段：算不出 R，跳过
+                entry = float(entry); stop = float(stop)
+                if entry <= 0:
+                    continue
+                dist = abs(entry - stop) / entry
+                if dist <= 0:
+                    continue
+                inst = w["inst"]
+                if inst not in last_cache:
+                    last_cache[inst] = self.client.last_price(inst)
+                last = last_cache[inst]
+                if not last:
+                    continue
+                fav = (last - entry) / entry if w["direction"] == "long" else (entry - last) / entry
+                if fav < dist - 1e-12:  # 1e-12 容差：防恰在 +1R 边界时二进制浮点误差把达标单误判未达
+                    continue
+                # 已达 +1R：认领本仓的附带 TP/SL algo 单并原子改止损到入场价
+                algo_id = w.get("algo_id") or self._find_algo(w, claimed)
+                if not algo_id:
+                    self._log_throttled(f"be:{w['plan_id']}",
+                                        f"保本移位 {w['plan_id']}（{inst}）：已达 +1R 但没找到对应的附带止损单，下一轮重试",
+                                        minutes=5)
+                    continue
+                claimed.add(algo_id)
+                w["algo_id"] = algo_id
+                if inst not in tick_cache:
+                    tick_cache[inst] = float(self.client.instrument(inst)["tickSz"])
+                new_sl = fmt_px(entry, tick_cache[inst])
+                if self.client.amend_algo_sl(inst, algo_id, new_sl):
+                    w["breakeven_moved"] = True
+                    w["risk"] = 0  # 待审查决策点：见本方法 docstring
+                    changed = True
+                    log(f"保本移位 {w['plan_id']}：{inst} {w['direction']} 浮盈达 +1R（现价 {last}），"
+                        f"止损 {stop} → 入场价 {new_sl}（algoId={algo_id}）")
+                else:
+                    self._log_throttled(f"be:{w['plan_id']}",
+                                        f"保本移位 {w['plan_id']}（{inst}）：amend-algos 未成功，原止损保留，下一轮重试",
+                                        minutes=5)
+            except Exception as e:
+                self._log_throttled(f"be:{w.get('plan_id')}",
+                                    f"保本移位 {w.get('plan_id')} 出错：{e}（下一轮重试）", minutes=5)
+        if changed:
             save_json(STATE_PATH, self.state)
 
     # ---- v2.0 喂单同步与自我更新 ----
@@ -1061,7 +1214,109 @@ def _selftest_inner():
                 assert not os.path.exists(sp + ".bak"), "自更新成功后不留旧版备份（只留最新版）"
     finally:
         globals()["ORDERS_PATH"], globals()["SELF_PATH"] = saved_orders, saved_self
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验全部通过")
+    # v2.0.12 保本移位：达 +1R → amend-algos 以入场价恰调用一次；已移位不重复；
+    # 未达 1R 不调用；空单镜像；amend 失败不置位、不抛错、状态完好；移位后 risk 记 0
+    class FakeBE(Fake):
+        def __init__(self, cfg, last="0.33", amend_ok=True, algos=None):
+            super().__init__(cfg)
+            self._be_last = last
+            self._be_amend_ok = amend_ok
+            self._be_algos = algos
+        def request(self, method, path, body_obj=None, signed=True):
+            if "orders-algo-pending" in path:
+                calls.append((method, path, body_obj))
+                if self._be_algos is not None:
+                    return {"code": "0", "data": self._be_algos}
+                return {"code": "0", "data": [{"algoId": "A1", "instId": "NES-USDT-SWAP",
+                        "ordType": "oco", "state": "live", "posSide": "long", "sz": "100",
+                        "slTriggerPx": "0.2795", "tpTriggerPx": "0.3415"}]}
+            if "amend-algos" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"algoId": "A1",
+                        "sCode": "0" if self._be_amend_ok else "51000",
+                        "sMsg": "" if self._be_amend_ok else "amend rejected"}]}
+            if "market/ticker" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"last": self._be_last}]}
+            return super().request(method, path, body_obj, signed)
+
+    def be_exec(client, watching):
+        e = fresh_exec(client)
+        e.breakeven_enabled = True
+        e.state["watching"] = watching
+        return e
+
+    def amend_calls():
+        return [c for c in calls if "amend-algos" in c[1]]
+
+    w_long = {"plan_id": "BE1", "inst": "NES-USDT-SWAP", "pos_side": "long", "risk": 8.0,
+              "entry": 0.30, "stop": 0.2795, "take_profit": 0.3415, "direction": "long",
+              "sz": "100", "sl_px": "0.2795", "tp_px": "0.3415"}
+    # 多单达 +1R（现价 0.33，顺向 10% ≥ 止损距离 6.83%）→ amend 恰一次、新止损=入场价
+    calls.clear()
+    eB1 = be_exec(FakeBE(cfg, last="0.33"), [dict(w_long)])
+    eB1.manage_breakeven()
+    ac = amend_calls()
+    assert len(ac) == 1 and ac[0][2]["algoId"] == "A1" and ac[0][2]["newSlTriggerPx"] == "0.3000", ac
+    assert "posSide" not in ac[0][2] and "cxlOnFail" not in ac[0][2], ac[0][2]
+    assert eB1.state["watching"][0]["breakeven_moved"] is True, eB1.state["watching"]
+    assert eB1.state["watching"][0]["risk"] == 0, "移位后 risk 应记 0（待审查决策点）"
+    assert abs(eB1._budget_used()) < 1e-9, "移位后该仓预算占用应释放为 0"
+    eB1.manage_breakeven()
+    assert len(amend_calls()) == 1, "已移位仓位不得重复 amend"
+    # 空单镜像：入场 0.30、止损 0.3205，现价 0.2795 恰达 +1R → amend 一次
+    w_short = {"plan_id": "BE2", "inst": "NES-USDT-SWAP", "pos_side": "short", "risk": 8.0,
+               "entry": 0.30, "stop": 0.3205, "take_profit": 0.2585, "direction": "short",
+               "sz": "100", "sl_px": "0.3205", "tp_px": "0.2585"}
+    algo_short = [{"algoId": "A2", "instId": "NES-USDT-SWAP", "ordType": "oco",
+                   "state": "live", "posSide": "short", "sz": "100",
+                   "slTriggerPx": "0.3205", "tpTriggerPx": "0.2585"}]
+    calls.clear()
+    eB2 = be_exec(FakeBE(cfg, last="0.2795", algos=algo_short), [dict(w_short)])
+    eB2.manage_breakeven()
+    ac = amend_calls()
+    assert len(ac) == 1 and ac[0][2]["algoId"] == "A2" and ac[0][2]["newSlTriggerPx"] == "0.3000", ac
+    assert eB2.state["watching"][0]["breakeven_moved"] is True
+    # 未达 1R（现价 0.31，顺向 3.3% < 6.83%）→ 不调用、不置位
+    calls.clear()
+    eB3 = be_exec(FakeBE(cfg, last="0.31"), [dict(w_long)])
+    eB3.manage_breakeven()
+    assert amend_calls() == [] and not eB3.state["watching"][0].get("breakeven_moved"), eB3.state["watching"]
+    # amend 返回失败 → 不置位、不抛异常、risk 与状态不损坏，下一轮可重试
+    calls.clear()
+    eB4 = be_exec(FakeBE(cfg, last="0.33", amend_ok=False), [dict(w_long)])
+    eB4.manage_breakeven()
+    assert len(amend_calls()) == 1, "失败情形也应恰尝试一次"
+    w4 = eB4.state["watching"][0]
+    assert not w4.get("breakeven_moved") and w4["risk"] == 8.0 and w4["stop"] == 0.2795, w4
+    # 找不到对应的 algo 单 → 不置位、不抛错
+    calls.clear()
+    eB5 = be_exec(FakeBE(cfg, last="0.33", algos=[]), [dict(w_long)])
+    eB5.manage_breakeven()
+    assert amend_calls() == [] and not eB5.state["watching"][0].get("breakeven_moved")
+    # 只对上一价（sl 对、tp 不对）→ 不认单：不 amend、不置位（防认错别仓的单）
+    algo_partial = [{"algoId": "A9", "instId": "NES-USDT-SWAP", "ordType": "oco",
+                     "state": "live", "posSide": "long", "sz": "100",
+                     "slTriggerPx": "0.2795", "tpTriggerPx": "0.3500"}]
+    calls.clear()
+    eB5b = be_exec(FakeBE(cfg, last="0.33", algos=algo_partial), [dict(w_long)])
+    eB5b.manage_breakeven()
+    assert amend_calls() == [] and not eB5b.state["watching"][0].get("breakeven_moved"), \
+        "两价未全对的 algo 不得认单移位"
+    # 旧状态无入场/止损字段（存量仓）→ 跳过，不查价不改单
+    calls.clear()
+    eB6 = be_exec(FakeBE(cfg, last="0.33"),
+                  [{"plan_id": "BE6", "inst": "NES-USDT-SWAP", "pos_side": "long", "risk": 8.0}])
+    eB6.manage_breakeven()
+    assert amend_calls() == [], "无字段的存量仓不应触发 amend"
+    # breakeven_enabled=False（--once 模式）→ 即使达 1R 也不移位
+    calls.clear()
+    eB7 = be_exec(FakeBE(cfg, last="0.33"), [dict(w_long)])
+    eB7.breakeven_enabled = False
+    eB7.manage_breakeven()
+    assert amend_calls() == [] and not eB7.state["watching"][0].get("breakeven_moved")
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）全部通过")
 
 
 def snapshot(client):
@@ -1107,6 +1362,9 @@ def main():
         check(cfg)
         return
     ex = Executor(cfg)
+    if "--once" in sys.argv:
+        # --once 只跑一轮常规处理，不触发保本移位（v2.0.12：移位只在持续运行模式下做）
+        ex.breakeven_enabled = False
     log(f"启动执行器：demo={ex.client.demo} dry_run={ex.client.dry_run} "
         f"单笔保证金上限={WORKING_MAX_MARGIN_USDT}U 单日最大亏损预算={WORKING_DAILY_BUDGET_USDT}U")
     if ex.client.dry_run:
