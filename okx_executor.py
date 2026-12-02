@@ -128,6 +128,16 @@ v2.0.13（2026-12-02，实测手机链路 SSL 瞬断修复）：
     整轮打掉（错误被捕获节流记录，未伤仓位保护，但对账侦测被延后）
   - POST（下单/改单）绝不重试：结果未知时盲重试可能重复下单，
     宁可由状态机下一轮核对（保本移位本身即逐轮重试）
+
+v2.0.16（2026-12-02，保本移位存量补录）：
+  - v2.0.12 上线前已在场的存量仓，watching 条目缺 entry/stop/direction，
+    manage_breakeven 一直算不出 R 而跳过、不在保本覆盖内。本版新增
+    backfill_breakeven_fields：每轮对缺字段条目尝试补录——entry 取 OKX
+    当前仓位 avgPx，stop/take_profit 取该 inst＋方向下待生效 algo 单的
+    触发价；安全闸：候选 algo 的止损价必须全部一致、止盈价也全部一致
+    （无歧义，成对同价双单属此类）才补，价不唯一/无 algo/仓位不存在
+    一律不补、记日志下轮再试。补录只写 state 字段，绝不下单/撤单/amend；
+    补完由 manage_breakeven 正常接管。dry_run/--once 不补录
 """
 
 import base64
@@ -146,7 +156,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.15"
+VERSION = "2.0.16"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -638,6 +648,7 @@ class Executor:
         if not dry:
             self.manage_placed()
             self.reconcile_positions()
+            self.backfill_breakeven_fields()
             self.manage_breakeven()
             self._heartbeat(orders)
 
@@ -781,6 +792,126 @@ class Executor:
                                 minutes=5)
         return None
 
+    def backfill_breakeven_fields(self):
+        """保本补录（v2.0.16）：v2.0.12 上线前已在场的存量仓，watching 条目缺
+        entry/stop/direction，manage_breakeven 算不出 R、一直不在保本覆盖内。
+        本方法每轮对缺字段条目尝试一次补录：entry 取 OKX 当前仓位 avgPx；
+        stop/take_profit 取该 inst＋方向下待生效 algo 单的触发价。
+        安全闸（最重要）：候选 algo 的止损触发价必须全部一致、止盈触发价也
+        全部一致（无歧义）才补——成对同价双单（两张 algo 同价）属无歧义；
+        出现多个不同止损价、找不到 algo、或仓位已不存在，一律不补、节流记
+        日志一行、下轮再试（防把别仓/残留单的价格补错到本仓头上）。
+        补录只写 state 字段：entry/stop/take_profit，及 manage_breakeven 与
+        _find_algo 接管所需的 direction/sl_px/tp_px/sz；绝不在补录过程中
+        下单、撤单或 amend 任何交易所单。补完该仓即由 manage_breakeven
+        正常接管（+1R 才 amend）。dry_run 与 --once（breakeven_enabled=False）
+        不补录，与移位开关一致；已补录条目字段齐全，后续轮次自然跳过（幂等）。"""
+        if self.client.dry_run or not getattr(self, "breakeven_enabled", True):
+            return
+        watching = self.state.get("watching", [])
+        targets = [w for w in watching
+                   if w.get("entry") is None or w.get("stop") is None
+                   or not w.get("direction")]
+        if not targets:
+            return
+        # 拉一次全量仓位（与 reconcile_positions 同一路径），按 (inst, posSide) 索引
+        try:
+            r = self.client.request("GET", "/api/v5/account/positions")
+        except Exception as e:
+            self._log_throttled("bebf", f"保本补录：拉仓位失败：{e}（下一轮重试）", minutes=5)
+            return
+        pos_map = {}
+        for p in r.get("data", []):
+            try:
+                if float(p.get("pos", 0) or 0) != 0:
+                    pos_map[(p["instId"], p.get("posSide", "net"))] = p
+            except (TypeError, ValueError):
+                continue
+        changed = False
+        algo_cache = {}
+        for w in targets:
+            try:
+                inst = w["inst"]
+                side = w.get("pos_side", "net")
+                pos = pos_map.get((inst, side)) or pos_map.get((inst, "net"))
+                if pos is None:
+                    self._log_throttled(f"bebf:{w['plan_id']}",
+                                        f"保本补录 {w['plan_id']}（{inst}）：OKX 已无此仓位，本轮不补",
+                                        minutes=30)
+                    continue
+                try:
+                    entry = float(pos.get("avgPx") or 0)
+                except (TypeError, ValueError):
+                    entry = 0
+                if entry <= 0:
+                    self._log_throttled(f"bebf:{w['plan_id']}",
+                                        f"保本补录 {w['plan_id']}（{inst}）：仓位均价无效（avgPx={pos.get('avgPx')}），本轮不补",
+                                        minutes=30)
+                    continue
+                # 方向：仓位 posSide 优先（双向持仓），net 模式按持仓量符号定
+                direction = pos.get("posSide")
+                if direction not in ("long", "short"):
+                    try:
+                        direction = "long" if float(pos.get("pos") or 0) > 0 else "short"
+                    except (TypeError, ValueError):
+                        direction = None
+                if direction not in ("long", "short"):
+                    self._log_throttled(f"bebf:{w['plan_id']}",
+                                        f"保本补录 {w['plan_id']}（{inst}）：仓位方向判不出，本轮不补",
+                                        minutes=30)
+                    continue
+                if inst not in algo_cache:
+                    try:
+                        algo_cache[inst] = self.client.pending_algos(inst)
+                    except Exception as e:
+                        algo_cache[inst] = None
+                        self._log_throttled(f"bebf:algo:{inst}",
+                                            f"保本补录：查 {inst} 的 algo 单失败：{e}（下一轮重试）",
+                                            minutes=5)
+                algos = algo_cache[inst]
+                if algos is None:
+                    continue
+                cands = []
+                for a in algos:
+                    if a.get("state") not in (None, "", "live"):
+                        continue
+                    if a.get("posSide") not in (None, "", side, "net", direction):
+                        continue
+                    if not (a.get("slTriggerPx") or "") or not (a.get("tpTriggerPx") or ""):
+                        continue  # 只有止损或只有止盈的单不作数：补录要两价齐全
+                    cands.append(a)
+                if not cands:
+                    self._log_throttled(f"bebf:{w['plan_id']}",
+                                        f"保本补录 {w['plan_id']}（{inst}）：找不到附带止盈止损 algo 单，本轮不补",
+                                        minutes=30)
+                    continue
+                sls = {str(a.get("slTriggerPx")) for a in cands}
+                tps = {str(a.get("tpTriggerPx")) for a in cands}
+                if len(sls) != 1 or len(tps) != 1:
+                    self._log_throttled(f"bebf:{w['plan_id']}",
+                                        f"保本补录 {w['plan_id']}（{inst}）：候选 algo 价格不唯一"
+                                        f"（止损 {sorted(sls)}、止盈 {sorted(tps)}），有歧义，本轮不补",
+                                        minutes=30)
+                    continue
+                sl_s = next(iter(sls)); tp_s = next(iter(tps))
+                w["entry"] = entry
+                w["stop"] = float(sl_s)
+                w["take_profit"] = float(tp_s)
+                w["direction"] = direction
+                w["sl_px"] = sl_s
+                w["tp_px"] = tp_s
+                if w.get("sz") is None and cands[0].get("sz"):
+                    # 张数取候选 algo 的（成对同价双单两张张数相同），供 _find_algo 对位认单
+                    w["sz"] = str(cands[0].get("sz"))
+                changed = True
+                log(f"保本补录 {w['plan_id']}：{inst} {direction} entry={entry} "
+                    f"stop={sl_s} take_profit={tp_s}（自 OKX 仓位均价与待生效 algo 单补录，保本移位覆盖生效）")
+            except Exception as e:
+                self._log_throttled(f"bebf:{w.get('plan_id')}",
+                                    f"保本补录 {w.get('plan_id')} 出错：{e}（下一轮重试）", minutes=5)
+        if changed:
+            save_json(STATE_PATH, self.state)
+
     def manage_breakeven(self):
         """保本移位（v2.0.12）：已成交仓位（watching）浮盈顺向幅度 ≥ 初始止损距离
         （即 +1R）时，把附带止损单的触发价原子改到入场价（保本位）。
@@ -791,8 +922,9 @@ class Executor:
         （止损已在保本位，理论最大亏损≈0，未计滑点/跳空）；reconcile_positions 的
         实现盈亏回退口径也随之按该单 risk=0 计（真实实现盈亏仍优先取 positions-history，
         不受影响）。审查若不认可此口径，删掉置 0 一行即恢复原占用。
-        --once 模式（breakeven_enabled=False）与演练模式不触发；旧状态里没有
-        入场/止损字段的存量仓（如本版上线前已在场的仓位）算不出 R，跳过不处理。"""
+        --once 模式（breakeven_enabled=False）与演练模式不触发；缺入场/止损
+        字段的存量仓由 backfill_breakeven_fields 每轮先行补录（v2.0.16），
+        补录不上（无歧义价格/无仓位）才跳过不处理。"""
         if self.client.dry_run or not getattr(self, "breakeven_enabled", True):
             return
         watching = self.state.get("watching", [])
@@ -1403,6 +1535,81 @@ def _selftest_inner():
     eB7.breakeven_enabled = False
     eB7.manage_breakeven()
     assert amend_calls() == [] and not eB7.state["watching"][0].get("breakeven_moved")
+    # v2.0.16 保本补录：存量仓缺字段 → 自仓位 avgPx＋待生效 algo 触发价补录；
+    # 成对同价双单可补；止损价不唯一拒绝；无 algo 不补；仓位不存在不补；
+    # 补录全程绝不发出任何 POST（不下单/不撤单/不 amend）；--once 不补录
+    class FakeBF(Fake):
+        def __init__(self, cfg, positions=None, algos=None):
+            super().__init__(cfg)
+            self._bf_pos = positions
+            self._bf_algos = algos
+        def request(self, method, path, body_obj=None, signed=True):
+            if "account/positions" in path and "positions-history" not in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": self._bf_pos or []}
+            if "orders-algo-pending" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": self._bf_algos or []}
+            return super().request(method, path, body_obj, signed)
+
+    def bf_exec(client, watching):
+        e = fresh_exec(client)
+        e.breakeven_enabled = True
+        e.state["watching"] = watching
+        return e
+
+    pos_mu = [{"instId": "MU-USDT-SWAP", "posSide": "long", "pos": "0.17", "avgPx": "708.24"}]
+    algo_mu = [{"algoId": "AM1", "instId": "MU-USDT-SWAP", "ordType": "oco", "state": "live",
+                "posSide": "long", "sz": "0.17", "slTriggerPx": "672", "tpTriggerPx": "781.5"}]
+    w_old = {"plan_id": "OLD1", "inst": "MU-USDT-SWAP", "pos_side": "long", "risk": 6.2}
+    # ① 无歧义单仓 → 补录成功（entry=avgPx、stop/tp=algo 触发价），且不发出任何 POST
+    calls.clear()
+    eF1 = bf_exec(FakeBF(cfg, positions=pos_mu, algos=algo_mu), [dict(w_old)])
+    eF1.backfill_breakeven_fields()
+    w1 = eF1.state["watching"][0]
+    assert w1["entry"] == 708.24 and w1["stop"] == 672.0 and w1["take_profit"] == 781.5, w1
+    assert w1["direction"] == "long" and w1["sl_px"] == "672" and w1["tp_px"] == "781.5", w1
+    assert [c for c in calls if c[0] == "POST"] == [], "补录绝不发出 POST（下单/撤单/amend）"
+    # 幂等：字段齐全后再跑一轮，值不变
+    eF1.backfill_breakeven_fields()
+    assert eF1.state["watching"][0]["entry"] == 708.24 and eF1.state["watching"][0]["stop"] == 672.0
+    # ② 成对同价双单（聚合仓位一笔、algo 两张同价）→ 两条 watching 都补上同一组价
+    pos_pair = [{"instId": "HYPE-USDT-SWAP", "posSide": "long", "pos": "3.4", "avgPx": "69.482"}]
+    algo_pair = [
+        {"algoId": "AH1", "instId": "HYPE-USDT-SWAP", "ordType": "oco", "state": "live",
+         "posSide": "long", "sz": "1.7", "slTriggerPx": "65.7", "tpTriggerPx": "75"},
+        {"algoId": "AH2", "instId": "HYPE-USDT-SWAP", "ordType": "oco", "state": "live",
+         "posSide": "long", "sz": "1.7", "slTriggerPx": "65.7", "tpTriggerPx": "75"},
+    ]
+    eF2 = bf_exec(FakeBF(cfg, positions=pos_pair, algos=algo_pair), [
+        {"plan_id": "OLD2A", "inst": "HYPE-USDT-SWAP", "pos_side": "long", "risk": 6.45},
+        {"plan_id": "OLD2B", "inst": "HYPE-USDT-SWAP", "pos_side": "long", "risk": 6.45},
+    ])
+    eF2.backfill_breakeven_fields()
+    for w in eF2.state["watching"]:
+        assert w["entry"] == 69.482 and w["stop"] == 65.7 and w["take_profit"] == 75.0, w
+    # ③ 两个不同止损价 → 有歧义，拒绝补录
+    algo_amb = [dict(algo_pair[0]), dict(algo_pair[1], algoId="AH3", slTriggerPx="64.0")]
+    eF3 = bf_exec(FakeBF(cfg, positions=pos_pair, algos=algo_amb),
+                  [{"plan_id": "OLD3", "inst": "HYPE-USDT-SWAP", "pos_side": "long", "risk": 6.45}])
+    eF3.backfill_breakeven_fields()
+    assert "entry" not in eF3.state["watching"][0] and "stop" not in eF3.state["watching"][0], \
+        eF3.state["watching"]
+    # ④ 找不到 algo → 不补
+    eF4 = bf_exec(FakeBF(cfg, positions=pos_mu, algos=[]), [dict(w_old)])
+    eF4.backfill_breakeven_fields()
+    assert "entry" not in eF4.state["watching"][0] and "stop" not in eF4.state["watching"][0], \
+        eF4.state["watching"]
+    # ⑤ 仓位不存在 → 不补
+    eF5 = bf_exec(FakeBF(cfg, positions=[], algos=algo_mu), [dict(w_old)])
+    eF5.backfill_breakeven_fields()
+    assert "entry" not in eF5.state["watching"][0] and "stop" not in eF5.state["watching"][0], \
+        eF5.state["watching"]
+    # breakeven_enabled=False（--once 模式）→ 不补录
+    eF6 = bf_exec(FakeBF(cfg, positions=pos_mu, algos=algo_mu), [dict(w_old)])
+    eF6.breakeven_enabled = False
+    eF6.backfill_breakeven_fields()
+    assert "entry" not in eF6.state["watching"][0], eF6.state["watching"]
     # v2.0.13 请求重试：GET 传输错误（SSL EOF）重试至 3 次尝试；POST 绝不重试
     class _Resp:
         def __enter__(self): return self
@@ -1441,7 +1648,7 @@ def _selftest_inner():
     finally:
         urllib.request.urlopen, time.sleep = _orig_open, _orig_sleep
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、请求重试（GET 传输错误 3 次尝试、POST 不重试）全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）全部通过")
 
 
 def snapshot(client):
