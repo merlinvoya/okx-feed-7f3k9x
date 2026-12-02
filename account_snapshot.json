@@ -1,27 +1,18 @@
 {
- "ts": "2026-12-02 21:56:32",
+ "ts": "2026-12-02 22:01:49",
  "balance": {
   "ccy": "USDT",
-  "total": 231.85026730571076,
-  "available": 4.512460417279687
+  "total": 234.14074304071073,
+  "available": 43.934116079779685
  },
  "positions": [
-  {
-   "symbol": "RIVERUSDT",
-   "inst_id": "RIVER-USDT-SWAP",
-   "direction": "long",
-   "size": 1799.0,
-   "avg_px": 0.6939342968315731,
-   "upl": 11.435469999999983,
-   "margin": 24.9615899275
-  },
   {
    "symbol": "SOXLUSDT",
    "inst_id": "SOXL-USDT-SWAP",
    "direction": "long",
    "size": 3.02,
    "avg_px": 41.26,
-   "upl": 4.53,
+   "upl": 4.2884000000000055,
    "margin": 24.92104
   },
   {
@@ -30,7 +21,7 @@
    "direction": "long",
    "size": 1.56,
    "avg_px": 158.32,
-   "upl": -5.257200000000007,
+   "upl": -5.522399999999988,
    "margin": 56.68104
   },
   {
@@ -39,7 +30,7 @@
    "direction": "long",
    "size": 3.4,
    "avg_px": 73.36,
-   "upl": -3.1619999999999746,
+   "upl": -3.128000000000006,
    "margin": 49.84240661137798
   },
   {
@@ -48,7 +39,7 @@
    "direction": "long",
    "size": 34.0,
    "avg_px": 69.4815,
-   "upl": -9.310900000000007,
+   "upl": -9.290500000000005,
    "margin": 47.22928034955307
   },
   {
@@ -57,11 +48,18 @@
    "direction": "long",
    "size": 0.17,
    "avg_px": 708.24,
-   "upl": 1.4178000000000055,
+   "upl": 1.2188999999999932,
    "margin": 24.08016
   }
  ],
  "recent_history": [
+  {
+   "symbol": "RIVERUSDT",
+   "inst_id": "RIVER-USDT-SWAP",
+   "realized_pnl": 14.391480272499999,
+   "close_px": 0.7747,
+   "time": "2026-12-02 22:00:41"
+  },
   {
    "symbol": "LIGHTUSDT",
    "inst_id": "LIGHT-USDT-SWAP",
