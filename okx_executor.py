@@ -234,6 +234,19 @@ v2.0.22（2026-12-02，提速——压缩信号到成交的延迟）：
     为准）；常态下单延迟由 1–2 分钟降至约 20 秒内。其余交易
     逻辑、风控口径、状态机全部不变，只动这两处节奏常量/默认值
 
+v2.0.25（2026-12-02，记账口径三修——F9/F14 定案）：
+  - F9 已实现盈亏串账：_realized_pnl_latest 加 since_ts 参数——只取
+    平仓时间（uTime）≥ since_ts−300 秒的历史行，reconcile 传组内最早
+    的跟踪起始时间；本集平仓行还没落库时不再误取上一集的盈亏记账，
+    无合格行返回 None 走 risk 回退
+  - F14a 部分成交风险双计：manage_placed 对 partially_filled 按成交
+    比例切分风险——watching 记已成交部分、placed 记未成交部分
+    （risk_full 锚定原值只补一次），_budget_used 不再把同一笔算两遍
+  - F14b 保本后 risk=0 了结漏查：reconcile 每组一律先查实现盈亏
+    （含 risk=0 的保本仓），小亏了结照记 day_realized_loss；查不到
+    才按 total_risk 回退。manage_breakeven 的「待审查决策点」就此
+    结案：预算口径保留 risk=0、记账口径独立（见其 docstring）
+
 v2.0.24（2026-12-02，ntfy 服务地址改 envs.net）：
   - 主代理侧网络到不了 ntfy.sh（出口代理 403），实测同类公共实例
     ntfy.envs.net 双边可达，NTFY_BASE 改指 envs.net；协议、主题派生、
@@ -278,7 +291,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.24"
+VERSION = "2.0.25"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -711,14 +724,31 @@ class Executor:
         open_risk += sum(float(w.get("risk") or 0) for w in self.state.get("watching", []))
         return open_risk + float(self.state.get("day_realized_loss", 0.0))
 
-    def _realized_pnl_latest(self, inst):
-        """从 OKX 持仓历史取该标的最近一笔已平仓的实现盈亏（U）；取不到返回 None"""
+    def _realized_pnl_latest(self, inst, since_ts=None):
+        """从 OKX 持仓历史取该标的已平仓的实现盈亏（U）；取不到返回 None。
+        v2.0.25（F9）：给了 since_ts（epoch 秒）时，只认平仓时间（行内 uTime，
+        毫秒）≥ (since_ts−300 秒) 的行——本集平仓的历史行还没落库时，旧实现
+        无条件取最近一行会把上一集的盈亏记到本集头上（串账）；无合格行
+        返回 None 走 risk 回退。since_ts 为 None 时保持旧行为（取第一行）。"""
+        floor_ms = None
+        if since_ts is not None:
+            try:
+                floor_ms = (float(since_ts) - 300.0) * 1000.0
+            except (TypeError, ValueError):
+                floor_ms = None
         try:
             r = self.client.request("GET", f"/api/v5/account/positions-history?instType=SWAP&instId={inst}&limit=5")
             for row in r.get("data", []):
-                if row.get("instId") == inst:
-                    v = row.get("realizedPnl")
-                    return float(v) if v not in (None, "") else None
+                if row.get("instId") != inst:
+                    continue
+                if floor_ms is not None:
+                    try:
+                        if float(row.get("uTime") or 0) < floor_ms:
+                            continue
+                    except (TypeError, ValueError):
+                        continue
+                v = row.get("realizedPnl")
+                return float(v) if v not in (None, "") else None
         except Exception:
             pass
         return None
@@ -1016,18 +1046,24 @@ class Executor:
             self.manage_breakeven()
             self._heartbeat(orders)
 
-    def _watch(self, p):
-        """已成交的入场单转入仓位跟踪（去重），了结时由 reconcile_positions 收尾"""
+    def _watch(self, p, risk_override=None):
+        """已成交的入场单转入仓位跟踪（去重），了结时由 reconcile_positions 收尾。
+        v2.0.25（F14a）：risk_override 非 None 时，记录已存在则更新其 risk、
+        不存在则以 override 建记录——部分成交按成交比例切分风险时用。"""
         w = self.state.setdefault("watching", [])
-        if not any(x["plan_id"] == p["plan_id"] and x["inst"] == p["inst"] for x in w):
-            nw = {"plan_id": p["plan_id"], "inst": p["inst"],
-                  "pos_side": p.get("pos_side", "net"), "since": time.time(),
-                  "risk": p.get("risk")}
-            # v2.0.12：保本移位所需字段随仓位跟踪透传（旧状态没有就不带，移位时自动跳过）
-            for k in ("entry", "stop", "take_profit", "direction", "sz", "sl_px", "tp_px"):
-                if p.get(k) is not None:
-                    nw[k] = p[k]
-            w.append(nw)
+        for x in w:
+            if x["plan_id"] == p["plan_id"] and x["inst"] == p["inst"]:
+                if risk_override is not None:
+                    x["risk"] = risk_override
+                return
+        nw = {"plan_id": p["plan_id"], "inst": p["inst"],
+              "pos_side": p.get("pos_side", "net"), "since": time.time(),
+              "risk": risk_override if risk_override is not None else p.get("risk")}
+        # v2.0.12：保本移位所需字段随仓位跟踪透传（旧状态没有就不带，移位时自动跳过）
+        for k in ("entry", "stop", "take_profit", "direction", "sz", "sl_px", "tp_px"):
+            if p.get(k) is not None:
+                nw[k] = p[k]
+        w.append(nw)
 
     def manage_placed(self):
         """每轮复查已下入场单：超时未成交撤单；已成交转仓位跟踪；已取消停止跟踪"""
@@ -1041,6 +1077,31 @@ class Executor:
                 keep.append(p)
                 continue
             state = (st or {}).get("state")
+
+            def _split_frac():
+                """v2.0.25（F14a）：部分成交的风险切分。首次遇到部分成交时给 p
+                补 risk_full＝当时 risk 原值（只补一次，作切分锚）；返回
+                (risk_full, frac)，frac＝已成交张数÷总张数。sz 取不到/为 0
+                或 frac 越界 → 返回 (None, None)，调用方保持旧行为不切分。"""
+                if state != "partially_filled" and not (
+                        state not in ("live", "partially_filled", "filled")
+                        and float((st or {}).get("accFillSz") or 0) > 0):
+                    return None, None
+                if p.get("risk_full") is None:
+                    p["risk_full"] = p.get("risk")
+                try:
+                    full = float(p.get("risk_full"))
+                    total_sz = float(p.get("sz"))
+                    filled_sz = float((st or {}).get("accFillSz") or 0)
+                except (TypeError, ValueError):
+                    return None, None
+                if total_sz <= 0:
+                    return None, None
+                frac = filled_sz / total_sz
+                if not (0.0 < frac <= 1.0):
+                    return None, None
+                return full, frac
+
             if state == "live" or state == "partially_filled":
                 if now - p["placed_at"] > p["timeout_hours"] * 3600:
                     try:
@@ -1051,7 +1112,13 @@ class Executor:
                         if isinstance(cr, dict) and cr.get("code") == "0" and cd.get("sCode") == "0":
                             log(f"撤单 {p['plan_id']}({p['leg']})：挂单超 {p['timeout_hours']}h 未成交")
                             if state == "partially_filled":
-                                self._watch(p)  # 已成交部分是真实仓位，转入跟踪
+                                # v2.0.25（F14a）：只有已成交部分是真实仓位，
+                                # watching 只记这部分的风险
+                                _full, _frac = _split_frac()
+                                if _frac is not None:
+                                    self._watch(p, _full * _frac)
+                                else:
+                                    self._watch(p)
                         else:
                             log(f"撤单 {p['plan_id']} 未成功：code={cr.get('code') if isinstance(cr, dict) else '?'} "
                                 f"sCode={cd.get('sCode')} sMsg={cd.get('sMsg') or ''}，保留跟踪下轮重试")
@@ -1061,17 +1128,33 @@ class Executor:
                         keep.append(p)
                 else:
                     if state == "partially_filled":
-                        self._watch(p)  # 部分成交也已有仓位，先跟踪上
+                        # v2.0.25（F14a）：旧逻辑 _watch 记全额 risk 又 keep 留
+                        # 全额 risk，_budget_used 把同一笔风险算两遍。现按
+                        # 成交比例切分：watching 记已成交部分，placed 的 risk
+                        # 改记未成交部分，两边合计恒等于 risk_full
+                        _full, _frac = _split_frac()
+                        if _frac is not None:
+                            self._watch(p, _full * _frac)
+                            p["risk"] = _full * (1.0 - _frac)
+                        else:
+                            self._watch(p)  # 切分不了：保持旧行为
                     keep.append(p)
             elif state == "filled":
-                self._watch(p)
+                _full = p.get("risk_full")
+                self._watch(p, _full if _full is not None else None)
             else:  # canceled / 查不到：停止跟踪；已有成交则仓位转入跟踪（风险占用随之转移）
                 try:
                     filled_sz = float((st or {}).get("accFillSz") or 0)
                 except (TypeError, ValueError):
                     filled_sz = 0
                 if filled_sz > 0:
-                    self._watch(p)
+                    # v2.0.25（F14a）：同超时撤单口径——只把已成交部分的
+                    # 风险转入 watching
+                    _full, _frac = _split_frac()
+                    if _frac is not None:
+                        self._watch(p, _full * _frac)
+                    else:
+                        self._watch(p)
                 log(f"{p['plan_id']}({p['leg']})：入场单已结束（{state or '查不到'}），停止跟踪")
         self.state["placed"] = keep
         save_json(STATE_PATH, self.state)
@@ -1114,18 +1197,24 @@ class Executor:
         for (inst, _side), members in groups.items():
             total_risk = sum(float(w.get("risk") or 0) for w in members)
             ids = "/".join(w["plan_id"] for w in members)
-            if total_risk > 0:
-                rp = self._realized_pnl_latest(inst)
-                if rp is None:
-                    loss = total_risk  # 取不到实现盈亏：按组内各单最大亏损之和计一次（保守）
-                    log(f"仓位已了结 {ids}（{inst}，同组 {len(members)} 单）：实现盈亏取不到，按最大亏损合计 {total_risk:.2f}U 计入今日已实现亏损")
-                else:
-                    loss = max(0.0, -rp)
-                    log(f"仓位已了结 {ids}（{inst}，同组 {len(members)} 单）：聚合实现盈亏 {rp:+.2f}U，计入今日已实现亏损 {loss:.2f}U（按组只计一次）")
+            # v2.0.25（F9）：只认本组开始跟踪之后平仓的历史行，防串账
+            _sinces = [w.get("since") for w in members if w.get("since")]
+            since_ts = min(_sinces) if _sinces else None
+            # v2.0.25（F14b）：每组一律先查实现盈亏——旧逻辑 total_risk==0
+            # 的组（保本移位过的仓）直接跳过查询，最终小亏了结（手续费/
+            # 滑点/跳空穿过入场价）永远漏记 day_realized_loss
+            rp = self._realized_pnl_latest(inst, since_ts)
+            if rp is not None:
+                loss = max(0.0, -rp)
+                log(f"仓位已了结 {ids}（{inst}，同组 {len(members)} 单）：聚合实现盈亏 {rp:+.2f}U，计入今日已实现亏损 {loss:.2f}U（按组只计一次）")
+                self.state["day_realized_loss"] = float(self.state.get("day_realized_loss", 0.0)) + loss
+            elif total_risk > 0:
+                loss = total_risk  # 取不到实现盈亏：按组内各单最大亏损之和计一次（保守）
+                log(f"仓位已了结 {ids}（{inst}，同组 {len(members)} 单）：实现盈亏取不到，按最大亏损合计 {total_risk:.2f}U 计入今日已实现亏损")
                 self.state["day_realized_loss"] = float(self.state.get("day_realized_loss", 0.0)) + loss
             else:
                 for w in members:
-                    log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：止盈/止损/手动平仓，停止跟踪")
+                    log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：实现盈亏取不到，risk=0 按 0 计，停止跟踪")
         if len(keep) != len(watching):
             self.state["watching"] = keep
             save_json(STATE_PATH, self.state)
@@ -1306,10 +1395,12 @@ class Executor:
         移位走 amend-algos 原子修改，不撤单不重挂，全程无“无止损”窗口；
         修改失败（cxlOnFail 默认 false）原止损原样保留，只记节流日志、下一轮重试，
         绝不抛错打断主循环；成功才置 breakeven_moved（幂等，后续轮次不再重复改）。
-        【待审查决策点】移位成功后该仓 risk 记 0：_budget_used 随之释放该仓占用
-        （止损已在保本位，理论最大亏损≈0，未计滑点/跳空）；reconcile_positions 的
-        实现盈亏回退口径也随之按该单 risk=0 计（真实实现盈亏仍优先取 positions-history，
-        不受影响）。审查若不认可此口径，删掉置 0 一行即恢复原占用。
+        【决策点已结案（v2.0.25 定案）】移位成功后该仓 risk 记 0：预算口径
+        保留 risk=0（止损已在入场价，_budget_used 随之释放该仓占用，预算
+        风险≈0，未计滑点/跳空）；记账口径独立——reconcile_positions 了结
+        时一律先查 positions-history 实现盈亏（F14b），保本仓最终小亏
+        了结照样计入 day_realized_loss，查不到才按 risk（=0）回退。
+        两条口径互不影响，不再有“删掉置 0 一行恢复原占用”的备选。
         --once 模式（breakeven_enabled=False）与演练模式不触发；缺入场/止损
         字段的存量仓由 backfill_breakeven_fields 每轮先行补录（v2.0.16），
         补录不上（无歧义价格/无仓位）才跳过不处理。"""
@@ -1360,7 +1451,7 @@ class Executor:
                 new_sl = fmt_px(entry, tick_cache[inst])
                 if self.client.amend_algo_sl(inst, algo_id, new_sl):
                     w["breakeven_moved"] = True
-                    w["risk"] = 0  # 待审查决策点：见本方法 docstring
+                    w["risk"] = 0  # v2.0.25 结案：预算口径保留 risk=0，记账口径独立（见本方法 docstring）
                     changed = True
                     log(f"保本移位 {w['plan_id']}：{inst} {w['direction']} 浮盈达 +1R（现价 {last}），"
                         f"止损 {stop} → 入场价 {new_sl}（algoId={algo_id}）")
@@ -2258,6 +2349,60 @@ def _selftest_inner():
     e15.reconcile_positions()
     assert e15.state["watching"] == [] and abs(e15.state["day_realized_loss"] - 13.5) < 1e-9, e15.state
 
+    # v2.0.25 回归（F9）：history 两行（旧集在前、新集在后，接口新→旧序），
+    # since 落在两行之间 → 只取新集盈亏；since 晚于两行 → None（不串账）
+    _t_old, _t_new = 1_700_000_000_000, 1_700_003_600_000  # 毫秒，相隔 1h
+    class FakeHistTwo(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "positions-history" in path:
+                return {"code": "0", "data": [
+                    {"instId": "NES-USDT-SWAP", "realizedPnl": "-7.0", "uTime": str(_t_new)},
+                    {"instId": "NES-USDT-SWAP", "realizedPnl": "-99.0", "uTime": str(_t_old)},
+                ]}
+            return super().request(method, path, body_obj, signed)
+    eF9 = fresh_exec(FakeHistTwo(cfg))
+    _mid = (_t_old + _t_new) / 2 / 1000.0  # epoch 秒，落在两行之间
+    assert eF9._realized_pnl_latest("NES-USDT-SWAP", _mid) == -7.0, \
+        "F9：since 在两行之间应取新集盈亏 -7.0"
+    assert eF9._realized_pnl_latest("NES-USDT-SWAP", _t_new / 1000.0 + 3600) is None, \
+        "F9：since 晚于全部历史行应返回 None，不许串上一集的账"
+    assert eF9._realized_pnl_latest("NES-USDT-SWAP") == -7.0, \
+        "F9：since_ts=None 保持旧行为（取第一行）"
+
+    # v2.0.25 回归（F14a）：部分成交按比例切分风险——placed 与 watching
+    # 两边 risk 合计恒等于原 risk，不再双计
+    class FakePartial(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "GET" and "trade/order?" in path:
+                return {"code": "0", "data": [{"state": "partially_filled", "accFillSz": "5"}]}
+            return super().request(method, path, body_obj, signed)
+    eP = fresh_exec(FakePartial(cfg))
+    eP.state["placed"] = [{"plan_id": "PF1", "inst": "NES-USDT-SWAP", "ordId": "OP1",
+                           "placed_at": time.time(), "leg": "tp1", "pos_side": "long",
+                           "timeout_hours": 4, "risk": 10.0, "sz": "10"}]
+    eP.manage_placed()
+    _pr = float(eP.state["placed"][0]["risk"])
+    _wr = float(eP.state["watching"][0]["risk"])
+    assert abs(_pr - 5.0) < 1e-9 and abs(_wr - 5.0) < 1e-9 and abs(_pr + _wr - 10.0) < 1e-9, \
+        f"F14a：部分成交切分后 placed.risk={_pr} watching.risk={_wr}，应各 5、合计 10"
+    assert float(eP.state["placed"][0]["risk_full"]) == 10.0, "F14a：risk_full 应锚定原值 10"
+
+    # v2.0.25 回归（F14b）：保本仓 risk=0 了结也先查实现盈亏——history
+    # 返回 -1.5 → day_realized_loss 增加 1.5（旧逻辑直接跳过、永远漏记）
+    class FakeHistBE(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "positions-history" in path:
+                return {"code": "0", "data": [{"instId": "NES-USDT-SWAP", "realizedPnl": "-1.5"}]}
+            if "account/positions" in path:
+                return {"code": "0", "data": []}
+            return super().request(method, path, body_obj, signed)
+    eBE = fresh_exec(FakeHistBE(cfg))
+    eBE.state["watching"] = [{"plan_id": "BE1", "inst": "NES-USDT-SWAP", "pos_side": "long",
+                              "risk": 0, "breakeven_moved": True}]
+    eBE.reconcile_positions()
+    assert eBE.state["watching"] == [] and abs(eBE.state["day_realized_loss"] - 1.5) < 1e-9, \
+        f"F14b：risk=0 保本仓小亏了结应记 1.5，实际 {eBE.state['day_realized_loss']}"
+
 
     # 未上架：instruments 返回空 → InstrumentMissing
     class FakeNoInst(Fake):
@@ -2395,7 +2540,7 @@ def _selftest_inner():
     assert len(ac) == 1 and ac[0][2]["algoId"] == "A1" and ac[0][2]["newSlTriggerPx"] == "0.3000", ac
     assert "posSide" not in ac[0][2] and "cxlOnFail" not in ac[0][2], ac[0][2]
     assert eB1.state["watching"][0]["breakeven_moved"] is True, eB1.state["watching"]
-    assert eB1.state["watching"][0]["risk"] == 0, "移位后 risk 应记 0（待审查决策点）"
+    assert eB1.state["watching"][0]["risk"] == 0, "移位后 risk 应记 0（v2.0.25 结案口径）"
     assert abs(eB1._budget_used()) < 1e-9, "移位后该仓预算占用应释放为 0"
     eB1.manage_breakeven()
     assert len(amend_calls()) == 1, "已移位仓位不得重复 amend"
