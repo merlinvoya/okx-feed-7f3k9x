@@ -1,13 +1,20 @@
 {
- "ts": "2026-12-02 20:38:30",
+ "ts": "2026-12-02 20:43:37",
  "executor_version": "0.1.0",
  "balance": {
   "ccy": "USDT",
-  "total": 100.000000008812,
-  "available": 100.000000008812
+  "total": 99.930738568812,
+  "available": 99.930738568812
  },
  "positions": [],
  "recent_history": [
+  {
+   "symbol": "BTCUSDT",
+   "inst_id": "BTC_USDT",
+   "realized_pnl": -0.06926144,
+   "close_px": 59963.5,
+   "time": "2026-12-02 20:43:35"
+  },
   {
    "symbol": "EVAAUSDT",
    "inst_id": "EVAA_USDT",
@@ -140,13 +147,6 @@
    "realized_pnl": 1.8674013204,
    "close_px": 0.3645,
    "time": "2026-11-14 18:58:35"
-  },
-  {
-   "symbol": "ADAUSDT",
-   "inst_id": "ADA_USDT",
-   "realized_pnl": 9.58945708,
-   "close_px": 0.1671,
-   "time": "2026-11-14 09:30:47"
   }
  ]
 }
