@@ -161,6 +161,22 @@ v2.0.17（2026-12-02，全量代码深读后的一揽子修复）：
   - F15 tick 订单循环逐条校验计划结构，畸形条记日志跳过、不打断整轮
   - F16 save_json 落盘 fsync：tmp 写完 flush+fsync 再 replace，目录补 fsync
   - F11 保本补录再加张数唯一性闸：候选 algo 的 sz 集合须恰好一个值才补
+
+v2.0.18（2026-12-02，平仓指令通道）：
+  - 新增 commands.json 指令文件（与 orders.json 并列、同走仓库双源同步，
+    同步周期同为 60 秒）：主代理经仓库下达平仓指令，执行器逐条执行——
+    {"id": "CLOSE-...", "action": "close", "symbol": "PIEVERSEUSDT",
+     "fraction": 1.0}；fraction 可选、默认 1.0、范围 (0,1]
+  - commands_seq.txt 序号机制与 feed_seq 完全同构：新格式
+    "N:sha256(commands.json 原文)" 与内容绑定、哈希不符整对作废、双源取
+    序号大者、旧纯整数格式兼容、序号回退整轮忽略——防 CDN 旧指令复活
+  - fraction>=1 走 POST /api/v5/trade/close-position 全平（该接口无返回
+    订单号：POST 发出且 code=0 即记成功；POST 绝不重试，沿用 request 口径）；
+    fraction<1 查持仓张数、按 lotSz 向下取整，下 reduce-only 市价单部分平
+  - 指令 id 记入 state["handled_commands"] 并逐条 save_json 原子落盘
+    （与 placed 同标准），防状态丢失后重复平仓；查无持仓记日志跳过并标
+    handled；畸形指令（非对象/缺 id/symbol）记日志跳过、不堵整轮（同 F15）；
+    其他 action 记日志跳过并标 handled；单条执行异常不标 handled、下轮重试
 """
 
 import base64
@@ -179,7 +195,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.17"
+VERSION = "2.0.18"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -200,6 +216,7 @@ BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 ORDERS_PATH = os.path.join(HERE, "orders.json")
+COMMANDS_PATH = os.path.join(HERE, "commands.json")
 STATE_PATH = os.path.join(HERE, "executor_state.json")
 STOP_PATH = os.path.join(HERE, "STOP")
 LOG_PATH = os.path.join(HERE, "executor.log")
@@ -407,6 +424,17 @@ class OkxClient:
         d = (r.get("data") or [{}])[0]
         return r.get("code") == "0" and d.get("sCode") == "0"
 
+    def close_position(self, inst_id, pos_side=None):
+        """市价全平该标的仓位（POST /api/v5/trade/close-position，v2.0.18）：
+        mgnMode 用现行 tdMode 口径 isolated；双向持仓模式必须带 posSide 指定
+        平哪一侧，net 模式不带。该接口无返回订单号，响应原样交调用方判 code；
+        POST 经 request 只发一次、绝不重试（结果未知时盲重试可能重复平仓，
+        由状态机下一轮查持仓核对）"""
+        body = {"instId": inst_id, "mgnMode": "isolated"}
+        if pos_side and pos_side != "net":
+            body["posSide"] = pos_side
+        return self.request("POST", "/api/v5/trade/close-position", body)
+
 
 class InsufficientBalance(Exception):
     """可用余额不足：不是计划无效，等资金释放或计划过期，不刷屏重试"""
@@ -502,6 +530,7 @@ class Executor:
         self.client = OkxClient(cfg)
         self.state = load_json(STATE_PATH, {"handled": {}, "placed": [], "day": "", "day_maxloss": 0.0})
         self.state.setdefault("watching", [])
+        self.state.setdefault("handled_commands", {})  # v2.0.18：已执行平仓指令 id（防重复平）
         self._throttle = {}
         self._last_beat = 0.0
         self._last_sync = 0.0
@@ -1210,39 +1239,49 @@ class Executor:
                 return txt
         return None
 
-    def _fetch_feed_pair(self):
-        """同源成对拉 feed_seq.txt 与 orders.json，返回 (seq 或 None, orders 文本或 None)。
+    def _fetch_seq_pair(self, seq_name, data_name, tag):
+        """同源成对拉序号文件与数据文件，返回 (seq 或 None, 数据文本或 None)。
 
         v2.0.14：CDN 备源会缓存旧文件（2026-12-02 凌晨实测：备源一度吐出旧版
-        orders.json 与旧版本号）——序号与订单必须出自同一个源才可比，混源不可信。
-        v2.0.17（F5+F6）：序号与内容绑定——feed_seq.txt 新格式 "N:sha256hex"，
-        哈希对象为 orders.json 的原始文本字节（utf-8）；某源哈希对不上说明该源
-        的序号与订单不是同一次推送（多半是 CDN 新旧混搭），该源整对作废；
+        orders.json 与旧版本号）——序号与数据必须出自同一个源才可比，混源不可信。
+        v2.0.17（F5+F6）：序号与内容绑定——序号文件新格式 "N:sha256hex"，
+        哈希对象为数据文件的原始文本字节（utf-8）；某源哈希对不上说明该源
+        的序号与数据不是同一次推送（多半是 CDN 新旧混搭），该源整对作废；
         双源都有效时取 seq 较大者（更新的那份）。旧格式纯整数 "N" 无哈希，
-        照旧接受（视为未校验）。只有订单没序号的对作无序号兜底。
+        照旧接受（视为未校验）。只有数据没序号的对作无序号兜底。
+        v2.0.18：orders/feed_seq 与 commands/commands_seq 共用本实现（tag 只
+        用于日志节流 key 前缀），两条通道机制完全同构。
         """
         legacy = None
         best = None
         for base in FEED_BASES:
-            ord_txt = self._fetch_url(base + "/orders.json")
-            if ord_txt is None:
+            data_txt = self._fetch_url(base + "/" + data_name)
+            if data_txt is None:
                 continue
-            seq, seq_hash = _parse_feed_seq(self._fetch_url(base + "/feed_seq.txt"))
+            seq, seq_hash = _parse_feed_seq(self._fetch_url(base + "/" + seq_name))
             if seq is not None:
                 if seq_hash is not None:
-                    actual = hashlib.sha256(ord_txt.encode("utf-8")).hexdigest()
+                    actual = hashlib.sha256(data_txt.encode("utf-8")).hexdigest()
                     if actual != seq_hash:
-                        self._log_throttled("feedhash",
-                                            f"喂单源 {base} 的序号哈希与 orders 内容不符，整对作废",
+                        self._log_throttled(f"{tag}hash",
+                                            f"同步源 {base} 的 {seq_name} 哈希与 {data_name} 内容不符，整对作废",
                                             minutes=30)
                         continue
                 if best is None or seq > best[0]:
-                    best = (seq, ord_txt)
+                    best = (seq, data_txt)
             elif legacy is None:
-                legacy = (None, ord_txt)
+                legacy = (None, data_txt)
         if best is not None:
             return best
         return legacy if legacy is not None else (None, None)
+
+    def _fetch_feed_pair(self):
+        """同源成对拉 feed_seq.txt 与 orders.json（机制见 _fetch_seq_pair）"""
+        return self._fetch_seq_pair("feed_seq.txt", "orders.json", "feed")
+
+    def _fetch_commands_pair(self):
+        """同源成对拉 commands_seq.txt 与 commands.json（v2.0.18，与喂单同构）"""
+        return self._fetch_seq_pair("commands_seq.txt", "commands.json", "cmd")
 
     def _sync_feed(self):
         """拉取最新 orders.json（有变化才覆盖）并检查脚本新版本；失败只记日志"""
@@ -1281,6 +1320,12 @@ class Executor:
                         save_json(STATE_PATH, self.state)
                 except Exception as e:
                     self._log_throttled("feedfmt", f"远端 orders.json 格式不对，已忽略：{e}", minutes=30)
+        # v2.0.18：平仓指令与喂单同周期（60 秒）同步＋执行；指令通道自身
+        # 失败只记日志，绝不拖垮喂单同步与版本检查
+        try:
+            self._sync_commands()
+        except Exception as e:
+            self._log_throttled("cmdex", f"平仓指令同步出错：{e}", minutes=30)
         vtxt = self._fetch_text("executor_version.txt")
         if vtxt and vtxt.strip():
             remote_v = vtxt.strip()
@@ -1304,6 +1349,163 @@ class Executor:
                                     f"自更新：远端版本 {remote_v} 不高于本机 {VERSION}"
                                     f"／历史最高 {max_seen}，忽略（防降级）",
                                     minutes=30)
+
+    # ---- v2.0.18 平仓指令通道 ----
+    def _sync_commands(self):
+        """同步 commands.json 并逐条执行未处理的平仓指令；失败只记日志。
+        序号闸与喂单同构：序号回退整轮忽略；已启用序号后又碰到无序号的源，
+        无法验新鲜、整轮忽略（防 CDN 缓存里的旧指令复活重复平仓）。"""
+        seq, txt = self._fetch_commands_pair()
+        if txt is None:
+            self._log_throttled("cmdfeed", "平仓指令同步失败：两个源都拉不到 commands.json（不影响在跑的单）", minutes=30)
+            return
+        state_seq = self.state.get("commands_seq")
+        if seq is not None and state_seq is not None and seq < state_seq:
+            self._log_throttled("cmdstale",
+                                f"指令源数据过期（序号 {seq} < 已同步 {state_seq}），已忽略本轮",
+                                minutes=30)
+            return
+        if seq is None and state_seq is not None:
+            self._log_throttled("cmdnoseq",
+                                "指令源缺序号，无法验新鲜，已忽略本轮", minutes=30)
+            return
+        try:
+            data = json.loads(txt)
+            if not isinstance(data, list):
+                raise ValueError("commands.json 不是数组")
+        except Exception as e:
+            self._log_throttled("cmdfmt", f"远端 commands.json 格式不对，已忽略：{e}", minutes=30)
+            return
+        cur = ""
+        if os.path.exists(COMMANDS_PATH):
+            with open(COMMANDS_PATH, "r", encoding="utf-8") as f:
+                cur = f.read()
+        if txt.strip() != cur.strip():
+            tmp = COMMANDS_PATH + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(txt)
+            os.replace(tmp, COMMANDS_PATH)
+            log(f"已同步最新 commands.json（{len(data)} 条指令）")
+        if seq is not None and seq != state_seq:
+            self.state["commands_seq"] = seq
+            save_json(STATE_PATH, self.state)
+        self._process_commands(data)
+
+    def _find_positions(self, inst):
+        """查该标的全部非零持仓行；无持仓返回 []。查询 code 非 0 抛错
+        （v2.0.17 F13 口径：空响应不许当“无持仓”用，防误判后重复下平仓单）"""
+        r = self.client.request("GET", f"/api/v5/account/positions?instType=SWAP&instId={inst}")
+        code = r.get("code")
+        if code not in (None, "", "0"):
+            raise RuntimeError(f"持仓查询返回 code={code}（{r.get('msg') or '无 msg'}）")
+        rows = []
+        for p in r.get("data", []):
+            if p.get("instId") != inst:
+                continue
+            try:
+                if float(p.get("pos", 0) or 0) != 0:
+                    rows.append(p)
+            except (TypeError, ValueError):
+                continue
+        return rows
+
+    def _process_commands(self, cmds):
+        """逐条执行平仓指令。每条有了确定结果（已平/跳过）即把 id 记入
+        state["handled_commands"] 并立刻 save_json 原子落盘（与 placed 同
+        标准），防进程中途死掉、状态丢失后把同一条指令重复执行。
+        单条执行抛异常（网络/接口错误）→ 不标 handled，下一轮同步重试：
+        全平本身幂等（已平则下轮查无持仓跳过），部分平靠 clOrdId 兜底。
+        dry_run 只记日志、不执行不落 handled（同 tick 演练口径）；
+        recovered_corrupt 在位时不执行（同 F2b 停单口径：状态记忆不可信时
+        不动真钱，尤其部分平重复执行会多平）。"""
+        handled = self.state.setdefault("handled_commands", {})
+        for c in cmds:
+            # 畸形指令逐条校验、不堵整轮（同 F15 口径）
+            if not isinstance(c, dict):
+                log(f"跳过畸形平仓指令（不是对象）：{str(c)[:80]}")
+                continue
+            cid = c.get("id")
+            if not cid or not c.get("symbol"):
+                log(f"跳过畸形平仓指令 {cid or '（无 id）'}：缺 id/symbol")
+                continue
+            if cid in handled:
+                continue
+            if self.client.dry_run:
+                self._log_throttled("cmddry", f"演练模式：平仓指令 {cid} 不执行、不落状态", minutes=30)
+                continue
+            if self.state.get("recovered_corrupt"):
+                self._log_throttled("cmdrc", "状态文件曾损坏（recovered_corrupt），平仓指令暂不执行，等待人工处理", minutes=30)
+                return
+            try:
+                note = self._exec_close_command(c)
+            except Exception as e:
+                self._log_throttled(f"cmderr:{cid}", f"平仓指令 {cid} 执行出错：{e}（下一轮重试）", minutes=5)
+                continue
+            handled[cid] = note
+            save_json(STATE_PATH, self.state)
+
+    def _exec_close_command(self, c):
+        """执行一条平仓指令，返回 handled 备注。抛异常 = 本轮失败（调用方
+        不标 handled、下轮重试）。指令：{"id", "action": "close", "symbol",
+        "fraction"（可选，默认 1.0，范围 (0,1]）}"""
+        cid = c["id"]
+        if c.get("action") != "close":
+            log(f"跳过平仓指令 {cid}：action={c.get('action')!r} 不认识（只认 close），标记已处理")
+            return "skipped_action"
+        try:
+            frac = float(c.get("fraction", 1.0))
+        except (TypeError, ValueError):
+            frac = None
+        if frac is None or not (0 < frac <= 1):
+            log(f"跳过平仓指令 {cid}：fraction={c.get('fraction')!r} 非法（须在 (0,1]），标记已处理")
+            return "skipped_bad_fraction"
+        inst = to_inst_id(str(c["symbol"]))
+        rows = self._find_positions(inst)
+        if not rows:
+            log(f"平仓指令 {cid}：{inst} 无持仓，跳过（标记已处理）")
+            return "skipped_no_position"
+        if frac >= 1.0:
+            # 全平：逐个持仓行各发一次 close-position（双向持仓多空两侧都在
+            # 时逐侧平）；任一行 code 非 0 抛错、不标 handled，下轮重试时
+            # 已平掉的行查无持仓自然跳过，未平的行再平
+            for p in rows:
+                r = self.client.close_position(inst, p.get("posSide", "net"))
+                if not (isinstance(r, dict) and r.get("code") == "0"):
+                    raise RuntimeError(f"close-position 返回异常：{json.dumps(r, ensure_ascii=False)[:200]}")
+                log(f"已全平 {cid}：{inst} posSide={p.get('posSide', 'net')} "
+                    f"原持仓 {p.get('pos')} 张（close-position 已发出、code=0）")
+            return "closed_full"
+        # 部分平：取张数最大的持仓行，按 lotSz 向下取整算平仓张数，
+        # 下 reduce-only 市价单（只减仓不开仓）
+        p = max(rows, key=lambda x: abs(float(x.get("pos") or 0)))
+        info = self.client.instrument(inst)
+        lot = float(info["lotSz"]); min_sz = float(info["minSz"])
+        total = abs(float(p.get("pos") or 0))
+        close_sz = round_step(total * frac, lot)
+        if close_sz < min_sz or close_sz <= 0:
+            log(f"跳过平仓指令 {cid}：{inst} 持仓 {total} 张 × {frac} 向下取整 {close_sz} 张 "
+                f"< 最小 {min_sz} 张，标记已处理")
+            return "skipped_sz_too_small"
+        pos_side = p.get("posSide", "net")
+        direction = pos_side
+        if direction not in ("long", "short"):
+            direction = "long" if float(p.get("pos") or 0) > 0 else "short"
+        body = {
+            "instId": inst, "tdMode": "isolated",
+            "side": "sell" if direction == "long" else "buy",
+            "posSide": pos_side,
+            "ordType": "market", "sz": f"{close_sz:g}",
+            "reduceOnly": True,
+            # clOrdId 由指令 id 派生、只许字母数字（OKX 51000 口径，同 _clordid_for）
+            "clOrdId": re.sub(r"[^A-Za-z0-9]", "", str(cid))[:32],
+        }
+        r = self.client.place_order(body)
+        d = (r.get("data") or [{}])[0] if isinstance(r, dict) else {}
+        if isinstance(r, dict) and r.get("code") == "0" and d.get("ordId"):
+            log(f"已部分平 {cid}：{inst} {direction} 平 {close_sz}/{total} 张"
+                f"（fraction={frac}）ordId={d['ordId']}")
+            return "closed_partial"
+        raise RuntimeError(f"部分平下单被拒：{json.dumps(r, ensure_ascii=False)[:200]}")
 
     def _self_update(self, new_version):
         """下载新版脚本 → 编译＋自测校验 → 换文件（不留旧版）→ 重启生效；不过校验继续跑旧版"""
@@ -2180,7 +2382,130 @@ def _selftest_inner():
     assert load_json(STATE_PATH, {}).get("fsync_probe") == 1
     assert not os.path.exists(STATE_PATH + ".tmp")
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）全部通过")
+    # ================= v2.0.18 平仓指令通道 =================
+    # commands_seq 解析：新格式带哈希、旧格式纯整数、垃圾值/空值
+    assert _parse_feed_seq("3:" + "ab" * 32) == (3, "ab" * 32)
+    assert _parse_feed_seq("3") == (3, None)
+    assert _parse_feed_seq("垃圾") == (None, None)
+    assert _parse_feed_seq(None) == (None, None)
+
+    # commands 对拉取（与 feed 同构）：哈希符接受、哈希不符整对作废、双源取大、旧格式兼容
+    _cmdA = json.dumps([{"id": "CLOSE-A", "action": "close", "symbol": "PIEVERSEUSDT"}])
+    _cmdB = json.dumps([{"id": "CLOSE-B", "action": "close", "symbol": "PIEVERSEUSDT"}])
+    _chA = hashlib.sha256(_cmdA.encode("utf-8")).hexdigest()
+    _chB = hashlib.sha256(_cmdB.encode("utf-8")).hexdigest()
+
+    def _cmdpair_exec(table):
+        e = fresh_exec(Fake(cfg))
+        def _fu(url):
+            src = "raw" if "raw.githubusercontent" in url else "jsd"
+            for k, v in table.get(src, {}).items():
+                if url.endswith("/" + k):
+                    return v
+            return None
+        e._fetch_url = _fu
+        return e
+    assert _cmdpair_exec({"raw": {"commands.json": _cmdA, "commands_seq.txt": f"7:{_chA}"},
+                          "jsd": {"commands.json": _cmdA, "commands_seq.txt": f"7:{_chA}"}}
+                         )._fetch_commands_pair() == (7, _cmdA), "指令哈希相符应接受"
+    assert _cmdpair_exec({"raw": {"commands.json": _cmdA, "commands_seq.txt": "7:deadbeef"},
+                          "jsd": {"commands.json": _cmdB, "commands_seq.txt": f"5:{_chB}"}}
+                         )._fetch_commands_pair() == (5, _cmdB), "指令哈希不符的源应整对作废"
+    assert _cmdpair_exec({"raw": {"commands.json": _cmdA, "commands_seq.txt": f"9:{_chA}"},
+                          "jsd": {"commands.json": _cmdB, "commands_seq.txt": f"7:{_chB}"}}
+                         )._fetch_commands_pair() == (9, _cmdA), "指令双源都有效应取 seq 较大者"
+    assert _cmdpair_exec({"raw": {"commands.json": _cmdA, "commands_seq.txt": "3"},
+                          "jsd": {"commands.json": _cmdA, "commands_seq.txt": "3"}}
+                         )._fetch_commands_pair() == (3, _cmdA), "指令旧格式纯整数序号应兼容接受"
+
+    # close 指令分发（mock 网络层）：全平走 close-position、部分平走 reduce-only
+    _pos_pv = [{"instId": "PIEVERSE-USDT-SWAP", "posSide": "long", "pos": "8.6", "avgPx": "2.8801"}]
+
+    class FakeCmd(Fake):
+        def __init__(self, cfg, positions=None):
+            super().__init__(cfg)
+            self._cmd_pos = positions
+        def request(self, method, path, body_obj=None, signed=True):
+            if "close-position" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"instId": "PIEVERSE-USDT-SWAP", "posSide": "long"}]}
+            if "account/positions" in path and "positions-history" not in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": self._cmd_pos or []}
+            return super().request(method, path, body_obj, signed)
+
+    def close_posts():
+        return [c for c in calls if c[0] == "POST" and "close-position" in c[1]]
+
+    def reduce_posts():
+        return [c for c in calls if c[0] == "POST" and "trade/order" in c[1]
+                and (c[2] or {}).get("reduceOnly")]
+
+    # 全平：fraction=1.0 走 close-position（isolated＋posSide）；缺省 fraction 同样全平
+    calls.clear()
+    eC1 = fresh_exec(FakeCmd(cfg, positions=_pos_pv))
+    eC1._process_commands([{"id": "CLOSE-F1", "action": "close", "symbol": "PIEVERSEUSDT", "fraction": 1.0}])
+    cp = close_posts()
+    assert len(cp) == 1 and cp[0][2]["instId"] == "PIEVERSE-USDT-SWAP" \
+        and cp[0][2]["mgnMode"] == "isolated" and cp[0][2]["posSide"] == "long", cp
+    assert eC1.state["handled_commands"].get("CLOSE-F1") == "closed_full", eC1.state["handled_commands"]
+    eC1._process_commands([{"id": "CLOSE-F2", "action": "close", "symbol": "PIEVERSEUSDT"}])
+    assert eC1.state["handled_commands"].get("CLOSE-F2") == "closed_full", "缺省 fraction 应按 1.0 全平"
+    assert len(close_posts()) == 2
+    # 重复 id 不重复执行
+    eC1._process_commands([{"id": "CLOSE-F1", "action": "close", "symbol": "PIEVERSEUSDT", "fraction": 1.0}])
+    assert len(close_posts()) == 2, "已 handled 的指令 id 不许重复执行"
+    # 部分平 fraction=0.5：8.6 张 × 0.5 按 lot=1 向下取整 = 4 张 reduce-only 市价卖单
+    calls.clear()
+    eC2 = fresh_exec(FakeCmd(cfg, positions=_pos_pv))
+    eC2._process_commands([{"id": "CLOSE-P1", "action": "close", "symbol": "PIEVERSEUSDT", "fraction": 0.5}])
+    rp = reduce_posts()
+    assert len(rp) == 1 and rp[0][2]["sz"] == "4" and rp[0][2]["side"] == "sell" \
+        and rp[0][2]["ordType"] == "market" and rp[0][2]["reduceOnly"] is True, rp
+    assert rp[0][2]["clOrdId"] == "CLOSEP1", rp[0][2]
+    assert close_posts() == [], "部分平不许走 close-position"
+    assert eC2.state["handled_commands"].get("CLOSE-P1") == "closed_partial"
+    # 无持仓：跳过标 handled、不发任何 POST、不报错
+    calls.clear()
+    eC3 = fresh_exec(FakeCmd(cfg, positions=[]))
+    eC3._process_commands([{"id": "CLOSE-N1", "action": "close", "symbol": "PIEVERSEUSDT"}])
+    assert eC3.state["handled_commands"].get("CLOSE-N1") == "skipped_no_position"
+    assert [c for c in calls if c[0] == "POST"] == [], "无持仓不许发任何 POST"
+    # 畸形指令与未知 action：逐条跳过不堵轮，后面的好指令照常执行
+    calls.clear()
+    eC4 = fresh_exec(FakeCmd(cfg, positions=_pos_pv))
+    eC4._process_commands(["垃圾字符串", {"action": "close"}, {"id": "CLOSE-X", "symbol": "PIEVERSEUSDT"},
+                           {"id": "CLOSE-U1", "action": "open", "symbol": "PIEVERSEUSDT"},
+                           {"id": "CLOSE-G1", "action": "close", "symbol": "PIEVERSEUSDT"}])
+    assert eC4.state["handled_commands"].get("CLOSE-U1") == "skipped_action"
+    assert eC4.state["handled_commands"].get("CLOSE-G1") == "closed_full", "畸形条不许堵住后面的好指令"
+    assert len(close_posts()) == 1
+    # 指令同步全链：序号回退整轮忽略；新序号同步落盘并立即执行；启用序号后无序号源忽略
+    _saved_cp = globals()["COMMANDS_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td:
+            _cp = os.path.join(_td, "commands.json")
+            globals()["COMMANDS_PATH"] = _cp
+            eC5 = fresh_exec(FakeCmd(cfg, positions=_pos_pv))
+            eC5.state["commands_seq"] = 5
+            _cmap = {"commands.json": _cmdA, "commands_seq.txt": "3"}
+            eC5._fetch_url = lambda url: next((v for k, v in _cmap.items()
+                                               if url.endswith("/" + k)), None)
+            eC5._sync_commands()
+            assert not os.path.exists(_cp), "序号回退的旧指令应整轮忽略、不落盘"
+            assert "CLOSE-A" not in eC5.state.get("handled_commands", {})
+            _cmap = {"commands.json": _cmdA, "commands_seq.txt": f"6:{_chA}"}
+            eC5._sync_commands()
+            assert json.loads(open(_cp, encoding="utf-8").read())[0]["id"] == "CLOSE-A", "新序号指令应同步落盘"
+            assert eC5.state["handled_commands"].get("CLOSE-A") == "closed_full", "同步后应立即执行平仓指令"
+            assert eC5.state["commands_seq"] == 6
+            _cmap = {"commands.json": _cmdB}
+            eC5._sync_commands()
+            assert "CLOSE-B" not in eC5.state["handled_commands"], "无序号指令在启用序号后应被忽略"
+    finally:
+        globals()["COMMANDS_PATH"] = _saved_cp
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）全部通过")
 
 
 def snapshot(client):
