@@ -1,9 +1,9 @@
 {
- "ts": "2026-12-03 02:07:08",
+ "ts": "2026-12-03 06:07:32",
  "balance": {
   "ccy": "USDT",
-  "total": 231.14596055670137,
-  "available": 39.45407917977969
+  "total": 222.1290824567014,
+  "available": 73.68232218511052
  },
  "positions": [
   {
@@ -12,7 +12,7 @@
    "direction": "short",
    "size": 31.0,
    "avg_px": 788.86,
-   "upl": 0.6014000000000169,
+   "upl": 3.6239000000000168,
    "margin": 48.90932
   },
   {
@@ -21,7 +21,7 @@
    "direction": "long",
    "size": 3.02,
    "avg_px": 41.26,
-   "upl": 6.915799999999997,
+   "upl": 1.3590000000000086,
    "margin": 24.91819232684406
   },
   {
@@ -30,17 +30,8 @@
    "direction": "long",
    "size": 3.4,
    "avg_px": 73.36,
-   "upl": -4.317999999999986,
+   "upl": -5.847999999999996,
    "margin": 49.81848794474681
-  },
-  {
-   "symbol": "HYPEUSDT",
-   "inst_id": "HYPE-USDT-SWAP",
-   "direction": "long",
-   "size": 34.0,
-   "avg_px": 69.4815,
-   "upl": -10.772899999999982,
-   "margin": 47.220821105330835
   },
   {
    "symbol": "MUUSDT",
@@ -48,11 +39,18 @@
    "direction": "long",
    "size": 0.17,
    "avg_px": 708.24,
-   "upl": 4.3571,
+   "upl": 1.5878000000000054,
    "margin": 24.08016
   }
  ],
  "recent_history": [
+  {
+   "symbol": "HYPEUSDT",
+   "inst_id": "HYPE-USDT-SWAP",
+   "realized_pnl": -13.137295544669168,
+   "close_px": 65.693,
+   "time": "2026-12-03 05:33:19"
+  },
   {
    "symbol": "NVDAUSDT",
    "inst_id": "NVDA-USDT-SWAP",
