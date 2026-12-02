@@ -233,6 +233,27 @@ v2.0.22（2026-12-02，提速——压缩信号到成交的延迟）：
     poll_seconds 默认 20 秒→5 秒（config 里显式配了仍以 config
     为准）；常态下单延迟由 1–2 分钟降至约 20 秒内。其余交易
     逻辑、风控口径、状态机全部不变，只动这两处节奏常量/默认值
+
+v2.0.23（2026-12-02，ntfy 推送通道——信号秒级到达的快车道）：
+  - 新增订阅式推送通道：主代理把与 GitHub 通道同序号的 orders/commands
+    加密后 POST 到 ntfy.sh 的派生主题，执行器后台 daemon 线程订阅 /json
+    流，1–3 秒内收到、验签解密后按 kind 落 orders.json/commands.json 并
+    推进 state 序号（序号闸与 _sync_feed/_sync_commands 同口径：序号回退
+    忽略、已启用序号时缺失/异常整条丢弃）；下单与平仓执行仍走主循环既有
+    路径——commands 只落文件与序号、绝不在订阅线程里执行，执行由
+    _sync_commands 在 GitHub 同步到同一份指令时按 handled_commands 去重
+    触发（发布端两条通道同发同序号，GitHub 侧最迟下一轮询周期跟上）
+  - 加密（仅标准库，与 feed_push.py 逐字一致）：master＝32 字符十六进制
+    串的 utf-8 字节；topic＝"okxfd-"＋sha256(master) 前 24 位十六进制；
+    enc_key＝sha256(master＋b"|enc")；nonce 16 字节随机，keystream 第 i
+    块＝HMAC-SHA256(enc_key, nonce‖i 大端 4 字节)，明文 XOR 得 ct；
+    tag＝HMAC-SHA256(enc_key, b"tag"‖nonce‖ct)[:16]；密文文本＝
+    base64(nonce‖ct‖tag)；解密先 hmac.compare_digest 验 tag、不过丢弃
+  - 密钥来源与 github_token 同构：config 的 ntfy_secret 字段优先，其次
+    同目录 ntfy_secret.txt（整文件 strip）；两处皆空 → 不启线程、零请求，
+    行为与旧版完全一致。GitHub 轮询通道原样保留（备份＋脚本自更新），
+    两通道同序号＋handled 去重，谁先到谁生效、不重复下单；dry_run 时
+    订阅照常、只记日志不落文件。订阅断线 5 秒重连（节流日志）
 """
 
 import base64
@@ -245,13 +266,14 @@ import py_compile
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.22"
+VERSION = "2.0.23"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -278,6 +300,10 @@ CONFIG_PATH = os.path.join(HERE, "config.json")
 ORDERS_PATH = os.path.join(HERE, "orders.json")
 COMMANDS_PATH = os.path.join(HERE, "commands.json")
 GH_TOKEN_PATH = os.path.join(HERE, "github_token.txt")
+NTFY_SECRET_PATH = os.path.join(HERE, "ntfy_secret.txt")
+# v2.0.23：ntfy 推送通道（快车道）——主代理加密发布、执行器订阅秒级到达；
+# GitHub 轮询通道原样保留作备份与脚本自更新通道，两边同序号＋handled 去重
+NTFY_BASE = "https://ntfy.sh"
 STATE_PATH = os.path.join(HERE, "executor_state.json")
 STOP_PATH = os.path.join(HERE, "STOP")
 LOG_PATH = os.path.join(HERE, "executor.log")
@@ -578,6 +604,55 @@ def _parse_feed_seq(txt):
         return None, None
 
 
+def _ntfy_topic(master):
+    """ntfy 主题名：由主密钥派生——主题名公开也解不开密文（v2.0.23）"""
+    return "okxfd-" + hashlib.sha256(master).hexdigest()[:24]
+
+
+def _ntfy_enc_key(master):
+    return hashlib.sha256(master + b"|enc").digest()
+
+
+def _ntfy_keystream(enc_key, nonce, nbytes):
+    out = bytearray()
+    i = 0
+    while len(out) < nbytes:
+        out += hmac.new(enc_key, nonce + i.to_bytes(4, "big"), hashlib.sha256).digest()
+        i += 1
+    return bytes(out[:nbytes])
+
+
+def _ntfy_encrypt(master, plaintext):
+    """ntfy 密文（与 feed_push.py 必须逐字一致，改协议两边同步改）：
+    nonce=os.urandom(16)；keystream 第 i 块＝HMAC-SHA256(enc_key,
+    nonce‖i 大端 4 字节) 拼接截断，明文 XOR 得 ct；tag＝HMAC-SHA256
+    (enc_key, b"tag"‖nonce‖ct)[:16]；密文文本＝base64(nonce‖ct‖tag)"""
+    enc_key = _ntfy_enc_key(master)
+    nonce = os.urandom(16)
+    ks = _ntfy_keystream(enc_key, nonce, len(plaintext))
+    ct = bytes(a ^ b for a, b in zip(plaintext, ks))
+    tag = hmac.new(enc_key, b"tag" + nonce + ct, hashlib.sha256).digest()[:16]
+    return base64.b64encode(nonce + ct + tag).decode("ascii")
+
+
+def _ntfy_decrypt(master, text):
+    """ntfy 解密：先 hmac.compare_digest 验 tag，不过或格式不对一律
+    返回 None（整条丢弃）；通过才 XOR 解出明文字节"""
+    try:
+        raw = base64.b64decode(str(text).strip(), validate=True)
+    except Exception:
+        return None
+    if len(raw) < 32:
+        return None
+    nonce, ct, tag = raw[:16], raw[16:-16], raw[-16:]
+    enc_key = _ntfy_enc_key(master)
+    want = hmac.new(enc_key, b"tag" + nonce + ct, hashlib.sha256).digest()[:16]
+    if not hmac.compare_digest(want, tag):
+        return None
+    ks = _ntfy_keystream(enc_key, nonce, len(ct))
+    return bytes(a ^ b for a, b in zip(ct, ks))
+
+
 def _clordid_for(plan_id):
     """计划的 clOrdId 生成规则（下单与下单前反查共用同一函数，防两处漂移）：
     OKX 只许字母数字，连字符会报 51000 Parameter clOrdId error"""
@@ -604,6 +679,8 @@ class Executor:
         self._last_beat = 0.0
         self._last_sync = 0.0
         self._last_snapshot = 0.0  # v2.0.19：快照上报节流（内存时间戳，重启后首轮可立即报）
+        self._ntfy_thread = None  # v2.0.23：ntfy 订阅线程（无密钥时不启、恒为 None）
+        self._ntfy_lock = threading.Lock()  # v2.0.23：订阅线程落盘/state 推进的串行锁
         self._no_exec = False  # 自测时置 True：自更新只校验换文件、不真的重启进程
         self.breakeven_enabled = True  # v2.0.12：保本移位开关；--once 模式由 main() 关掉
         self._roll_day()
@@ -1470,6 +1547,156 @@ class Executor:
             self.state["commands_seq"] = seq
             save_json(STATE_PATH, self.state)
         self._process_commands(data)
+
+    # ---- v2.0.23 ntfy 推送通道（快车道；GitHub 轮询保留作备份＋自更新） ----
+    def _resolve_ntfy_secret(self):
+        """推送通道主密钥来源（与 _resolve_github_token 同构）：
+        ① config 的 ntfy_secret 字段（有值即用）；② 同目录纯文本文件
+        ntfy_secret.txt，整文件 strip——首选路线同 github_token.txt，
+        免手改 config.json 写坏 JSON。两处皆空 → 返回 b""（通道关闭）。
+        协议里的 master 就是这 32 字符十六进制串本身的 utf-8 字节。"""
+        s = str(self.cfg.get("ntfy_secret") or "").strip()
+        if not s:
+            try:
+                with open(NTFY_SECRET_PATH, encoding="utf-8") as f:
+                    s = f.read().strip()
+            except OSError:
+                s = ""
+        return s.encode("utf-8") if s else b""
+
+    def _ntfy_open(self, url):
+        """订阅流的打开方式独立成方法：自测以假流替换本方法，全程不联网"""
+        req = urllib.request.Request(url)
+        req.add_header("User-Agent", BROWSER_UA)
+        return urllib.request.urlopen(req, timeout=120)
+
+    def _start_ntfy(self):
+        """启动 ntfy 订阅线程（daemon，随进程退出）。无密钥 → 不启线程、
+        零请求、返回 False，行为与旧版完全一致。main() 启动时调用一次；
+        自更新 execv 重启后新进程会重新调用。返回是否已启动。"""
+        master = self._resolve_ntfy_secret()
+        if not master:
+            return False
+        t = threading.Thread(target=self._ntfy_loop, name="ntfy-sub", daemon=True)
+        self._ntfy_thread = t
+        t.start()
+        log(f"ntfy 推送通道已开启：订阅主题 {_ntfy_topic(master)}（密文，GitHub 轮询作备份）")
+        return True
+
+    def _ntfy_loop(self):
+        """订阅主循环：流断/超时 → 节流记日志、5 秒后重连。ntfy 服务端
+        周期发 keep-alive 行保活，urlopen 120 秒超时只在流真死时触发"""
+        master = self._resolve_ntfy_secret()
+        url = f"{NTFY_BASE}/{_ntfy_topic(master)}/json"
+        while True:
+            try:
+                resp = self._ntfy_open(url)
+                try:
+                    self._ntfy_consume(resp)
+                finally:
+                    try:
+                        resp.close()
+                    except Exception:
+                        pass
+            except Exception as e:
+                self._log_throttled("ntfy", f"ntfy 订阅断线：{e}（5 秒后重连）", minutes=30)
+            time.sleep(5)
+
+    def _ntfy_consume(self, lines):
+        """逐行消费订阅流：只处理 event=="message" 的行（open/keep-alive/
+        空行/坏 JSON 一律跳过）；单行处理异常只记节流日志、不打断整条流"""
+        for raw in lines:
+            try:
+                line = raw.decode("utf-8", "ignore") if isinstance(raw, (bytes, bytearray)) else str(raw)
+                line = line.strip()
+                if not line:
+                    continue
+                ev = json.loads(line)
+                if not isinstance(ev, dict) or ev.get("event") != "message":
+                    continue
+                msg = ev.get("message")
+                if isinstance(msg, str) and msg.strip():
+                    self._ntfy_handle_message(msg)
+            except Exception as e:
+                self._log_throttled("ntfyline", f"ntfy 订阅行处理出错（已跳过）：{e}", minutes=30)
+
+    def _ntfy_handle_message(self, msg_text):
+        """单条推送消息：解密验签 → 解析明文 JSON → 按 kind 路由落盘。
+        验签不过/明文格式不对/kind 非法一律丢弃（节流日志），不抛异常"""
+        master = self._resolve_ntfy_secret()
+        if not master:
+            return
+        pt = _ntfy_decrypt(master, msg_text)
+        if pt is None:
+            self._log_throttled("ntfybad", "ntfy 收到验签不过的消息，已丢弃", minutes=30)
+            return
+        try:
+            payload = json.loads(pt.decode("utf-8"))
+            kind = payload["kind"]
+            data = payload["data"]
+            seq = payload.get("seq")
+        except Exception:
+            self._log_throttled("ntfyfmt", "ntfy 消息明文格式不对，已丢弃", minutes=30)
+            return
+        if kind not in ("orders", "commands") or not isinstance(data, list):
+            self._log_throttled("ntfyfmt", f"ntfy 消息 kind/data 不合法（kind={kind!r}），已丢弃", minutes=30)
+            return
+        self._ntfy_apply(kind, seq, data)
+
+    def _ntfy_apply(self, kind, seq, data):
+        """序号闸＋落盘（与 _sync_feed/_sync_commands 同口径）：
+        seq 为合法整数时——小于已同步序号整条忽略，通过后落盘并推进
+        state 序号；seq 缺失/异常时——state 已启用序号则整条丢弃，
+        未启用按无序号接受（同 GitHub 侧旧格式兼容口径）。
+        orders 只落 ORDERS_PATH（下单仍走 tick 既有路径，本方法不下单）；
+        commands 只落 COMMANDS_PATH 与序号，绝不在订阅线程里执行平仓——
+        执行由主循环 _sync_commands 的既有路径完成：发布端两条通道同发
+        同一份指令、同序号，GitHub 侧同步到时按 handled_commands 去重
+        执行（ntfy 先到只负责让文件与序号提前到位，不改变执行归属）。
+        dry_run 只记日志、不落文件、不动 state。落盘 tmp 名带 .ntfy
+        后缀，与主线程 _sync_feed 的 .tmp 错开，防两线程并发写坏文件。"""
+        state_key = "feed_seq" if kind == "orders" else "commands_seq"
+        path = ORDERS_PATH if kind == "orders" else COMMANDS_PATH
+        label = "orders.json" if kind == "orders" else "commands.json"
+        state_seq = self.state.get(state_key)
+        seq_ok = isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0
+        if seq_ok and state_seq is not None and seq < state_seq:
+            self._log_throttled(f"ntfystale:{kind}",
+                                f"ntfy {label} 序号回退（{seq} < 已同步 {state_seq}），已忽略",
+                                minutes=30)
+            return
+        if not seq_ok and state_seq is not None:
+            self._log_throttled(f"ntfynoseq:{kind}",
+                                f"ntfy {label} 序号缺失/异常（{seq!r}）且本地已启用序号，整条丢弃",
+                                minutes=30)
+            return
+        if self.client.dry_run:
+            log(f"演练模式：ntfy 收到 {label}（序号 {seq}，{len(data)} 条），只记日志不落文件")
+            return
+        txt = json.dumps(data, ensure_ascii=False)
+        lock = getattr(self, "_ntfy_lock", None)
+        if lock is None:
+            lock = self._ntfy_lock = threading.Lock()
+        with lock:
+            cur = ""
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    cur = f.read()
+            if txt.strip() != cur.strip():
+                tmp = path + ".ntfy.tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(txt)
+                os.replace(tmp, path)
+                log(f"ntfy 已同步最新 {label}（{len(data)} 条，序号 {seq}）")
+            if seq_ok and seq != state_seq:
+                self.state[state_key] = seq
+                # state 落盘同样用 .ntfy.tmp，与主线程 save_json 的 .tmp 错开
+                tmp = STATE_PATH + ".ntfy.tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(self.state, f, ensure_ascii=False, indent=1)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, STATE_PATH)
 
     # ---- v2.0.19 账户快照上报 ----
     def _resolve_github_token(self):
@@ -2914,7 +3141,95 @@ def _selftest_inner():
         globals()["GH_TOKEN_PATH"] = _saved_gtp
         _snap_td.cleanup()
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）全部通过")
+    # ---- v2.0.23 ntfy 推送通道（_ntfy_open 假流注入＋直调消息处理，全程不联网）----
+    _master = b"0123456789abcdef0123456789abcdef"
+    _pt = json.dumps({"kind": "orders", "seq": 3, "data": [{"id": "N1"}]}).encode("utf-8")
+    _ct = _ntfy_encrypt(_master, _pt)
+    assert _ntfy_decrypt(_master, _ct) == _pt, "ntfy 加解密往返应一致"
+    assert _ntfy_topic(_master).startswith("okxfd-") and len(_ntfy_topic(_master)) == 30
+    _raw = bytearray(base64.b64decode(_ct)); _raw[-1] ^= 1
+    assert _ntfy_decrypt(_master, base64.b64encode(bytes(_raw)).decode()) is None, "tag 被篡改必须丢弃"
+    _raw2 = bytearray(base64.b64decode(_ct)); _raw2[20] ^= 1
+    assert _ntfy_decrypt(_master, base64.b64encode(bytes(_raw2)).decode()) is None, "密文被篡改必须丢弃"
+    assert _ntfy_decrypt(b"fedcba9876543210fedcba9876543210", _ct) is None, "错误 master 必须解不开"
+    assert _ntfy_decrypt(_master, "不是base64!!") is None, "非 base64 必须丢弃"
+
+    def _ntfy_msg(obj):
+        return _ntfy_encrypt(_master, json.dumps(obj).encode("utf-8"))
+
+    _saved_op3, _saved_cp3 = globals()["ORDERS_PATH"], globals()["COMMANDS_PATH"]
+    _saved_nsp = globals()["NTFY_SECRET_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td:
+            globals()["ORDERS_PATH"] = os.path.join(_td, "orders.json")
+            globals()["COMMANDS_PATH"] = os.path.join(_td, "commands.json")
+            globals()["NTFY_SECRET_PATH"] = os.path.join(_td, "ntfy_secret.txt")  # 故意不存在
+            _ncfg = dict(cfg, ntfy_secret=_master.decode())
+            # orders 路由：落盘＋state 序号推进；旧序号忽略；已启用序号时缺序号整条丢
+            eN1 = fresh_exec(Fake(_ncfg)); eN1.cfg = _ncfg
+            eN1.state["feed_seq"] = 2
+            _odata = [{"id": "R-NTFY-1", "symbol": "NESUSDT", "direction": "long",
+                       "market": True, "margin_usdt": 25}]
+            eN1._ntfy_handle_message(_ntfy_msg({"kind": "orders", "seq": 3, "data": _odata}))
+            assert json.loads(open(globals()["ORDERS_PATH"], encoding="utf-8").read()) == _odata, \
+                "ntfy orders 应落盘"
+            assert eN1.state["feed_seq"] == 3, "ntfy orders 应推进 state 序号"
+            eN1._ntfy_handle_message(_ntfy_msg({"kind": "orders", "seq": 2, "data": [{"id": "OLD"}]}))
+            assert json.loads(open(globals()["ORDERS_PATH"], encoding="utf-8").read()) == _odata, \
+                "旧序号 ntfy 消息应忽略"
+            assert eN1.state["feed_seq"] == 3
+            eN1._ntfy_handle_message(_ntfy_msg({"kind": "orders", "data": [{"id": "NOSEQ"}]}))
+            assert json.loads(open(globals()["ORDERS_PATH"], encoding="utf-8").read()) == _odata, \
+                "已启用序号时缺序号应整条丢弃"
+            # commands 路由：只落盘＋推进序号，订阅侧绝不执行平仓、不发任何请求
+            calls.clear()
+            eN1.state["commands_seq"] = 1
+            _cdata = [{"id": "CLOSE-N1", "action": "close", "symbol": "PIEVERSEUSDT", "fraction": 1.0}]
+            eN1._ntfy_handle_message(_ntfy_msg({"kind": "commands", "seq": 2, "data": _cdata}))
+            assert json.loads(open(globals()["COMMANDS_PATH"], encoding="utf-8").read()) == _cdata, \
+                "ntfy commands 应落盘"
+            assert eN1.state["commands_seq"] == 2, "ntfy commands 应推进 state 序号"
+            assert "CLOSE-N1" not in eN1.state.get("handled_commands", {}), "订阅侧不许执行平仓指令"
+            assert [c for c in calls if c[0] == "POST"] == [], "订阅侧不许发出任何下单/平仓请求"
+            # 假流消费：open/keep-alive/空行/坏行跳过，message 行被处理
+            _lines = [b'{"event":"open"}', b'', b'not json',
+                      json.dumps({"event": "message",
+                                  "message": _ntfy_msg({"kind": "orders", "seq": 4, "data": []})}).encode(),
+                      b'{"event":"keep-alive"}']
+            eN1._ntfy_consume(iter(_lines))
+            assert eN1.state["feed_seq"] == 4, "假流里的 message 行应被消费处理"
+            assert json.loads(open(globals()["ORDERS_PATH"], encoding="utf-8").read()) == []
+            # dry_run：只记日志不落文件、序号不动
+            _dcfg = dict(_ncfg, dry_run=True)
+            eN2 = fresh_exec(Fake(_dcfg)); eN2.cfg = _dcfg
+            eN2.state["feed_seq"] = 4
+            os.remove(globals()["ORDERS_PATH"])
+            eN2._ntfy_handle_message(_ntfy_msg({"kind": "orders", "seq": 5, "data": _odata}))
+            assert not os.path.exists(globals()["ORDERS_PATH"]), "dry_run 不许落文件"
+            assert eN2.state["feed_seq"] == 4, "dry_run 不许推进序号"
+            # 无密钥（config 无字段＋txt 不存在）：不启线程、零请求
+            eN3 = fresh_exec(Fake(cfg)); eN3.cfg = dict(cfg)
+            _opened = []
+            eN3._ntfy_open = lambda url: _opened.append(url) or iter([])
+            assert eN3._start_ntfy() is False and getattr(eN3, "_ntfy_thread", None) is None, \
+                "无密钥不许启订阅线程"
+            assert _opened == [], "无密钥必须零请求"
+            # 有密钥：订阅线程启动（假流立即结束、线程进重连睡眠，daemon 不拦退出）
+            eN4 = fresh_exec(Fake(_ncfg)); eN4.cfg = _ncfg
+            eN4._ntfy_open = lambda url: iter([])
+            assert eN4._start_ntfy() is True and eN4._ntfy_thread is not None \
+                and eN4._ntfy_thread.is_alive(), "有密钥应启动订阅线程"
+            # txt 回退：config 无字段、ntfy_secret.txt 有值 → 解析到同一 master
+            with open(globals()["NTFY_SECRET_PATH"], "w", encoding="utf-8") as f:
+                f.write(_master.decode() + "\n")
+            eN5 = fresh_exec(Fake(cfg)); eN5.cfg = dict(cfg)
+            assert eN5._resolve_ntfy_secret() == _master, "ntfy_secret.txt 回退应生效"
+            os.remove(globals()["NTFY_SECRET_PATH"])
+    finally:
+        globals()["ORDERS_PATH"], globals()["COMMANDS_PATH"] = _saved_op3, _saved_cp3
+        globals()["NTFY_SECRET_PATH"] = _saved_nsp
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）全部通过")
 
 
 def snapshot(client):
@@ -2970,6 +3285,7 @@ def main():
     else:
         snapshot(ex.client)
         ex._sync_feed()  # 启动先同步一次最新 orders / 版本，后续每 1 分钟自动同步
+    ex._start_ntfy()  # v2.0.23：ntfy 推送订阅（无密钥自动不开；dry_run 也启、只记日志）
     fail_streak = 0
     while True:
         try:
