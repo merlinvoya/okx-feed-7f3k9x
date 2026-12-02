@@ -45,6 +45,13 @@ v0.1.0（2026-12-02，首版）：
   - 自 OKX 执行器 v2.0.25 移植通道/风控/状态机全套语义，交易所层换 Gate；
     ntfy 推送快车道本版不做（只走 GitHub 双源轮询）；保本补录、平仓指令
     通道、账户快照上报（account_snapshot_gate.json）一并移植
+
+v0.1.1（2026-12-02）：
+  - 止盈补挂：watching 仓位每轮核对在挂价格触发单，止盈单缺失（下单时
+    挂失败或被外部撤销）按计划 TP 价补挂，补挂前查在挂列表防重复；
+    止损缺失维持既有自保口径不动
+  - 快照 positions 每条加该仓计划的 stop/take_profit（自 watching 状态
+    取，无计划仓位填 null），供巡盘按线算距线距离
 """
 
 import base64
@@ -66,7 +73,7 @@ BASE = "https://api.gateio.ws"
 TESTNET_BASE = "https://api-testnet.gateapi.io"  # demo=true 时走 Gate 测试网
 API_PREFIX = "/api/v4"
 SETTLE = "usdt"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 # 主代理工作参数（与 OKX 版同一口径）：单笔保证金上限以此常量为准，
 # config 里的 max_margin_per_order_usdt 不再生效。
 WORKING_MAX_MARGIN_USDT = 50
@@ -923,6 +930,7 @@ class Executor:
         if not dry:
             self.manage_placed()
             self.reconcile_positions()
+            self.manage_tp_orders()
             self.backfill_breakeven_fields()
             self.manage_breakeven()
             self._heartbeat(orders)
@@ -1041,6 +1049,88 @@ class Executor:
                 log(f"已了结 {w['plan_id']}（{w['inst']}）：同仓另一条已结算，本条不重复计")
             changed = True
         self.state["watching"] = remaining
+        if changed:
+            save_json(STATE_PATH, self.state)
+
+    def manage_tp_orders(self):
+        """止盈补挂：watching 仓位每轮核对在挂价格触发单——止盈单缺失
+        （下单时挂失败只记了日志、或被外部撤销）则按计划 TP 价补挂。
+        补挂前先查在挂列表，按（order_type＋触发价＋rule）对位认单：
+        已在挂（含同合约同方向另一条目共用的同价同规单）绝不重复挂；
+        认到在挂单时顺带把 tp_order_id 回填对齐。止损缺失不在此处
+        处理——维持 _ensure_tpsl 下单时挂失败即市价自保、保本链认不
+        出止损单不动的既有口径。补挂失败只记节流日志、下轮重试（仓
+        位有止损保护，不自保平仓）。"""
+        if self.client.dry_run:
+            return
+        changed = False
+        mode = None
+        for w in self.state.get("watching", []):
+            tp = w.get("take_profit")
+            direction = w.get("direction")
+            if not tp or direction not in ("long", "short"):
+                continue  # 无计划条目（补录仓等）没有计划 TP 价可补
+            is_long = direction == "long"
+            order_type = ("close-long-position" if is_long
+                          else "close-short-position")
+            tp_rule = 1 if is_long else 2
+            try:
+                tick = float(self.client.contract_info(w["inst"])["order_price_round"])
+                existing = self.client.list_price_orders(w["inst"], "open")
+            except Exception as e:
+                self._log_throttled(f"tpq:{w['plan_id']}",
+                                    f"止盈核对 {w['plan_id']}（{w['inst']}）查询失败：{e}，本轮跳过",
+                                    minutes=5)
+                continue
+            tp_px = w.get("tp_px") or fmt_px(float(tp), tick)
+            found_id = None
+            for po in existing:
+                if po.get("order_type") != order_type:
+                    continue
+                trg = po.get("trigger") or {}
+                if str(trg.get("price")) == str(tp_px) and trg.get("rule") == tp_rule:
+                    found_id = po.get("id")
+                    break
+            if found_id is not None:
+                if w.get("tp_order_id") != found_id:
+                    w["tp_order_id"] = found_id
+                    changed = True
+                continue
+            # 缺失 → 按计划 TP 价补挂（initial 构造与 _ensure_tpsl 同口径）
+            if mode is None:
+                try:
+                    mode = self.client.get_account_mode()
+                except Exception as e:
+                    self._log_throttled(f"tpm:{w['plan_id']}",
+                                        f"止盈补挂 {w['plan_id']}（{w['inst']}）读账户模式失败：{e}，本轮跳过",
+                                        minutes=5)
+                    continue
+            initial = {"contract": w["inst"], "size": 0, "price": "0",
+                       "tif": "ioc", "text": _text_for(w["plan_id"], "-tp")}
+            if mode == "dual":
+                initial["auto_size"] = "close_long" if is_long else "close_short"
+            else:
+                initial["close"] = True
+            body = {"initial": initial,
+                    "trigger": {"strategy_type": 0, "price_type": 0,
+                                "price": tp_px, "rule": tp_rule},
+                    "order_type": order_type}
+            try:
+                r = self.client.create_price_order(body)
+                new_id = r.get("id") if isinstance(r, dict) else None
+                if new_id is None:
+                    raise RuntimeError("补挂止盈触发单响应无 id")
+            except Exception as e:
+                self._log_throttled(f"tpr:{w['plan_id']}",
+                                    f"止盈补挂 {w['plan_id']}（{w['inst']}）失败：{e}，"
+                                    f"仓位有止损保护，下轮重试",
+                                    minutes=5)
+                continue
+            w["tp_order_id"] = new_id
+            w["tp_px"] = tp_px
+            changed = True
+            log(f"止盈补挂 {w['plan_id']}（{w['inst']}）：在挂触发单缺止盈，"
+                f"已按计划价 {tp_px} 补挂（id={new_id}）")
         if changed:
             save_json(STATE_PATH, self.state)
 
@@ -1583,6 +1673,14 @@ class Executor:
         # 口径与 OKX eq 对齐须 total＋unrealised_pnl
         equity = (total_raw + upl_acct) if (total_raw is not None and upl_acct is not None) else None
         balance = {"ccy": "USDT", "total": equity, "available": _f(acct.get("available"))}
+        # 计划止损/止盈按（合约，方向）自 watching 状态对位，供巡盘算
+        # 距线距离；无计划仓位（补录/手工仓）查不到 → stop/take_profit
+        # 填 null。同键多条（双轨分腿）取首条——同仓计划价一致
+        plan_by_pos = {}
+        for w in self.state.get("watching", []):
+            key = (w.get("inst"), w.get("direction"))
+            if key not in plan_by_pos:
+                plan_by_pos[key] = (w.get("stop"), w.get("take_profit"))
         positions = []
         for p in self.client.list_positions():
             sz = int(p.get("size") or 0)
@@ -1590,6 +1688,7 @@ class Executor:
             direction = ("long" if m == "dual_long" else
                          "short" if m == "dual_short" else
                          "long" if sz > 0 else "short")
+            plan = plan_by_pos.get((p.get("contract"), direction), (None, None))
             positions.append({
                 "symbol": from_gate_contract(p.get("contract", "")),
                 "inst_id": p.get("contract"),
@@ -1599,6 +1698,8 @@ class Executor:
                 "upl": _f(p.get("unrealised_pnl")),
                 "margin": _f(p.get("margin")),
                 "liq_px": _f(p.get("liq_price")),
+                "stop": _f(plan[0]),
+                "take_profit": _f(plan[1]),
             })
         hist = []
         for h in self.client.position_close(limit=20):
@@ -2307,6 +2408,70 @@ def _selftest_inner2():
         assert ex.state["watching"] == []
         assert ex.state["day_realized_loss"] == 0.0  # 盈利单不进亏损累计
     T("全链：喂单→下单→TP/SL→快照→平仓→了结", t_chain)
+
+    # 19) 止盈补挂：watching 仓位的 TP 触发单缺失 → 按计划价补挂并回填 id
+    def t_tp_rehang():
+        fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan()) is True
+        ex.manage_placed()
+        assert len(ex.state["watching"]) == 1
+        tp_id = ex.state["watching"][0]["tp_order_id"]
+        fake.price_orders.pop(tp_id)  # 模拟 TP 单被外部撤销
+        n0 = fake.count("POST", "/price_orders")
+        ex.manage_tp_orders()
+        assert fake.count("POST", "/price_orders") == n0 + 1, fake.calls
+        tps = [po for po in fake.price_orders.values()
+               if (po.get("trigger") or {}).get("price") == "110.0"
+               and (po.get("trigger") or {}).get("rule") == 1
+               and po.get("order_type") == "close-long-position"]
+        assert len(tps) == 1, fake.price_orders
+        assert ex.state["watching"][0]["tp_order_id"] == tps[0]["id"]
+        # 补挂失败（接口报错）：只记日志不抛错、tp_order_id 保持缺失待重试
+        fake.price_orders.pop(tps[0]["id"])
+        fake.fail_price_order = True
+        ex.manage_tp_orders()
+        assert ex.state["watching"][0]["tp_order_id"] == tps[0]["id"]
+    T("止盈缺失按计划价补挂/失败下轮重试", t_tp_rehang)
+
+    # 20) 止盈在挂：连续两轮核对零新增 POST（不重复补挂）
+    def t_tp_present():
+        fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan()) is True
+        ex.manage_placed()
+        n0 = fake.count("POST", "/price_orders")
+        ex.manage_tp_orders()
+        ex.manage_tp_orders()
+        assert fake.count("POST", "/price_orders") == n0, fake.calls
+        # 无计划条目（补录仓：缺 take_profit）直接跳过、不查不挂
+        ex.state["watching"].append(
+            {"plan_id": "NP1", "inst": "AAA_USDT", "direction": "long",
+             "pos_side": "net", "risk": 5.0, "watch_since": time.time()})
+        ex.manage_tp_orders()
+        assert fake.count("POST", "/price_orders") == n0, fake.calls
+    T("止盈在挂不重复补挂/无计划仓跳过", t_tp_present)
+
+    # 21) 快照 positions 带计划 stop/take_profit；无计划仓位为 null
+    def t_snap_plan():
+        fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan()) is True
+        ex.manage_placed()
+        fake.positions.append({"contract": "ZZZ_USDT", "size": -2,
+                               "entry_price": "5", "mode": "single",
+                               "margin": "5", "unrealised_pnl": "0",
+                               "liq_price": "9"})
+        snap = ex._collect_snapshot()
+        by_sym = {p["symbol"]: p for p in snap["positions"]}
+        assert by_sym["AAAUSDT"]["stop"] == 95.0, by_sym["AAAUSDT"]
+        assert by_sym["AAAUSDT"]["take_profit"] == 110.0, by_sym["AAAUSDT"]
+        assert by_sym["ZZZUSDT"]["stop"] is None
+        assert by_sym["ZZZUSDT"]["take_profit"] is None
+    T("快照 positions 带 stop/take_profit", t_snap_plan)
 
     return results
 
