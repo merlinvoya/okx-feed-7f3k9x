@@ -1,9 +1,9 @@
 {
- "ts": "2026-12-02 19:01:14",
+ "ts": "2026-12-02 19:06:35",
  "balance": {
   "ccy": "USDT",
-  "total": 323.96581017821075,
-  "available": 97.68837721727975
+  "total": 325.0049433782107,
+  "available": 122.52446041727968
  },
  "positions": [
   {
@@ -12,17 +12,8 @@
    "direction": "long",
    "size": 1799.0,
    "avg_px": 0.6939342968315731,
-   "upl": -1.51733000000001,
+   "upl": -1.625270000000018,
    "margin": 24.967756
-  },
-  {
-   "symbol": "LIGHTUSDT",
-   "inst_id": "LIGHT-USDT-SWAP",
-   "direction": "long",
-   "size": 527.0,
-   "avg_px": 0.2369428842504745,
-   "upl": 0.6097999999999445,
-   "margin": 24.97378
   },
   {
    "symbol": "SOXLUSDT",
@@ -30,7 +21,7 @@
    "direction": "long",
    "size": 3.02,
    "avg_px": 41.26,
-   "upl": -1.358999999999987,
+   "upl": -0.6039999999999871,
    "margin": 24.92104
   },
   {
@@ -39,7 +30,7 @@
    "direction": "long",
    "size": 1.56,
    "avg_px": 158.32,
-   "upl": -8.767200000000008,
+   "upl": -8.501999999999983,
    "margin": 56.68104
   },
   {
@@ -48,7 +39,7 @@
    "direction": "long",
    "size": 3.4,
    "avg_px": 73.36,
-   "upl": -3.8419999999999845,
+   "upl": -3.5360000000000213,
    "margin": 49.84240661137798
   },
   {
@@ -57,7 +48,7 @@
    "direction": "long",
    "size": 34.0,
    "avg_px": 69.4815,
-   "upl": -10.973499999999973,
+   "upl": -10.599499999999976,
    "margin": 47.22928034955307
   },
   {
@@ -66,11 +57,18 @@
    "direction": "long",
    "size": 0.17,
    "avg_px": 708.24,
-   "upl": -0.6646999999999946,
+   "upl": -0.428399999999997,
    "margin": 24.08016
   }
  ],
  "recent_history": [
+  {
+   "symbol": "LIGHTUSDT",
+   "inst_id": "LIGHT-USDT-SWAP",
+   "realized_pnl": -0.2001312500000615,
+   "close_px": 0.2368,
+   "time": "2026-12-02 19:03:16"
+  },
   {
    "symbol": "PIEVERSEUSDT",
    "inst_id": "PIEVERSE-USDT-SWAP",
