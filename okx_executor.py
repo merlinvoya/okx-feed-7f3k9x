@@ -146,12 +146,15 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.14"
+VERSION = "2.0.15"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
 WORKING_MAX_MARGIN_USDT = 50
-WORKING_DAILY_BUDGET_USDT = 60
+# 单日风险预算已于 2026-12-02 被用户撤除（原话：此条没必要，哪怕所有单全损也没多大问题）。
+# 置极大值等于停用，机制保留备查；约束只剩单笔保证金上限与下单前可用余额预检。
+# 注意：实盘熔断线（台账已确认累计 ≤ −50U 停新单）是用户亲定的另一条规矩，在主代理侧执行，不在此处。
+WORKING_DAILY_BUDGET_USDT = 1000000
 SELF_PATH = os.path.abspath(__file__)
 # 喂单仓库（公开，只放交易计划与脚本本身，无任何密钥/账户信息）；双源互为备份
 FEED_BASES = [
@@ -1119,6 +1122,9 @@ def _selftest_inner():
     assert calls_after == calls_before, "余额不足时不应发出下单请求"
 
     # 预算暂时不够 → BudgetWait（不标已处理）；保证金超上限 → SkipPlan（永久跳过）
+    # 单日预算已撤除（常量为极大值），本节临时把上限调小验机制，验完恢复
+    _saved_budget = globals()["WORKING_DAILY_BUDGET_USDT"]
+    globals()["WORKING_DAILY_BUDGET_USDT"] = 60
     e8 = fresh_exec(Fake(cfg))
     e8.state["day_realized_loss"] = 55.0
     try:
@@ -1146,6 +1152,7 @@ def _selftest_inner():
     e9.state["placed"] = []
     assert e9.place_plan(dict(plan, id="T8")), "占用释放后应可下单"
     assert e9.state["placed"] and e9.state["placed"][0].get("risk") is not None, "新挂单应带 risk"
+    globals()["WORKING_DAILY_BUDGET_USDT"] = _saved_budget
 
     # 了结记账：持仓历史有实现盈亏 -3.5 → 今日已实现亏损 += 3.5；取不到 → 按 risk 全额计
     class FakeHist(Fake):
