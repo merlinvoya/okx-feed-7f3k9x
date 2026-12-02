@@ -191,6 +191,21 @@ v2.0.19（2026-12-02，账户快照上报——主代理对账不再等截图）
   - 节奏：与喂单同步同处 tick 框架、每 5 分钟至多一次（内存时间戳节流，
     重启后首轮可立即报）；取数全走现有已签名 GET 通道，不新增 OKX POST；
     任一环节失败只记日志、跳过本轮、不重试、不影响主循环与喂单/下单
+
+v2.0.20（2026-12-02，修复 F1 反查误判 51603——新单被永久卡住）：
+  - 根因：v2.0.17 的 F1 下单前 clOrdId 反查把任何 code!="0" 都当查询
+    失败抛 BudgetWait 下轮重试；但 OKX 对从未下过的 clOrdId 返回的
+    正是 code=51603（Order does not exist）——那是「无此单」的正常
+    回答。于是 F1 上线后第一笔新单 R5-EU-SOXL 每轮反查都得 51603、
+    每轮都被 BudgetWait，卡了 20 分钟下不出去（用户手机日志实锤：
+    「下单前反查 R5-EU-SOXL 返回 code=51603，本轮不下单」循环）。
+    自测没抓到是因为 Fake 客户端对反查返回的是 code="0"+空 data，
+    与真实 OKX 行为不符
+  - 修法（只动反查判定）：code=="51603" → 视为无此单（qrows=[]），
+    照常往下走正常下单；code=="0" → 原逻辑（收编/下单）；其余非 0
+    code 与请求异常 → 维持 BudgetWait 本轮不下，保守口径不动
+  - 自测新增回归两条：反查 51603 应继续 place_order 并记 placed；
+    反查其他非 0（如 50011）仍 BudgetWait 且不发下单 POST
 """
 
 import base64
@@ -209,7 +224,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.19"
+VERSION = "2.0.20"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -722,12 +737,20 @@ class Executor:
         # v2.0.17（F1）：POST 下单响应可能丢失（请求已达 OKX、响应没回来）——
         # 下单前先按 clOrdId 反查：单已存在（且不是已取消/已拒绝类）就收编进
         # placed、不再重复下单；查单本身异常或 code 非 0 → 本轮不下单（绝不盲下）
+        # v2.0.20 例外：code=51603 是 OKX 对从未下过的 clOrdId 的正常回答
+        # （Order does not exist），等于「无此单」，须放行走正常下单——见下
         try:
             qr = self.client.request(
                 "GET", f"/api/v5/trade/order?instId={inst}&clOrdId={body['clOrdId']}")
         except Exception as e:
             raise BudgetWait(f"下单前按 clOrdId 反查失败（{e}），本轮不下 {o['id']}，下一轮重试")
-        if qr.get("code") != "0":
+        if qr.get("code") == "51603":
+            # v2.0.20：51603 = 无此单（新单首查必得此码），视为查无此单、
+            # 照常往下走正常下单；v2.0.19 前把任何非 0 code 都当查询失败
+            # BudgetWait 无限重试，F1 上线后第一笔新单 R5-EU-SOXL 被永久
+            # 卡住（手机日志实锤）。其余非 0 code 仍按查询失败保守处理。
+            qr = {"code": "0", "data": []}
+        elif qr.get("code") != "0":
             raise BudgetWait(f"下单前反查 {o['id']} 返回 code={qr.get('code')}，本轮不下单，下一轮重试")
         qrows = qr.get("data") or []
         if qrows:
@@ -2317,6 +2340,39 @@ def _selftest_inner():
         "已取消的旧单不应挡住正常下单"
     assert len([c for c in calls if c[0] == "POST" and "trade/order" in c[1]]) == 1
 
+    # v2.0.20 回归：反查 code=51603（Order does not exist）= 无此单的正常
+    # 回答，须放行走正常下单并记 placed（v2.0.19 前被当查询失败无限
+    # BudgetWait，第一笔新单 R5-EU-SOXL 被永久卡住）
+    class FakeNoOrder(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "GET" and "trade/order?" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "51603", "data": []}
+            return super().request(method, path, body_obj, signed)
+    calls.clear()
+    eNO = fresh_exec(FakeNoOrder(cfg))
+    assert eNO.place_plan(dict(plan, id="T51603")), "反查 51603 应视为无此单、照常下单"
+    assert len([c for c in calls if c[0] == "POST" and "trade/order" in c[1]]) == 1, \
+        "反查 51603 后应发出下单 POST"
+    assert eNO.state["handled"].get("T51603") == "placed" and eNO.state["placed"], eNO.state
+
+    # v2.0.20 回归：反查返回其他非 0 code（如 50011）仍按查询失败
+    # BudgetWait、本轮绝不下单
+    class FakeLookupOtherCode(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "GET" and "trade/order?" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "50011", "data": []}
+            return super().request(method, path, body_obj, signed)
+    calls.clear()
+    try:
+        fresh_exec(FakeLookupOtherCode(cfg)).place_plan(dict(plan, id="T50011"))
+        raise AssertionError("反查其他非 0 code 应抛 BudgetWait")
+    except BudgetWait:
+        pass
+    assert [c for c in calls if c[0] == "POST" and "trade/order" in c[1]] == [], \
+        "反查其他非 0 code 绝不许下单"
+
     # F2a：正常下单成功后 handled 与 placed 同步就位
     eA = fresh_exec(Fake(cfg))
     assert eA.place_plan(dict(plan, id="TA2"))
@@ -2801,7 +2857,7 @@ def _selftest_inner():
     finally:
         globals()["GH_TOKEN_PATH"] = _saved_gtp
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）全部通过")
 
 
 def snapshot(client):
