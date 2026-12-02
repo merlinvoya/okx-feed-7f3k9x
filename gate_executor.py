@@ -79,6 +79,27 @@ v0.1.3（2026-12-02，查缺补漏 10 项）：
     平仓盈亏窗口内同合约多行时结算日志标 pnl_window_rows 供对账甄别
   - 主线程写 state 统一走 _save_state()（与 ntfy 线程共用 _ntfy_lock）
   - 收编 open 零成交单只记 placed 不挂 TP/SL，成交转 watching 时补挂
+
+v0.1.4（2026-12-03 深度检查，五修＋一补测，自测 41 项）：
+  - 仓位了结后残留触发单无人撤——reconcile 结算时对该条目记录的
+    TP/SL/保本旧止损 id 逐个 best-effort 撤销（仍被在场条目引用的
+    不撤、同 id 只撤一次、撤失败不阻断结算），防残留全平单日后误
+    平同合约新仓（Gate 是否自动撤 close 触发单官方文档未明示，
+    执行器侧主动撤无论如何无害）
+  - 止损触发单中途消失（外部撤销等）此前无人补、仓位可长期无止
+    损——新增 manage_sl_orders：按有效止损价（sl_px，保本后即入
+    场价、不回退）认单/补挂，orphan 条目跳过防与 orphan 链打架，
+    补挂失败明写「仓位无止损」下轮重试
+  - 保本移位中间态重复建单——建新保本单前先查在挂收编同价保本单
+    （上一进程建单成功但 state 未落盘即崩溃时重启不再重复建），
+    查在挂失败本轮不建防盲建
+  - 自更新替换第二步失败无回滚——旧实现 SELF 已被移成 .bak、脚
+    本缺位却记日志称「保留现版」；现 except 里先把 .bak 回滚回
+    原位再报错
+  - 快照 stop 保本后失真——plan stop 改报有效止损（保本移位后取
+    sl_px），巡盘距止损距离不再按原始止损误算
+  - 补测：张数换算 quanto≠1 两例（0.0001→41 张、10→208 张）逐
+    例验算（公式与公开接口实测规格一致、无代码改动）
 """
 
 import base64
@@ -101,7 +122,7 @@ BASE = "https://api.gateio.ws"
 TESTNET_BASE = "https://api-testnet.gateapi.io"  # demo=true 时走 Gate 测试网
 API_PREFIX = "/api/v4"
 SETTLE = "usdt"
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 # 主代理工作参数（与 OKX 版同一口径）：单笔保证金上限以此常量为准，
 # config 里的 max_margin_per_order_usdt 不再生效。
 WORKING_MAX_MARGIN_USDT = 50
@@ -1105,6 +1126,7 @@ class Executor:
             self.reconcile_positions()
             self.manage_orphan_tpsl()
             self.manage_tp_orders()
+            self.manage_sl_orders()
             self.backfill_breakeven_fields()
             self.manage_breakeven()
             self._heartbeat(orders)
@@ -1222,6 +1244,7 @@ class Executor:
                     else "net")
             live.add((p.get("contract"), side))
         remaining = []
+        settled_entries = []
         changed = False
         settled_groups = set()
         for w in self.state["watching"]:
@@ -1257,10 +1280,40 @@ class Executor:
                     log(f"已了结 {w['plan_id']}（{w['inst']}）：仓位已平（保本后了结且平仓历史查不到，盈亏按 0 记）{mark}")
             else:
                 log(f"已了结 {w['plan_id']}（{w['inst']}）：同仓另一条已结算，本条不重复计")
+            settled_entries.append(w)
             changed = True
         self.state["watching"] = remaining
+        if settled_entries and not self.client.dry_run:
+            self._cancel_settled_triggers(settled_entries, remaining)
         if changed:
             self._save_state()
+
+    def _cancel_settled_triggers(self, settled_entries, remaining):
+        """仓位了结后撤残留触发单（v0.1.4）：Gate 的价格触发单是独立
+        的自动单，仓位平掉后另一张（止盈或止损，及保本移位待补撤的
+        旧止损）若仍 open 会长期挂着；同一账户日后在同合约再开仓
+        （后续计划单或手工单）时，残留的全平触发单到价会把新仓平
+        掉。此处对已了结条目记录的触发单 id 逐个 best-effort 撤销：
+        仍被在场条目引用的 id 不撤、同 id 只撤一次、撤单失败（已
+        结束/404 等）忽略——结算本身绝不因撤单失败受阻。"""
+        keep_ids = set()
+        for w in remaining:
+            for k in ("tp_order_id", "sl_order_id", "old_sl_order_id"):
+                if w.get(k) is not None:
+                    keep_ids.add(w[k])
+        done = set()
+        for w in settled_entries:
+            for k in ("tp_order_id", "sl_order_id", "old_sl_order_id"):
+                oid = w.get(k)
+                if oid is None or oid in keep_ids or oid in done:
+                    continue
+                done.add(oid)
+                try:
+                    self.client.cancel_price_order(oid)
+                    log(f"了结撤单 {w['plan_id']}（{w['inst']}）：仓位已了结，"
+                        f"残留触发单 {oid} 已撤销")
+                except Exception:
+                    pass  # 已触发/已结束/不存在：目的已达，不吵人
 
     def manage_tp_orders(self):
         """止盈补挂：watching 仓位每轮核对在挂价格触发单——止盈单缺失
@@ -1341,6 +1394,91 @@ class Executor:
             changed = True
             log(f"止盈补挂 {w['plan_id']}（{w['inst']}）：在挂触发单缺止盈，"
                 f"已按计划价 {tp_px} 补挂（id={new_id}）")
+        if changed:
+            self._save_state()
+
+    def manage_sl_orders(self):
+        """止损补挂（v0.1.4）：watching 仓位的止损触发单中途消失（被
+        外部撤销/交易所侧异常）时按当前有效止损价补挂——下单时的
+        _ensure_tpsl 与 orphan 链只覆盖入场瞬间与孤儿场景，在场期间
+        止损消失此前无人管，仓位可长期无止损裸奔。认单/补挂价取
+        sl_px（保本移位后即入场价，补挂保持保本位不回退到原止损），
+        无 sl_px 时按计划 stop 格式化。orphan_no_sl 条目由
+        manage_orphan_tpsl 专管，此处跳过防双路打架；查在挂失败本轮
+        跳过（绝不当作缺失乱挂）；补挂失败记明确的「仓位无止损」
+        日志、下轮重试。"""
+        if self.client.dry_run:
+            return
+        changed = False
+        mode = None
+        for w in self.state.get("watching", []):
+            if w.get("orphan_no_sl"):
+                continue  # orphan 链专管，避免两条路同时补挂打架
+            stop = w.get("stop")
+            direction = w.get("direction")
+            if not stop or direction not in ("long", "short"):
+                continue  # 无计划条目（补录未完成等）没有计划止损价可补
+            is_long = direction == "long"
+            order_type = ("close-long-position" if is_long
+                          else "close-short-position")
+            sl_rule = 2 if is_long else 1
+            try:
+                tick = float(self.client.contract_info(w["inst"])["order_price_round"])
+                existing = self.client.list_price_orders(w["inst"], "open")
+            except Exception as e:
+                self._log_throttled(f"slq:{w['plan_id']}",
+                                    f"止损核对 {w['plan_id']}（{w['inst']}）查询失败：{e}，本轮跳过",
+                                    minutes=5)
+                continue
+            want_px = w.get("sl_px") or fmt_px(float(stop), tick)
+            found_id = None
+            for po in existing:
+                if po.get("order_type") != order_type:
+                    continue
+                trg = po.get("trigger") or {}
+                if trg.get("rule") == sl_rule and _px_eq(trg.get("price"), want_px, tick):
+                    found_id = po.get("id")
+                    break
+            if found_id is not None:
+                if w.get("sl_order_id") != found_id:
+                    w["sl_order_id"] = found_id
+                    changed = True
+                continue
+            # 缺失 → 按当前有效止损价补挂（initial 构造与 _ensure_tpsl 同口径）
+            if mode is None:
+                try:
+                    mode = self.client.get_account_mode()
+                except Exception as e:
+                    self._log_throttled(f"slm:{w['plan_id']}",
+                                        f"止损补挂 {w['plan_id']}（{w['inst']}）读账户模式失败：{e}，本轮跳过",
+                                        minutes=5)
+                    continue
+            initial = {"contract": w["inst"], "size": 0, "price": "0",
+                       "tif": "ioc", "text": _text_for(w["plan_id"], "-sl")}
+            if mode == "dual":
+                initial["auto_size"] = "close_long" if is_long else "close_short"
+            else:
+                initial["close"] = True
+            body = {"initial": initial,
+                    "trigger": {"strategy_type": 0, "price_type": 0,
+                                "price": want_px, "rule": sl_rule},
+                    "order_type": order_type}
+            try:
+                r = self.client.create_price_order(body)
+                new_id = r.get("id") if isinstance(r, dict) else None
+                if new_id is None:
+                    raise RuntimeError("补挂止损触发单响应无 id")
+            except Exception as e:
+                self._log_throttled(f"slr:{w['plan_id']}",
+                                    f"警告：{w['plan_id']}（{w['inst']}）止损触发单缺失且补挂失败"
+                                    f"（{e}）——仓位当前无止损，下轮重试",
+                                    minutes=5)
+                continue
+            w["sl_order_id"] = new_id
+            w["sl_px"] = want_px
+            changed = True
+            log(f"止损补挂 {w['plan_id']}（{w['inst']}）：在挂触发单缺止损，"
+                f"已按有效止损价 {want_px} 补挂（id={new_id}）")
         if changed:
             self._save_state()
 
@@ -1581,6 +1719,32 @@ class Executor:
             claimed.add(sl_id)
             is_long = direction == "long"
             new_px = fmt_px(entry, tick)
+            ot_be = ("close-long-position" if is_long
+                     else "close-short-position")
+            sl_rule_be = 2 if is_long else 1
+            # v0.1.4：建新单前先查在挂里有没有同价保本单——上一进程
+            # 可能已建好新止损但在 state 落盘前崩溃，重启后 state 仍
+            # 指向旧止损、达 1R 判定仍成立，若不先收编就会再建一张、
+            # 保本单逐轮累积。查在挂失败 → 本轮不建（防盲建重复）。
+            try:
+                open_pos = self.client.list_price_orders(w["inst"], "open")
+            except Exception as e:
+                self._log_throttled(f"beq:{w['plan_id']}",
+                                    f"保本移位 {w['plan_id']}（{w['inst']}）：查在挂触发单失败"
+                                    f"（{e}），本轮不建新止损防重复，旧止损保留",
+                                    minutes=30)
+                continue
+            new_id = None
+            for po in open_pos:
+                if po.get("order_type") != ot_be:
+                    continue
+                trg = po.get("trigger") or {}
+                if (trg.get("rule") == sl_rule_be
+                        and _px_eq(trg.get("price"), new_px, tick)
+                        and po.get("id") not in claimed
+                        and po.get("id") != sl_id):
+                    new_id = po.get("id")
+                    break
             initial = {"contract": w["inst"], "size": 0, "price": "0",
                        "tif": "ioc", "text": _text_for(w["plan_id"], "-be")}
             if mode == "dual":
@@ -1591,17 +1755,21 @@ class Executor:
                     "trigger": {"strategy_type": 0, "price_type": 0,
                                 "price": new_px, "rule": 2 if is_long else 1},
                     "order_type": "close-long-position" if is_long else "close-short-position"}
-            try:
-                r = self.client.create_price_order(body)
-                new_id = r.get("id") if isinstance(r, dict) else None
-                if new_id is None:
-                    raise RuntimeError("新建止损触发单响应无 id")
-            except Exception as e:
-                self._log_throttled(f"ben:{w['plan_id']}",
-                                    f"保本移位 {w['plan_id']}（{w['inst']}）：新建保本止损单失败"
-                                    f"（{e}），旧止损原样保留，下轮重试",
-                                    minutes=30)
-                continue
+            if new_id is not None:
+                log(f"保本移位 {w['plan_id']}（{w['inst']}）：在挂里已有同价保本止损单 "
+                    f"{new_id}（疑似上轮建单后状态未落盘），直接收编、不再新建")
+            else:
+                try:
+                    r = self.client.create_price_order(body)
+                    new_id = r.get("id") if isinstance(r, dict) else None
+                    if new_id is None:
+                        raise RuntimeError("新建止损触发单响应无 id")
+                except Exception as e:
+                    self._log_throttled(f"ben:{w['plan_id']}",
+                                        f"保本移位 {w['plan_id']}（{w['inst']}）：新建保本止损单失败"
+                                        f"（{e}），旧止损原样保留，下轮重试",
+                                        minutes=30)
+                    continue
             # 新止损已生效 → 此刻起仓位有保本保护，先落标记再撤旧单
             w["sl_order_id"] = new_id
             w["sl_px"] = new_px
@@ -1786,7 +1954,15 @@ class Executor:
             os.replace(SELF_PATH, bak)
             os.replace(tmp, SELF_PATH)
         except OSError as e:
-            log(f"自更新中止：替换文件失败（{e}），保留现版 {VERSION}")
+            # v0.1.4：第二步 replace 失败时 SELF_PATH 已被移成 .bak、
+            # 脚本文件缺位（旧实现只记日志称「保留现版」，重启即无
+            # 文件可跑）——先把 .bak 回滚回原位再报错
+            try:
+                if not os.path.exists(SELF_PATH) and os.path.exists(bak):
+                    os.replace(bak, SELF_PATH)
+            except OSError:
+                pass
+            log(f"自更新中止：替换文件失败（{e}），已回滚保留现版 {VERSION}")
             return
         log(f"自更新完成：{VERSION} → {new_ver}，重启进程")
         if not self._no_exec:
@@ -2152,7 +2328,15 @@ class Executor:
         for w in self.state.get("watching", []):
             key = (w.get("inst"), w.get("direction"))
             if key not in plan_by_pos:
-                plan_by_pos[key] = (w.get("stop"), w.get("take_profit"))
+                stop_v = w.get("stop")
+                # v0.1.4：保本移位后真实止损已在入场价（sl_px），快照
+                # 若仍报计划原始止损，巡盘按线算的距止损距离会失真
+                if w.get("breakeven_moved") and w.get("sl_px"):
+                    try:
+                        stop_v = float(w["sl_px"])
+                    except (TypeError, ValueError):
+                        pass
+                plan_by_pos[key] = (stop_v, w.get("take_profit"))
         positions = []
         for p in self.client.list_positions():
             sz = int(p.get("size") or 0)
@@ -3295,6 +3479,190 @@ def _selftest_inner2():
     return results
 
 
+def _selftest_inner3():
+    results = []
+
+    def T(name, fn):
+        try:
+            fn()
+            results.append((name, True, ""))
+        except Exception as e:
+            results.append((name, False, f"{type(e).__name__}: {e}"))
+
+    # 36) v0.1.4：仓位了结后撤残留触发单；撤单失败不阻断结算
+    def t_settle_cancel():
+        fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan()) is True
+        ex.manage_placed()
+        assert len(fake.price_orders) == 2
+        fake.positions = []
+        fake.close_rows.append({"contract": "AAA_USDT", "time": time.time(),
+                                "pnl": "5.0", "side": "long"})
+        ex.reconcile_positions()
+        assert ex.state["watching"] == []
+        assert fake.price_orders == {}, fake.price_orders
+        fake2 = _FakeGateClient(); _cinfo(fake2, "AAA_USDT")
+        fake2.ticker["AAA_USDT"] = "100"
+        ex2 = _mk_exec(fake2)
+        assert ex2.place_plan(_plan(id="T1B")) is True
+        ex2.manage_placed()
+        orig = fake2.request
+        def boom(method, path, query="", body_obj=None, signed=True):
+            if method == "DELETE" and "/price_orders/" in path:
+                raise RuntimeError("delete boom")
+            return orig(method, path, query, body_obj, signed)
+        fake2.request = boom
+        fake2.positions = []
+        fake2.close_rows.append({"contract": "AAA_USDT", "time": time.time(),
+                                 "pnl": "-2.0", "side": "long"})
+        ex2.reconcile_positions()
+        assert ex2.state["watching"] == []
+        assert abs(ex2.state["day_realized_loss"] - 2.0) < 1e-9
+    T("v0.1.4 了结撤残留触发单/撤失败不阻断结算", t_settle_cancel)
+
+    # 37) v0.1.4：止损单中途消失按有效止损价补挂；保本位不回退；orphan 跳过
+    def t_sl_rehang():
+        fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan()) is True
+        ex.manage_placed()
+        w = ex.state["watching"][0]
+        fake.price_orders.pop(w["sl_order_id"])  # 止损单被外部撤销
+        ex.manage_sl_orders()
+        sls = [po for po in fake.price_orders.values()
+               if (po.get("trigger") or {}).get("rule") == 2]
+        assert len(sls) == 1 and sls[0]["trigger"]["price"] == "95.0", \
+            fake.price_orders
+        assert w["sl_order_id"] == sls[0]["id"]
+        n0 = fake.count("POST", "/price_orders")
+        ex.manage_sl_orders(); ex.manage_sl_orders()
+        assert fake.count("POST", "/price_orders") == n0, "在挂时不许重复补挂"
+        # 保本移位后止损再消失：按 sl_px（入场价）补，不回退到原止损 95
+        fake.ticker["AAA_USDT"] = "105"
+        ex.manage_breakeven()
+        assert w.get("breakeven_moved") is True and w["sl_px"] == "100.0"
+        fake.price_orders.pop(w["sl_order_id"])
+        ex.manage_sl_orders()
+        sls = [po for po in fake.price_orders.values()
+               if (po.get("trigger") or {}).get("rule") == 2
+               and (po.get("trigger") or {}).get("price") == "100.0"]
+        assert len(sls) == 1, fake.price_orders
+        # orphan_no_sl 条目跳过（orphan 链专管）
+        w["orphan_no_sl"] = True
+        fake.price_orders.pop(w["sl_order_id"])
+        n1 = fake.count("POST", "/price_orders")
+        ex.manage_sl_orders()
+        assert fake.count("POST", "/price_orders") == n1
+    T("v0.1.4 止损中途消失补挂/保本位不回退", t_sl_rehang)
+
+    # 38) v0.1.4：保本移位收编已存在的同价保本单（防崩溃后重复建单）
+    def t_be_adopt():
+        fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan()) is True
+        ex.manage_placed()
+        w = ex.state["watching"][0]
+        old_sl = w["sl_order_id"]
+        # 模拟上一进程已建好保本单、state 未落盘即崩溃
+        fake.price_orders[999001] = {
+            "id": 999001, "status": "open",
+            "order_type": "close-long-position",
+            "trigger": {"strategy_type": 0, "price_type": 0,
+                        "price": "100.0", "rule": 2},
+            "initial": {"contract": "AAA_USDT", "size": 0, "price": "0",
+                        "tif": "ioc", "close": True, "text": "t-T1-be"}}
+        fake.ticker["AAA_USDT"] = "106"
+        n0 = fake.count("POST", "/price_orders")
+        ex.manage_breakeven()
+        assert fake.count("POST", "/price_orders") == n0, "已有保本单应收编"
+        assert w.get("breakeven_moved") is True and w["sl_order_id"] == 999001, w
+        assert old_sl not in fake.price_orders, "旧止损应被撤销"
+        assert w["risk"] == 0.0
+    T("v0.1.4 保本收编已有保本单不重复建", t_be_adopt)
+
+    # 39) v0.1.4：自更新替换第二步失败 → 回滚旧文件、脚本不缺位
+    def t_update_rollback():
+        import tempfile
+        global SELF_PATH
+        fake = _FakeGateClient()
+        ex = _mk_exec(fake)
+        d = tempfile.mkdtemp(prefix="gate_upd_test_")
+        sp = os.path.join(d, "gate_executor.py")
+        with open(sp, "w", encoding="utf-8") as f:
+            f.write('VERSION = "0.1.3"\n# old\n')
+        old_self = SELF_PATH
+        SELF_PATH = sp
+        orig_run = subprocess.run
+        orig_replace = os.replace
+        calls = {"n": 0}
+        def flaky(src, dst):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError("simulated replace failure")
+            return orig_replace(src, dst)
+        try:
+            ex._fetch_text = lambda url: (
+                'VERSION = "0.1.4"\n# new\n' if url.endswith("gate_executor.py")
+                else "0.1.4")
+            subprocess.run = lambda *a, **k: type(
+                "R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+            os.replace = flaky
+            ex._self_update("0.1.4")
+        finally:
+            os.replace = orig_replace
+            subprocess.run = orig_run
+            SELF_PATH = old_self
+        assert os.path.exists(sp), "替换失败后脚本文件必须还在"
+        assert 'VERSION = "0.1.3"' in open(sp, encoding="utf-8").read(), \
+            "应回滚为旧版内容"
+    T("v0.1.4 自更新替换失败回滚", t_update_rollback)
+
+    # 40) v0.1.4：保本移位后快照 stop 报有效止损（入场价）而非原始止损
+    def t_snap_be_stop():
+        fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan()) is True
+        ex.manage_placed()
+        snap0 = ex._collect_snapshot()
+        assert snap0["positions"][0]["stop"] == 95.0
+        fake.ticker["AAA_USDT"] = "105"
+        ex.manage_breakeven()
+        snap = ex._collect_snapshot()
+        assert snap["positions"][0]["stop"] == 100.0, snap["positions"]
+    T("v0.1.4 快照 stop 报保本后有效止损", t_snap_be_stop)
+
+    # 41) 张数换算 quanto≠1 覆盖：BTC 型 0.0001 与 DOGE 型 10 逐例验算
+    def t_quanto():
+        fake = _FakeGateClient()
+        _cinfo(fake, "BTC_USDT", quanto="0.0001", tick="0.1")
+        fake.ticker["BTC_USDT"] = "60000"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan(id="TQ1", symbol="BTCUSDT",
+                                   entry=60000.0, stop=57000.0,
+                                   take_profit=66000.0)) is True
+        ob = fake.posts("/orders")
+        # 名义 250U ÷（60000×0.0001＝6U/张）＝41.67 → 向下取整 41 张
+        assert ob[0]["size"] == 41, ob
+        fake2 = _FakeGateClient()
+        _cinfo(fake2, "DOGE_USDT", quanto="10", tick="0.00001")
+        fake2.ticker["DOGE_USDT"] = "0.12"
+        ex2 = _mk_exec(fake2)
+        assert ex2.place_plan(_plan(id="TQ2", symbol="DOGEUSDT",
+                                    entry=0.12, stop=0.114,
+                                    take_profit=0.132)) is True
+        ob2 = fake2.posts("/orders")
+        # 名义 250U ÷（0.12×10＝1.2U/张）＝208.33 → 208 张
+        assert ob2[0]["size"] == 208, ob2
+    T("张数换算 quanto 0.0001/10 验算", t_quanto)
+
+    return results
+
+
 def selftest():
     """--selftest 入口（与 OKX 版同款安全闸）：全部状态/日志路径重定向
     到临时目录，并断言真实状态文件与日志在自测前后逐字不变——自测
@@ -3321,7 +3689,8 @@ def selftest():
     try:
         r1, _ = _selftest_inner()
         r2 = _selftest_inner2()
-        results = r1 + r2
+        r3 = _selftest_inner3()
+        results = r1 + r2 + r3
     finally:
         (STATE_PATH, LOG_PATH, ORDERS_PATH,
          COMMANDS_PATH, GH_TOKEN_PATH, NTFY_SECRET_PATH) = real_paths
