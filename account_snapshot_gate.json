@@ -1,12 +1,25 @@
 {
- "ts": "2026-12-03 00:43:47",
+ "ts": "2026-12-03 00:49:16",
  "executor_version": "0.1.4",
  "balance": {
   "ccy": "USDT",
-  "total": 99.930738568812,
-  "available": 99.930738568812
+  "total": 99.706937568812,
+  "available": 78.259695768812
  },
- "positions": [],
+ "positions": [
+  {
+   "symbol": "PIEVERSEUSDT",
+   "inst_id": "PIEVERSE_USDT",
+   "direction": "short",
+   "size": 4,
+   "avg_px": 2.69005,
+   "upl": -0.17,
+   "margin": 21.6172418,
+   "liq_px": 3.1961,
+   "stop": 2.9,
+   "take_profit": 2.4
+  }
+ ],
  "recent_history": [
   {
    "symbol": "BTCUSDT",
