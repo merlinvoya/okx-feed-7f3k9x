@@ -138,6 +138,29 @@ v2.0.16（2026-12-02，保本移位存量补录）：
     （无歧义，成对同价双单属此类）才补，价不唯一/无 algo/仓位不存在
     一律不补、记日志下轮再试。补录只写 state 字段，绝不下单/撤单/amend；
     补完由 manage_breakeven 正常接管。dry_run/--once 不补录
+
+v2.0.17（2026-12-02，全量代码深读后的一揽子修复）：
+  - F3 自更新防降级：远端版本须严格大于本机 VERSION 且严格大于历史见过的
+    最高版本 state["max_seen_version"] 才接受，CDN 缓存吐旧版本不再能降级
+  - F4 急停撤单覆盖 partially_filled（部分成交单），并逐单校验撤单 sCode
+  - F5+F6 喂单序号与内容绑定：feed_seq.txt 新格式 "N:sha256(orders 原文)"，
+    哈希不符该源整对作废；双源都有效取序号较大者；旧格式纯整数兼容
+  - F1 下单前按 clOrdId 反查：上一轮 POST 响应丢失时先查单，单已在则收编
+    进 placed、不重复下单；查单异常/code 非 0 本轮不下单（绝不盲下）
+  - F2a place_plan 成功路径在同一次落盘里先写好 handled，与 placed 原子落盘
+  - F2b 状态文件损坏恢复出的空状态带 recovered_corrupt 标记：见标记停新单
+    （其余流程照常），标记持久保留至人工换状态文件，防失忆重下
+  - F7 市价单回退加闸：拉不到现价不下单（禁止用计划价估算张数）；现价已越
+    止损/止盈永久跳过；相对计划入场偏离 >5% 暂缓等清喂单/价格回归
+  - F8 下单前方向序关系校验：多 stop<entry<tp、空 tp<entry<stop，计划价与
+    市价单 ref_entry 各验一遍，不过永久跳过
+  - F10 tick 开头每轮先 _roll_day()，切日不再只靠 place_plan 顺带触发
+  - F12 保本 amend 收到 sCode 非 0 响应时清除缓存的 algo_id，下轮重新认单
+  - F13 查询空响应不当事实：positions/order_status 先查 code，非 0 抛错让
+    本轮按失败处理；manage_placed 超时撤单须 sCode=0 才摘除 placed
+  - F15 tick 订单循环逐条校验计划结构，畸形条记日志跳过、不打断整轮
+  - F16 save_json 落盘 fsync：tmp 写完 flush+fsync 再 replace，目录补 fsync
+  - F11 保本补录再加张数唯一性闸：候选 algo 的 sz 集合须恰好一个值才补
 """
 
 import base64
@@ -156,7 +179,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.16"
+VERSION = "2.0.17"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -212,6 +235,14 @@ def load_json(path, default):
         except OSError:
             pass
         log(f"警告：{os.path.basename(path)} 解析失败（{e}），已隔离为 .corrupt 并使用默认值")
+        if isinstance(default, dict):
+            # v2.0.17（F2b）：状态文件损坏后以空状态继续会“失忆”重下旧单——
+            # 在默认状态里打 recovered_corrupt 标记，Executor 见标记停下新单
+            # （manage/reconcile 照常），标记随 save_json 持久保留、重启不消失，
+            # 直到人工换上完好状态文件
+            d = dict(default)
+            d["recovered_corrupt"] = True
+            return d
         return default
 
 
@@ -219,7 +250,18 @@ def save_json(path, data):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())  # v2.0.17（F16）：落盘前先刷盘，防断电/进程被杀时 tmp 是空/半截文件
     os.replace(tmp, path)
+    try:
+        # replace 后再对所在目录 best-effort fsync，让改名本身也落盘（失败不抛）
+        dfd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
 
 
 # ---------------- OKX 客户端 ----------------
@@ -338,6 +380,11 @@ class OkxClient:
 
     def order_status(self, inst_id, ord_id):
         r = self.request("GET", f"/api/v5/trade/order?instId={inst_id}&ordId={ord_id}")
+        # v2.0.17（F13）：先查 code——非 0（且非空）的空响应不许当“查不到”用，
+        # 抛错让调用方本轮按失败处理（防把接口故障误判成订单已结束）
+        code = r.get("code")
+        if code not in (None, "", "0"):
+            raise RuntimeError(f"订单查询返回 code={code}（{r.get('msg') or '无 msg'}）")
         return r["data"][0] if r.get("data") else None
 
     def pending_algos(self, inst_id):
@@ -408,6 +455,38 @@ def fmt_px(value, tick):
     return f"{v:.{dec}f}"
 
 
+def _ver_tuple(v):
+    """语义版本转可比较元组："2.0.17" → (2, 0, 17)；解析不了返回 None"""
+    try:
+        return tuple(int(x) for x in str(v).strip().split("."))
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_feed_seq(txt):
+    """解析 feed_seq.txt：新格式 "N:sha256hex" → (N, hash)；旧格式纯整数
+    "N" → (N, None)（无哈希、照旧接受、视为未校验）；解析不了 → (None, None)"""
+    if txt is None:
+        return None, None
+    s = txt.strip()
+    if ":" in s:
+        n, h = s.split(":", 1)
+        try:
+            return int(n.strip()), h.strip().lower() or None
+        except ValueError:
+            return None, None
+    try:
+        return int(s), None
+    except ValueError:
+        return None, None
+
+
+def _clordid_for(plan_id):
+    """计划的 clOrdId 生成规则（下单与下单前反查共用同一函数，防两处漂移）：
+    OKX 只许字母数字，连字符会报 51000 Parameter clOrdId error"""
+    return re.sub(r"[^A-Za-z0-9]", "", f"{plan_id}tp1")[:32]
+
+
 def order_max_loss(o):
     """单笔最大亏损 U = 名义 × 止损距离% ；名义 = 保证金 × 杠杆"""
     entry = float(o["entry"]); stop = float(o["stop"])
@@ -465,6 +544,21 @@ class Executor:
 
     # ---- 下单：正式单（条件单触发后也走这里）----
     def place_plan(self, o):
+        # v2.0.17（F2b）：状态曾损坏恢复 → 停下任何新单（防失忆重下），
+        # 等人工换上完好状态文件；抛 BudgetWait 让 tick 不标已处理、逐轮重试检查
+        if self.state.get("recovered_corrupt"):
+            raise BudgetWait("状态文件曾损坏（recovered_corrupt），已停下新单，等待人工处理")
+        # v2.0.17（F8）：方向序关系校验（计划价）——多单 stop<entry<tp、
+        # 空单 tp<entry<stop，任一不成立说明计划本身写错，永久跳过不重试
+        _e = float(o["entry"]); _s = float(o["stop"]); _t = float(o["take_profit"])
+        if o["direction"] == "long":
+            if not (_s < _e < _t):
+                raise SkipPlan(f"多单价格序关系不成立：止损 {_s} < 入场 {_e} < 止盈 {_t} 不满足")
+        elif o["direction"] == "short":
+            if not (_t < _e < _s):
+                raise SkipPlan(f"空单价格序关系不成立：止盈 {_t} < 入场 {_e} < 止损 {_s} 不满足")
+        else:
+            raise SkipPlan(f"方向非法：{o.get('direction')!r}")
         inst = to_inst_id(o["symbol"])
         info = self.client.instrument(inst)
         ct_val = float(info["ctVal"]); lot = float(info["lotSz"])
@@ -502,8 +596,28 @@ class Executor:
         ref_entry = entry
         if market:
             live = self.client.last_price(inst)
-            if live:
-                ref_entry = live
+            # v2.0.17（F7）：拉不到现价绝不用计划 entry 估算张数下市价单
+            # （计划价可能已严重偏离市场），本轮暂缓、下一轮重试
+            if not live:
+                raise BudgetWait(f"市价单 {o['id']}：拉不到现价，本轮不下单，下一轮重试")
+            ref_entry = live
+            stop_f = float(o["stop"]); tp_f = float(o["take_profit"])
+            # 现价已越过计划止损/止盈 → 计划前提已死，永久跳过（等主代理清喂单）
+            if is_long and (live <= stop_f or live >= tp_f):
+                raise SkipPlan(f"市价单现价 {live} 已越过计划止损/止盈（stop={stop_f} tp={tp_f}），计划已失效")
+            if not is_long and (live >= stop_f or live <= tp_f):
+                raise SkipPlan(f"市价单现价 {live} 已越过计划止损/止盈（stop={stop_f} tp={tp_f}），计划已失效")
+            # v2.0.17（F8）：用市价单的 ref_entry（现价）再验一遍序关系
+            if is_long and not (stop_f < live < tp_f):
+                raise SkipPlan(f"市价单现价序关系不成立：止损 {stop_f} < 现价 {live} < 止盈 {tp_f} 不满足")
+            if not is_long and not (tp_f < live < stop_f):
+                raise SkipPlan(f"市价单现价序关系不成立：止盈 {tp_f} < 现价 {live} < 止损 {stop_f} 不满足")
+            # 现价相对计划入场偏离 >5%：计划多半已过期，暂缓——等主代理清
+            # 喂单或价格回归，不按过期计划硬下
+            dev = abs(live - entry) / entry if entry else 0.0
+            if dev > 0.05:
+                raise BudgetWait(f"市价单现价 {live} 相对计划入场 {entry} 偏离 {dev * 100:.2f}% > 5%，"
+                                 f"暂缓下单（等清喂单或价格回归）")
         total_contracts = round_step((notional / ref_entry) / ct_val, lot)
         if total_contracts < min_sz:
             raise SkipPlan(f"名义 {notional}U 折合 {total_contracts} 张 < 最小 {min_sz} 张")
@@ -517,7 +631,7 @@ class Executor:
             "ordType": "market" if market else "post_only",
             "sz": f"{total_contracts:g}",
             # OKX 的 clOrdId 只许字母数字，连字符会报 51000 Parameter clOrdId error
-            "clOrdId": re.sub(r"[^A-Za-z0-9]", "", f"{o['id']}tp1")[:32],
+            "clOrdId": _clordid_for(o["id"]),
             "attachAlgoOrds": [{
                 "tpTriggerPx": fmt_px(tp, tick),
                 "tpOrdPx": "-1",
@@ -527,25 +641,58 @@ class Executor:
         }
         if not market:
             body["px"] = fmt_px(entry, tick)
+
+        def _record_placed(ord_id, sz_str, entry_used):
+            """把一笔已在 OKX 存在的入场单记入 placed，并（v2.0.17 F2a）在同一次
+            落盘里先写好 tick 原本要写的 handled——placed 与 handled 原子落盘，
+            防落盘间隙进程被杀后出现“单下了、状态没记”的失忆重下"""
+            self.state["placed"].append({
+                "plan_id": o["id"], "inst": inst, "ordId": ord_id,
+                "placed_at": time.time(), "leg": "tp1", "pos_side": pos_side,
+                "timeout_hours": float(o.get("entry_timeout_hours", 4)),
+                "risk": ml,
+                # v2.0.12 保本移位所需：入场（市价单为折算张数用的现价）/止损/止盈/
+                # 方向/张数，以及实际发送的触发价字符串（事后在 algo 列表里对位认单）
+                "entry": entry_used, "stop": float(o["stop"]), "take_profit": tp,
+                "direction": o["direction"], "sz": sz_str,
+                "sl_px": fmt_px(float(o["stop"]), tick), "tp_px": fmt_px(tp, tick),
+            })
+            self.state["handled"][o["id"]] = ("placed_after_trigger"
+                                              if o.get("kind") == "conditional" else "placed")
+            if not self.client.dry_run:
+                save_json(STATE_PATH, self.state)
+
+        # v2.0.17（F1）：POST 下单响应可能丢失（请求已达 OKX、响应没回来）——
+        # 下单前先按 clOrdId 反查：单已存在（且不是已取消/已拒绝类）就收编进
+        # placed、不再重复下单；查单本身异常或 code 非 0 → 本轮不下单（绝不盲下）
+        try:
+            qr = self.client.request(
+                "GET", f"/api/v5/trade/order?instId={inst}&clOrdId={body['clOrdId']}")
+        except Exception as e:
+            raise BudgetWait(f"下单前按 clOrdId 反查失败（{e}），本轮不下 {o['id']}，下一轮重试")
+        if qr.get("code") != "0":
+            raise BudgetWait(f"下单前反查 {o['id']} 返回 code={qr.get('code')}，本轮不下单，下一轮重试")
+        qrows = qr.get("data") or []
+        if qrows:
+            q = qrows[0]
+            if q.get("state") not in ("canceled", "mmp_canceled"):
+                try:
+                    q_entry = float(q.get("avgPx") or 0)
+                except (TypeError, ValueError):
+                    q_entry = 0
+                _record_placed(q.get("ordId"), str(q.get("sz") or f"{total_contracts:g}"),
+                               q_entry if q_entry > 0 else ref_entry)
+                log(f"收编 {o['id']}：clOrdId 反查发现该单已在 OKX（ordId={q.get('ordId')} "
+                    f"state={q.get('state')}），不再重复下单，已记入跟踪")
+                return True
+            # 已取消类：视为不存在，照常往下走正常下单
         r = self.client.place_order(body)
         d = (r.get("data") or [{}])[0]
         if r.get("code") == "0" and d.get("ordId"):
             log(f"已下单 {o['id']}：{inst} {o['direction']} "
                 f"{'市价' if market else '限价'} 入场 {ref_entry} "
                 f"止损 {o['stop']} 止盈 {tp} 张数 {total_contracts} ordId={d['ordId']}")
-            self.state["placed"].append({
-                "plan_id": o["id"], "inst": inst, "ordId": d["ordId"],
-                "placed_at": time.time(), "leg": "tp1", "pos_side": pos_side,
-                "timeout_hours": float(o.get("entry_timeout_hours", 4)),
-                "risk": ml,
-                # v2.0.12 保本移位所需：入场（市价单为折算张数用的现价）/止损/止盈/
-                # 方向/张数，以及实际发送的触发价字符串（事后在 algo 列表里对位认单）
-                "entry": ref_entry, "stop": float(o["stop"]), "take_profit": tp,
-                "direction": o["direction"], "sz": f"{total_contracts:g}",
-                "sl_px": fmt_px(float(o["stop"]), tick), "tp_px": fmt_px(tp, tick),
-            })
-            if not self.client.dry_run:
-                save_json(STATE_PATH, self.state)
+            _record_placed(d["ordId"], f"{total_contracts:g}", ref_entry)
             return True
         log(f"下单失败 {o['id']}：{json.dumps(r, ensure_ascii=False)[:300]}")
         if d.get("sCode") == "51008":
@@ -582,6 +729,14 @@ class Executor:
         return None
 
     def tick(self):
+        # v2.0.17（F10）：每轮开头先切日——旧逻辑只靠 place_plan 顺带触发，
+        # 长时间没有新单时 day_realized_loss 跨日不归零
+        self._roll_day()
+        # v2.0.17（F2b）：状态曾损坏 → 每轮记一条错误日志提醒人工处理
+        # （place_plan 已停新单，其余流程照常）
+        if self.state.get("recovered_corrupt"):
+            log("错误：状态文件曾损坏（recovered_corrupt），已停下新单；"
+                "manage/reconcile 照常，请人工换上完好状态文件后重启")
         # 演练模式只打印、不落状态：否则演练过的单子会被标记已处理，关掉演练后真下时被跳过
         dry = self.client.dry_run
         if os.path.exists(STOP_PATH):
@@ -593,8 +748,26 @@ class Executor:
             self._sync_feed()
         orders = load_json(ORDERS_PATH, [])
         for o in orders:
+            # v2.0.17（F15）：逐条校验计划结构——一条畸形数据不许打断整轮；
+            # 坏条记日志跳过，有 id 的标 handled 防每轮重复刷屏
+            if not isinstance(o, dict):
+                log(f"跳过喂单中的畸形条目（不是对象）：{str(o)[:80]}")
+                continue
             oid = o.get("id")
-            if not oid or oid in self.state["handled"]:
+            _bad = None
+            if not oid or not o.get("symbol") or o.get("direction") not in ("long", "short"):
+                _bad = "缺 id/symbol 或 direction 非法"
+            else:
+                try:
+                    float(o.get("margin_usdt"))
+                except (TypeError, ValueError):
+                    _bad = "margin_usdt 不可解析"
+            if _bad:
+                log(f"跳过畸形计划 {oid or '（无 id）'}：{_bad}")
+                if oid:
+                    self.state["handled"][oid] = "skipped_malformed"
+                continue
+            if oid in self.state["handled"]:
                 continue
             skip = self._policy_skip(o)
             if skip:
@@ -680,10 +853,18 @@ class Executor:
             if state == "live" or state == "partially_filled":
                 if now - p["placed_at"] > p["timeout_hours"] * 3600:
                     try:
-                        self.client.cancel_order(p["inst"], p["ordId"])
-                        log(f"撤单 {p['plan_id']}({p['leg']})：挂单超 {p['timeout_hours']}h 未成交")
-                        if state == "partially_filled":
-                            self._watch(p)  # 已成交部分是真实仓位，转入跟踪
+                        cr = self.client.cancel_order(p["inst"], p["ordId"])
+                        cd = (cr.get("data") or [{}])[0] if isinstance(cr, dict) else {}
+                        # v2.0.17（F13）：撤单响应 sCode 非 0 = 没撤掉，保留
+                        # placed 下轮重试，不许凭“发过请求”就摘除跟踪
+                        if isinstance(cr, dict) and cr.get("code") == "0" and cd.get("sCode") == "0":
+                            log(f"撤单 {p['plan_id']}({p['leg']})：挂单超 {p['timeout_hours']}h 未成交")
+                            if state == "partially_filled":
+                                self._watch(p)  # 已成交部分是真实仓位，转入跟踪
+                        else:
+                            log(f"撤单 {p['plan_id']} 未成功：code={cr.get('code') if isinstance(cr, dict) else '?'} "
+                                f"sCode={cd.get('sCode')} sMsg={cd.get('sMsg') or ''}，保留跟踪下轮重试")
+                            keep.append(p)
                     except Exception as e:
                         log(f"撤单 {p['plan_id']} 失败：{e}")
                         keep.append(p)
@@ -711,6 +892,11 @@ class Executor:
             return
         try:
             r = self.client.request("GET", "/api/v5/account/positions")
+            # v2.0.17（F13）：先查 code——非 0（且非空）时 data 不可信，
+            # 抛错让本轮按失败处理，不许用空 data 把在场仓位误判了结
+            _code = r.get("code")
+            if _code not in (None, "", "0"):
+                raise RuntimeError(f"仓位查询返回 code={_code}（{r.get('msg') or '无 msg'}）")
             open_pos = set()
             for p in r.get("data", []):
                 try:
@@ -799,6 +985,8 @@ class Executor:
         stop/take_profit 取该 inst＋方向下待生效 algo 单的触发价。
         安全闸（最重要）：候选 algo 的止损触发价必须全部一致、止盈触发价也
         全部一致（无歧义）才补——成对同价双单（两张 algo 同价）属无歧义；
+        v2.0.17（F11）再加一道：候选 algo 的张数 sz 也必须恰好一个值，
+        同价不同张数的成对单同样拒绝补录（防认错张数）；
         出现多个不同止损价、找不到 algo、或仓位已不存在，一律不补、节流记
         日志一行、下轮再试（防把别仓/残留单的价格补错到本仓头上）。
         补录只写 state 字段：entry/stop/take_profit，及 manage_breakeven 与
@@ -893,6 +1081,15 @@ class Executor:
                                         f"（止损 {sorted(sls)}、止盈 {sorted(tps)}），有歧义，本轮不补",
                                         minutes=30)
                     continue
+                # v2.0.17（F11）：张数也要唯一——价格相同但张数不同的成对单
+                # （如一大一小两笔同价双单）补错张数会让 _find_algo 认错单
+                szs = {str(a.get("sz") or "") for a in cands}
+                if len(szs) != 1 or not next(iter(szs)):
+                    self._log_throttled(f"bebf:{w['plan_id']}",
+                                        f"保本补录 {w['plan_id']}（{inst}）：候选 algo 张数不唯一"
+                                        f"（{sorted(szs)}），有歧义，本轮不补",
+                                        minutes=30)
+                    continue
                 sl_s = next(iter(sls)); tp_s = next(iter(tps))
                 w["entry"] = entry
                 w["stop"] = float(sl_s)
@@ -900,9 +1097,9 @@ class Executor:
                 w["direction"] = direction
                 w["sl_px"] = sl_s
                 w["tp_px"] = tp_s
-                if w.get("sz") is None and cands[0].get("sz"):
-                    # 张数取候选 algo 的（成对同价双单两张张数相同），供 _find_algo 对位认单
-                    w["sz"] = str(cands[0].get("sz"))
+                if w.get("sz") is None:
+                    # 张数取候选 algo 的唯一值（已过 F11 唯一性闸），供 _find_algo 对位认单
+                    w["sz"] = next(iter(szs))
                 changed = True
                 log(f"保本补录 {w['plan_id']}：{inst} {direction} entry={entry} "
                     f"stop={sl_s} take_profit={tp_s}（自 OKX 仓位均价与待生效 algo 单补录，保本移位覆盖生效）")
@@ -977,6 +1174,14 @@ class Executor:
                     log(f"保本移位 {w['plan_id']}：{inst} {w['direction']} 浮盈达 +1R（现价 {last}），"
                         f"止损 {stop} → 入场价 {new_sl}（algoId={algo_id}）")
                 else:
+                    # v2.0.17（F12）：走到这里说明 amend 收到了响应但 sCode 非 0
+                    # （网络异常是抛错、走不到这里）——缓存的 algo_id 可能已失效
+                    # （单已被撤/换），清掉它，下轮重新 _find_algo 认单
+                    if w.get("algo_id"):
+                        w["algo_id"] = None
+                        changed = True
+                        log(f"保本移位 {w['plan_id']}（{inst}）：amend-algos 返回 sCode 非 0，"
+                            f"已清除缓存的 algo_id，下轮重新认单（原止损保留）")
                     self._log_throttled(f"be:{w['plan_id']}",
                                         f"保本移位 {w['plan_id']}（{inst}）：amend-algos 未成功，原止损保留，下一轮重试",
                                         minutes=5)
@@ -1010,24 +1215,33 @@ class Executor:
 
         v2.0.14：CDN 备源会缓存旧文件（2026-12-02 凌晨实测：备源一度吐出旧版
         orders.json 与旧版本号）——序号与订单必须出自同一个源才可比，混源不可信。
-        优先返回带序号的完整对；只有订单没序号的对作旧格式兜底。
+        v2.0.17（F5+F6）：序号与内容绑定——feed_seq.txt 新格式 "N:sha256hex"，
+        哈希对象为 orders.json 的原始文本字节（utf-8）；某源哈希对不上说明该源
+        的序号与订单不是同一次推送（多半是 CDN 新旧混搭），该源整对作废；
+        双源都有效时取 seq 较大者（更新的那份）。旧格式纯整数 "N" 无哈希，
+        照旧接受（视为未校验）。只有订单没序号的对作无序号兜底。
         """
         legacy = None
+        best = None
         for base in FEED_BASES:
             ord_txt = self._fetch_url(base + "/orders.json")
             if ord_txt is None:
                 continue
-            seq = None
-            seq_txt = self._fetch_url(base + "/feed_seq.txt")
-            if seq_txt is not None:
-                try:
-                    seq = int(seq_txt.strip())
-                except ValueError:
-                    seq = None
+            seq, seq_hash = _parse_feed_seq(self._fetch_url(base + "/feed_seq.txt"))
             if seq is not None:
-                return seq, ord_txt
-            if legacy is None:
+                if seq_hash is not None:
+                    actual = hashlib.sha256(ord_txt.encode("utf-8")).hexdigest()
+                    if actual != seq_hash:
+                        self._log_throttled("feedhash",
+                                            f"喂单源 {base} 的序号哈希与 orders 内容不符，整对作废",
+                                            minutes=30)
+                        continue
+                if best is None or seq > best[0]:
+                    best = (seq, ord_txt)
+            elif legacy is None:
                 legacy = (None, ord_txt)
+        if best is not None:
+            return best
         return legacy if legacy is not None else (None, None)
 
     def _sync_feed(self):
@@ -1068,8 +1282,28 @@ class Executor:
                 except Exception as e:
                     self._log_throttled("feedfmt", f"远端 orders.json 格式不对，已忽略：{e}", minutes=30)
         vtxt = self._fetch_text("executor_version.txt")
-        if vtxt and vtxt.strip() and vtxt.strip() != VERSION:
-            self._self_update(vtxt.strip())
+        if vtxt and vtxt.strip():
+            remote_v = vtxt.strip()
+            # v2.0.17（F3）：语义版本比较，只接受严格更新——远端版本须同时
+            # 大于本机 VERSION 与历史见过的最高版本 max_seen_version（缺省视为
+            # 本机版本）；CDN 缓存吐回旧版本号时记日志忽略，绝不降级
+            rt = _ver_tuple(remote_v)
+            ct = _ver_tuple(VERSION)
+            max_seen = self.state.get("max_seen_version") or VERSION
+            mt = _ver_tuple(max_seen) or ct
+            if rt is None or ct is None or mt is None:
+                self._log_throttled("updver",
+                                    f"自更新：版本号无法解析（远端 {remote_v}／本机 {VERSION}），忽略",
+                                    minutes=30)
+            elif rt > ct and rt > mt:
+                if self._self_update(remote_v):
+                    self.state["max_seen_version"] = remote_v
+                    save_json(STATE_PATH, self.state)
+            elif remote_v != VERSION:
+                self._log_throttled("upddown",
+                                    f"自更新：远端版本 {remote_v} 不高于本机 {VERSION}"
+                                    f"／历史最高 {max_seen}，忽略（防降级）",
+                                    minutes=30)
 
     def _self_update(self, new_version):
         """下载新版脚本 → 编译＋自测校验 → 换文件（不留旧版）→ 重启生效；不过校验继续跑旧版"""
@@ -1129,9 +1363,17 @@ class Executor:
         for p in self.state["placed"]:
             try:
                 st = self.client.order_status(p["inst"], p["ordId"])
-                if st and st.get("state") == "live":
-                    self.client.cancel_order(p["inst"], p["ordId"])
-                    log(f"急停撤单 {p['plan_id']}({p['leg']})")
+                # v2.0.17（F4）：partially_filled（部分成交、余量还挂着）也要撤，
+                # 旧逻辑只撤 live 会把部分成交单的剩余挂单漏在盘口上
+                if st and st.get("state") in ("live", "partially_filled"):
+                    cr = self.client.cancel_order(p["inst"], p["ordId"])
+                    cd = (cr.get("data") or [{}])[0] if isinstance(cr, dict) else {}
+                    if isinstance(cr, dict) and cr.get("code") == "0" and cd.get("sCode") == "0":
+                        log(f"急停撤单 {p['plan_id']}({p['leg']})")
+                    else:
+                        log(f"错误：急停撤单 {p['plan_id']} 未成功："
+                            f"code={cr.get('code') if isinstance(cr, dict) else '?'} "
+                            f"sCode={cd.get('sCode')} sMsg={cd.get('sMsg') or ''}")
             except Exception as e:
                 log(f"急停复查 {p['plan_id']} 出错：{e}")
 
@@ -1195,6 +1437,9 @@ def _selftest_inner():
                 return {"code": "0", "data": [["0", "0.02", "0.021", "0.016", "0.0165", "1", "1", "1", "1"]]}
             if "market/ticker" in path:
                 return {"code": "0", "data": [{"last": "0.30"}]}
+            if method == "GET" and "trade/order?" in path:
+                # v2.0.17（F1）：下单前 clOrdId 反查的默认响应——无已存在单
+                return {"code": "0", "data": []}
             return {"code": "0", "data": [{"ordId": "X1"}]}
 
     ex.client = Fake(cfg)
@@ -1202,6 +1447,7 @@ def _selftest_inner():
             "entry": 0.30, "stop": 0.2795, "take_profit": 0.3415, "take_profit2": 0.3615,
             "margin_usdt": 25, "leverage": 5}
     assert ex.place_plan(plan), "正式单自测失败"
+    assert ex.state["handled"].get("T1") == "placed", "F2a：place 成功时 handled 应与 placed 同步就位"
     posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     assert len(posts) == 1, f"v1.2 应整单一次下，实际 {len(posts)}"
     b0 = posts[0][2]
@@ -1648,7 +1894,293 @@ def _selftest_inner():
     finally:
         urllib.request.urlopen, time.sleep = _orig_open, _orig_sleep
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）全部通过")
+    # ================= v2.0.17 回归 =================
+    # F1 下单前 clOrdId 反查：单已存在 → 收编进 placed、不发下单 POST；
+    # 查单异常 → BudgetWait 绝不盲下；已取消 → 照常下单
+    class FakeDup(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "GET" and "trade/order?" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"ordId": "EXIST1", "state": "live",
+                        "sz": "416", "avgPx": "0.30", "clOrdId": _clordid_for("TDUP")}]}
+            return super().request(method, path, body_obj, signed)
+    calls.clear()
+    eD = fresh_exec(FakeDup(cfg))
+    assert eD.place_plan(dict(plan, id="TDUP")), "反查到已存在单应收编并返回 True"
+    assert [c for c in calls if c[0] == "POST" and "trade/order" in c[1]] == [], \
+        "收编时不许再发下单 POST"
+    assert eD.state["placed"] and eD.state["placed"][0]["ordId"] == "EXIST1", eD.state["placed"]
+    assert eD.state["handled"].get("TDUP") == "placed", "收编也应与 placed 一起写 handled（F2a）"
+
+    class FakeLookupFail(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "GET" and "trade/order?" in path:
+                raise RuntimeError("网络错误 GET /api/v5/trade/order: boom")
+            return super().request(method, path, body_obj, signed)
+    calls.clear()
+    try:
+        fresh_exec(FakeLookupFail(cfg)).place_plan(dict(plan, id="TLF"))
+        raise AssertionError("查单异常应抛 BudgetWait")
+    except BudgetWait:
+        pass
+    assert [c for c in calls if c[0] == "POST" and "trade/order" in c[1]] == [], \
+        "查单异常绝不许盲下"
+
+    class FakeCanceled(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "GET" and "trade/order?" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"ordId": "OLD1", "state": "canceled", "sz": "416"}]}
+            return super().request(method, path, body_obj, signed)
+    calls.clear()
+    assert fresh_exec(FakeCanceled(cfg)).place_plan(dict(plan, id="TCAN")), \
+        "已取消的旧单不应挡住正常下单"
+    assert len([c for c in calls if c[0] == "POST" and "trade/order" in c[1]]) == 1
+
+    # F2a：正常下单成功后 handled 与 placed 同步就位
+    eA = fresh_exec(Fake(cfg))
+    assert eA.place_plan(dict(plan, id="TA2"))
+    assert eA.state["handled"].get("TA2") == "placed" and eA.state["placed"], eA.state
+
+    # F2b：load_json 损坏 → 默认状态带 recovered_corrupt 且坏文件被隔离；
+    # 带标记时 place_plan 停单、不发出任何 POST
+    import tempfile as _tfv
+    with _tfv.TemporaryDirectory() as _td:
+        _bad = os.path.join(_td, "state.json")
+        with open(_bad, "w", encoding="utf-8") as f:
+            f.write("{损坏的 json")
+        _d = load_json(_bad, {"handled": {}, "placed": []})
+        assert _d.get("recovered_corrupt") is True and os.path.exists(_bad + ".corrupt"), _d
+    calls.clear()
+    eRC = fresh_exec(Fake(cfg))
+    eRC.state["recovered_corrupt"] = True
+    try:
+        eRC.place_plan(dict(plan, id="TRC"))
+        raise AssertionError("recovered_corrupt 在位应停单（BudgetWait）")
+    except BudgetWait:
+        pass
+    assert [c for c in calls if c[0] == "POST"] == [], "状态损坏停单时不许发出任何 POST"
+
+    # F8 序关系：多单 stop≥entry、空单 tp≥entry → SkipPlan 且不下单
+    calls.clear()
+    try:
+        fresh_exec(Fake(cfg)).place_plan(dict(plan, id="TBAD1", stop=0.31))
+        raise AssertionError("多单 stop>entry 应 SkipPlan")
+    except SkipPlan:
+        pass
+    try:
+        fresh_exec(Fake(cfg)).place_plan(dict(plan, id="TBAD2", direction="short",
+                                              stop=0.3205, take_profit=0.31))
+        raise AssertionError("空单 tp>entry 应 SkipPlan")
+    except SkipPlan:
+        pass
+    assert [c for c in calls if c[0] == "POST" and "trade/order" in c[1]] == [], \
+        "序关系不过不许下单"
+
+    # F7 市价单回退闸：拉不到现价 → BudgetWait 不下单；现价越 TP → SkipPlan；
+    # 现价未越线但相对计划入场偏离 >5% → BudgetWait
+    class FakeNoTick(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "market/ticker" in path:
+                return {"code": "0", "data": []}
+            return super().request(method, path, body_obj, signed)
+    calls.clear()
+    try:
+        fresh_exec(FakeNoTick(cfg)).place_plan(dict(plan, id="TNT", market=True))
+        raise AssertionError("市价单拉不到现价应 BudgetWait")
+    except BudgetWait:
+        pass
+    assert [c for c in calls if c[0] == "POST" and "trade/order" in c[1]] == [], \
+        "无现价不许用计划价估算张数下单"
+
+    class FakeTickPx(Fake):
+        def __init__(self, cfg, last):
+            super().__init__(cfg)
+            self._tk = last
+        def request(self, method, path, body_obj=None, signed=True):
+            if "market/ticker" in path:
+                return {"code": "0", "data": [{"last": self._tk}]}
+            return super().request(method, path, body_obj, signed)
+    try:
+        fresh_exec(FakeTickPx(cfg, "0.35")).place_plan(dict(plan, id="TOB", market=True))
+        raise AssertionError("现价 0.35 ≥ TP 0.3415 应 SkipPlan")
+    except SkipPlan:
+        pass
+    try:
+        fresh_exec(FakeTickPx(cfg, "0.32")).place_plan(dict(plan, id="TDV", market=True))
+        raise AssertionError("现价 0.32 相对入场 0.30 偏离 6.7% 应 BudgetWait")
+    except BudgetWait:
+        pass
+
+    # F5+F6 喂单序号哈希绑定：哈希符接受、哈希不符整对作废、双源取大、旧格式兼容
+    _ordA = json.dumps([{"id": "HA"}])
+    _ordB = json.dumps([{"id": "HB"}])
+    _hA = hashlib.sha256(_ordA.encode("utf-8")).hexdigest()
+    _hB = hashlib.sha256(_ordB.encode("utf-8")).hexdigest()
+
+    def _pair_exec(table):
+        e = fresh_exec(Fake(cfg))
+        def _fu(url):
+            src = "raw" if "raw.githubusercontent" in url else "jsd"
+            for k, v in table.get(src, {}).items():
+                if url.endswith("/" + k):
+                    return v
+            return None
+        e._fetch_url = _fu
+        return e
+
+    assert _pair_exec({"raw": {"orders.json": _ordA, "feed_seq.txt": f"7:{_hA}"},
+                       "jsd": {"orders.json": _ordA, "feed_seq.txt": f"7:{_hA}"}}
+                      )._fetch_feed_pair() == (7, _ordA), "哈希相符应接受"
+    assert _pair_exec({"raw": {"orders.json": _ordA, "feed_seq.txt": "7:deadbeef"},
+                       "jsd": {"orders.json": _ordB, "feed_seq.txt": f"5:{_hB}"}}
+                      )._fetch_feed_pair() == (5, _ordB), "哈希不符的源应整对作废、落到另一有效源"
+    assert _pair_exec({"raw": {"orders.json": _ordA, "feed_seq.txt": f"9:{_hA}"},
+                       "jsd": {"orders.json": _ordB, "feed_seq.txt": f"7:{_hB}"}}
+                      )._fetch_feed_pair() == (9, _ordA), "双源都有效应取 seq 较大者"
+    assert _pair_exec({"raw": {"orders.json": _ordA, "feed_seq.txt": "3"},
+                       "jsd": {"orders.json": _ordA, "feed_seq.txt": "3"}}
+                      )._fetch_feed_pair() == (3, _ordA), "旧格式纯整数序号应兼容接受"
+    assert _pair_exec({"raw": {"orders.json": _ordA, "feed_seq.txt": "7:deadbeef"},
+                       "jsd": {"orders.json": _ordB, "feed_seq.txt": "5:deadbeef"}}
+                      )._fetch_feed_pair() == (None, None), "双源哈希都不符应整轮无有效对"
+
+    # F3 版本防降级：远端 ≤ 本机或 ≤ max_seen 不更新；严格更大才更新并抬高 max_seen
+    _saved_op, _saved_sp = globals()["ORDERS_PATH"], globals()["SELF_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td:
+            globals()["ORDERS_PATH"] = os.path.join(_td, "orders.json")
+            globals()["SELF_PATH"] = os.path.join(_td, "okx_executor.py")
+            eV = fresh_exec(Fake(cfg))
+            eV._no_exec = True
+            _upd = []
+            eV._self_update = lambda v: _upd.append(v) or True
+            _vmap = {"orders.json": "[]", "feed_seq.txt": "1", "executor_version.txt": "1.0"}
+            eV._fetch_url = lambda url: next((v for k, v in _vmap.items()
+                                              if url.endswith("/" + k)), None)
+            eV._sync_feed()
+            assert _upd == [], "远端旧版本 1.0 不许触发更新（防降级）"
+            _vmap["executor_version.txt"] = "9.9"
+            eV._sync_feed()
+            assert _upd == ["9.9"] and eV.state.get("max_seen_version") == "9.9", eV.state
+            _vmap["executor_version.txt"] = "9.8"
+            eV._sync_feed()
+            assert _upd == ["9.9"], "9.8 虽大于本机但 ≤ 历史最高 9.9，应拒绝"
+    finally:
+        globals()["ORDERS_PATH"], globals()["SELF_PATH"] = _saved_op, _saved_sp
+
+    # F15 畸形计划堵轮：坏条跳过并标 handled、好条照常下单、整轮不中断
+    _saved_op2 = globals()["ORDERS_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td:
+            _op = os.path.join(_td, "orders.json")
+            globals()["ORDERS_PATH"] = _op
+            with open(_op, "w", encoding="utf-8") as f:
+                json.dump([{"id": "BAD1"}, "垃圾字符串",
+                           {"id": "BAD2", "symbol": "NESUSDT", "direction": "long",
+                            "margin_usdt": "abc"},
+                           dict(plan, id="GOOD1", market=True)], f)
+            eT = fresh_exec(Fake(cfg))
+            eT._last_sync = time.time()
+            eT._last_beat = time.time()
+            eT.breakeven_enabled = False
+            eT.tick()
+            assert eT.state["handled"].get("BAD1") == "skipped_malformed", eT.state["handled"]
+            assert eT.state["handled"].get("BAD2") == "skipped_malformed", eT.state["handled"]
+            assert eT.state["handled"].get("GOOD1") == "placed", "畸形条不许堵住后面的好单"
+    finally:
+        globals()["ORDERS_PATH"] = _saved_op2
+
+    # F4 急停撤单覆盖 partially_filled
+    class FakeStop(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "GET" and "trade/order?" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"state": "partially_filled", "accFillSz": "10"}]}
+            if "cancel-order" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"sCode": "0", "sMsg": ""}]}
+            return super().request(method, path, body_obj, signed)
+    eS = fresh_exec(FakeStop(cfg))
+    eS.state["placed"] = [{"plan_id": "SP1", "inst": "NES-USDT-SWAP", "ordId": "O1",
+                           "placed_at": 0, "leg": "tp1", "pos_side": "long",
+                           "timeout_hours": 4, "risk": 5.0}]
+    calls.clear()
+    eS.cancel_all_open()
+    assert len([c for c in calls if "cancel-order" in c[1]]) == 1, \
+        "partially_filled 急停也必须撤单"
+
+    # F13 查询 code 非 0 不当事实：reconcile 不得了结；order_status 抛错；
+    # manage_placed 撤单 sCode 非 0 保留 placed、为 0 才摘除
+    class FakeBadCode(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "account/positions" in path and "positions-history" not in path:
+                return {"code": "51000", "data": [], "msg": "boom"}
+            return super().request(method, path, body_obj, signed)
+    eR = fresh_exec(FakeBadCode(cfg))
+    eR.state["watching"] = [{"plan_id": "R1", "inst": "NES-USDT-SWAP",
+                             "pos_side": "long", "risk": 8.0}]
+    eR.reconcile_positions()
+    assert len(eR.state["watching"]) == 1, "positions 返回 code 非 0 时不许判了结"
+
+    class FakeBadOrd(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "GET" and "trade/order?" in path:
+                return {"code": "51000", "data": [], "msg": "boom"}
+            return super().request(method, path, body_obj, signed)
+    try:
+        FakeBadOrd(cfg).order_status("NES-USDT-SWAP", "O1")
+        raise AssertionError("order_status code 非 0 应抛 RuntimeError")
+    except RuntimeError:
+        pass
+
+    class FakeCancel(Fake):
+        def __init__(self, cfg, scode):
+            super().__init__(cfg)
+            self._scode = scode
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "GET" and "trade/order?" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"state": "live", "accFillSz": "0"}]}
+            if "cancel-order" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"sCode": self._scode, "sMsg": ""}]}
+            return super().request(method, path, body_obj, signed)
+    _pold = {"plan_id": "MP1", "inst": "NES-USDT-SWAP", "ordId": "O9",
+             "placed_at": 0, "leg": "tp1", "pos_side": "long",
+             "timeout_hours": 4, "risk": 5.0}
+    eM = fresh_exec(FakeCancel(cfg, "51000"))
+    eM.state["placed"] = [dict(_pold)]
+    eM.manage_placed()
+    assert len(eM.state["placed"]) == 1, "撤单 sCode 非 0 应保留 placed"
+    eM2 = fresh_exec(FakeCancel(cfg, "0"))
+    eM2.state["placed"] = [dict(_pold)]
+    eM2.manage_placed()
+    assert eM2.state["placed"] == [], "撤单 sCode=0 才摘除 placed"
+
+    # F12 保本 amend 返回 sCode 非 0 → 清除缓存 algo_id，下轮重新认单
+    calls.clear()
+    eB8 = be_exec(FakeBE(cfg, last="0.33", amend_ok=False), [dict(w_long)])
+    eB8.manage_breakeven()
+    assert not eB8.state["watching"][0].get("algo_id"), \
+        "amend sCode 非 0 应清除缓存的 algo_id（F12）"
+    assert not eB8.state["watching"][0].get("breakeven_moved")
+
+    # F11 保本补录张数唯一性：同价不同张数的候选 algo → 拒绝补录
+    algo_diff_sz = [dict(algo_pair[0]), dict(algo_pair[1], algoId="AH4", sz="3.4")]
+    eF7 = bf_exec(FakeBF(cfg, positions=pos_pair, algos=algo_diff_sz),
+                  [{"plan_id": "OLD7", "inst": "HYPE-USDT-SWAP", "pos_side": "long",
+                    "risk": 6.45}])
+    eF7.backfill_breakeven_fields()
+    assert "entry" not in eF7.state["watching"][0] \
+        and "stop" not in eF7.state["watching"][0], eF7.state["watching"]
+
+    # F16 save_json 落盘：写后可读回、无 .tmp 残留
+    save_json(STATE_PATH, {"fsync_probe": 1})
+    assert load_json(STATE_PATH, {}).get("fsync_probe") == 1
+    assert not os.path.exists(STATE_PATH + ".tmp")
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）全部通过")
 
 
 def snapshot(client):
