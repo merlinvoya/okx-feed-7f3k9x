@@ -1,0 +1,152 @@
+{
+ "ts": "2026-12-02 20:33:24",
+ "executor_version": "0.1.0",
+ "balance": {
+  "ccy": "USDT",
+  "total": 100.000000008812,
+  "available": 100.000000008812
+ },
+ "positions": [],
+ "recent_history": [
+  {
+   "symbol": "EVAAUSDT",
+   "inst_id": "EVAA_USDT",
+   "realized_pnl": -3.126183349999,
+   "close_px": 11.3136,
+   "time": "2026-11-30 10:50:55"
+  },
+  {
+   "symbol": "BULLAUSDT",
+   "inst_id": "BULLA_USDT",
+   "realized_pnl": 15.474187785,
+   "close_px": 0.046921534351,
+   "time": "2026-11-29 21:44:37"
+  },
+  {
+   "symbol": "MMTUSDT",
+   "inst_id": "MMT_USDT",
+   "realized_pnl": -124.2187346436,
+   "close_px": 0.135,
+   "time": "2026-11-29 01:54:58"
+  },
+  {
+   "symbol": "SSVUSDT",
+   "inst_id": "SSV_USDT",
+   "realized_pnl": 12.1235355,
+   "close_px": 2.85,
+   "time": "2026-11-27 10:38:54"
+  },
+  {
+   "symbol": "MMTUSDT",
+   "inst_id": "MMT_USDT",
+   "realized_pnl": 46.7991992,
+   "close_px": 0.2387,
+   "time": "2026-11-26 15:54:18"
+  },
+  {
+   "symbol": "HYPEUSDT",
+   "inst_id": "HYPE_USDT",
+   "realized_pnl": 7.4961100896,
+   "close_px": 57.989,
+   "time": "2026-11-25 18:41:31"
+  },
+  {
+   "symbol": "DGAIUSDT",
+   "inst_id": "DGAI_USDT",
+   "realized_pnl": 2.96147985,
+   "close_px": 1.0389,
+   "time": "2026-11-25 07:50:47"
+  },
+  {
+   "symbol": "DGAIUSDT",
+   "inst_id": "DGAI_USDT",
+   "realized_pnl": -0.243824,
+   "close_px": 1.082,
+   "time": "2026-11-24 11:21:44"
+  },
+  {
+   "symbol": "MMTUSDT",
+   "inst_id": "MMT_USDT",
+   "realized_pnl": -18.90525432749,
+   "close_px": 0.2215,
+   "time": "2026-11-24 10:47:20"
+  },
+  {
+   "symbol": "NVDAUSDT",
+   "inst_id": "NVDA_USDT",
+   "realized_pnl": 1.96314741162,
+   "close_px": 130.6,
+   "time": "2026-11-21 09:33:50"
+  },
+  {
+   "symbol": "MMTUSDT",
+   "inst_id": "MMT_USDT",
+   "realized_pnl": -16.103297975,
+   "close_px": 0.253,
+   "time": "2026-11-20 12:59:35"
+  },
+  {
+   "symbol": "MMTUSDT",
+   "inst_id": "MMT_USDT",
+   "realized_pnl": 9.927126,
+   "close_px": 0.2181,
+   "time": "2026-11-19 14:01:32"
+  },
+  {
+   "symbol": "MMTUSDT",
+   "inst_id": "MMT_USDT",
+   "realized_pnl": 2.6604,
+   "close_px": 0.2169,
+   "time": "2026-11-19 13:42:25"
+  },
+  {
+   "symbol": "MMTUSDT",
+   "inst_id": "MMT_USDT",
+   "realized_pnl": 19.079655,
+   "close_px": 0.2197,
+   "time": "2026-11-19 13:19:59"
+  },
+  {
+   "symbol": "AKEUSDT",
+   "inst_id": "AKE_USDT",
+   "realized_pnl": 24.174397746,
+   "close_px": 0.0107825,
+   "time": "2026-11-19 02:21:10"
+  },
+  {
+   "symbol": "ETHUSDT",
+   "inst_id": "ETH_USDT",
+   "realized_pnl": 0.89250258785,
+   "close_px": 1809.53,
+   "time": "2026-11-16 14:19:24"
+  },
+  {
+   "symbol": "AKEUSDT",
+   "inst_id": "AKE_USDT",
+   "realized_pnl": 14.3877948416,
+   "close_px": 0.0123941,
+   "time": "2026-11-15 13:49:50"
+  },
+  {
+   "symbol": "TIAUSDT",
+   "inst_id": "TIA_USDT",
+   "realized_pnl": -0.0525456,
+   "close_px": 0.3475,
+   "time": "2026-11-15 11:34:50"
+  },
+  {
+   "symbol": "TIAUSDT",
+   "inst_id": "TIA_USDT",
+   "realized_pnl": 1.8674013204,
+   "close_px": 0.3645,
+   "time": "2026-11-14 18:58:35"
+  },
+  {
+   "symbol": "ADAUSDT",
+   "inst_id": "ADA_USDT",
+   "realized_pnl": 9.58945708,
+   "close_px": 0.1671,
+   "time": "2026-11-14 09:30:47"
+  }
+ ]
+}
