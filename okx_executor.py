@@ -227,6 +227,12 @@ v2.0.21（2026-12-02，自测在手机环境不密封——真 token 文件让�
     balance.total 为 None（OKX 侧余额没取到）时整段跳过不 PUT、只记一条
     节流日志，防空壳快照覆盖仓库里上一份好快照；正常路径行为不变。
     自测新增回归一例：余额返回空 data 时 GitHub 侧零请求
+
+v2.0.22（2026-12-02，提速——压缩信号到成交的延迟）：
+  - 喂单同步间隔 FEED_SYNC_SECONDS 60 秒→10 秒，主循环间隔
+    poll_seconds 默认 20 秒→5 秒（config 里显式配了仍以 config
+    为准）；常态下单延迟由 1–2 分钟降至约 20 秒内。其余交易
+    逻辑、风控口径、状态机全部不变，只动这两处节奏常量/默认值
 """
 
 import base64
@@ -245,7 +251,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.21"
+VERSION = "2.0.22"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -260,7 +266,7 @@ FEED_BASES = [
     "https://raw.githubusercontent.com/merlinvoya/okx-feed-7f3k9x/main",
     "https://cdn.jsdelivr.net/gh/merlinvoya/okx-feed-7f3k9x@main",
 ]
-FEED_SYNC_SECONDS = 60
+FEED_SYNC_SECONDS = 10
 # v2.0.19：账户快照上报——github_token 只许碰仓库里这一个文件路径，写死不许他用
 SNAPSHOT_SECONDS = 300
 GH_SNAPSHOT_URL = ("https://api.github.com/repos/merlinvoya/okx-feed-7f3k9x"
@@ -2981,7 +2987,7 @@ def main():
                 os.execv(sys.executable, [sys.executable, SELF_PATH] + args)
         if "--once" in sys.argv:
             break
-        time.sleep(int(cfg.get("poll_seconds", 20)))
+        time.sleep(int(cfg.get("poll_seconds", 5)))
 
 
 if __name__ == "__main__":
