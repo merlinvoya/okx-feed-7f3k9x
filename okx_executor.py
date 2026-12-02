@@ -146,7 +146,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.13"
+VERSION = "2.0.14"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -852,41 +852,86 @@ class Executor:
             save_json(STATE_PATH, self.state)
 
     # ---- v2.0 喂单同步与自我更新 ----
+    def _fetch_url(self, url):
+        """拉一个 URL 的文本，失败返回 None"""
+        try:
+            req = urllib.request.Request(url)
+            req.add_header("User-Agent", BROWSER_UA)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                return resp.read().decode("utf-8")
+        except Exception:
+            return None
+
     def _fetch_text(self, path):
         """按 FEED_BASES 顺序拉取仓库文件文本，全失败返回 None"""
         for base in FEED_BASES:
-            try:
-                req = urllib.request.Request(base + "/" + path)
-                req.add_header("User-Agent", BROWSER_UA)
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    return resp.read().decode("utf-8")
-            except Exception:
-                continue
+            txt = self._fetch_url(base + "/" + path)
+            if txt is not None:
+                return txt
         return None
+
+    def _fetch_feed_pair(self):
+        """同源成对拉 feed_seq.txt 与 orders.json，返回 (seq 或 None, orders 文本或 None)。
+
+        v2.0.14：CDN 备源会缓存旧文件（2026-12-02 凌晨实测：备源一度吐出旧版
+        orders.json 与旧版本号）——序号与订单必须出自同一个源才可比，混源不可信。
+        优先返回带序号的完整对；只有订单没序号的对作旧格式兜底。
+        """
+        legacy = None
+        for base in FEED_BASES:
+            ord_txt = self._fetch_url(base + "/orders.json")
+            if ord_txt is None:
+                continue
+            seq = None
+            seq_txt = self._fetch_url(base + "/feed_seq.txt")
+            if seq_txt is not None:
+                try:
+                    seq = int(seq_txt.strip())
+                except ValueError:
+                    seq = None
+            if seq is not None:
+                return seq, ord_txt
+            if legacy is None:
+                legacy = (None, ord_txt)
+        return legacy if legacy is not None else (None, None)
 
     def _sync_feed(self):
         """拉取最新 orders.json（有变化才覆盖）并检查脚本新版本；失败只记日志"""
         self._last_sync = time.time()
-        txt = self._fetch_text("orders.json")
+        seq, txt = self._fetch_feed_pair()
         if txt is None:
             self._log_throttled("feed", "喂单同步失败：两个源都拉不到 orders.json（不影响在跑的单）", minutes=30)
         else:
-            try:
-                data = json.loads(txt)
-                if not isinstance(data, list):
-                    raise ValueError("orders.json 不是数组")
-                cur = ""
-                if os.path.exists(ORDERS_PATH):
-                    with open(ORDERS_PATH, "r", encoding="utf-8") as f:
-                        cur = f.read()
-                if txt.strip() != cur.strip():
-                    tmp = ORDERS_PATH + ".tmp"
-                    with open(tmp, "w", encoding="utf-8") as f:
-                        f.write(txt)
-                    os.replace(tmp, ORDERS_PATH)
-                    log(f"已同步最新 orders.json（{len(data)} 条计划）")
-            except Exception as e:
-                self._log_throttled("feedfmt", f"远端 orders.json 格式不对，已忽略：{e}", minutes=30)
+            state_seq = self.state.get("feed_seq")
+            if seq is not None and state_seq is not None and seq < state_seq:
+                # 序号回退 = 拿到的是缓存里的旧喂单（可能含已清掉的计划），整轮忽略
+                self._log_throttled("feedstale",
+                                    f"喂单源数据过期（序号 {seq} < 已同步 {state_seq}），已忽略本轮",
+                                    minutes=30)
+            elif seq is None and state_seq is not None:
+                # 已启用序号后又碰到无序号的源：无法验新鲜，宁可跳过本轮
+                self._log_throttled("feednoseq",
+                                    "喂单源缺序号，无法验新鲜，已忽略本轮", minutes=30)
+            else:
+                try:
+                    data = json.loads(txt)
+                    if not isinstance(data, list):
+                        raise ValueError("orders.json 不是数组")
+                    cur = ""
+                    if os.path.exists(ORDERS_PATH):
+                        with open(ORDERS_PATH, "r", encoding="utf-8") as f:
+                            cur = f.read()
+                    if txt.strip() != cur.strip():
+                        tmp = ORDERS_PATH + ".tmp"
+                        with open(tmp, "w", encoding="utf-8") as f:
+                            f.write(txt)
+                        os.replace(tmp, ORDERS_PATH)
+                        log(f"已同步最新 orders.json（{len(data)} 条计划）")
+                    if seq is not None and seq != state_seq:
+                        self.state["feed_seq"] = seq
+                        save_json(STATE_PATH, self.state)
+                except Exception as e:
+                    self._log_throttled("feedfmt", f"远端 orders.json 格式不对，已忽略：{e}", minutes=30)
         vtxt = self._fetch_text("executor_version.txt")
         if vtxt and vtxt.strip() and vtxt.strip() != VERSION:
             self._self_update(vtxt.strip())
@@ -1219,17 +1264,35 @@ def _selftest_inner():
             e7 = fresh_exec(FakeNoPos(cfg))
             e7._no_exec = True
             remote_orders = json.dumps([{"id": "FEED1"}])
-            e7._fetch_text = lambda path: {"orders.json": remote_orders,
-                                           "executor_version.txt": VERSION}.get(path)
+            feed_map = {"orders.json": remote_orders, "executor_version.txt": VERSION}
+            e7._fetch_url = lambda url: next((v for k, v in feed_map.items()
+                                              if url.endswith("/" + k)), None)
             e7._sync_feed()
             assert open(op, encoding="utf-8").read() == remote_orders, "喂单同步应覆盖本地 orders"
             if not os.environ.get("OKX_EXECUTOR_VALIDATING"):
                 code99 = re.sub(r'^VERSION\s*=\s*"[^"]+"', 'VERSION = "9.9"', cur_code, count=1, flags=re.M)
-                e7._fetch_text = lambda path: {"orders.json": remote_orders,
-                                               "executor_version.txt": "9.9",
-                                               "okx_executor.py": code99}.get(path)
+                feed_map = {"orders.json": remote_orders,
+                            "executor_version.txt": "9.9",
+                            "okx_executor.py": code99}
                 e7._sync_feed()
                 assert not os.path.exists(sp + ".bak"), "自更新成功后不留旧版备份（只留最新版）"
+            # v2.0.14 喂单序号闸：序号回退的旧喂单整轮忽略；新序号正常同步并记下；
+            # 已启用序号后，无序号的源不再采信
+            e7.state["feed_seq"] = 5
+            feed_map = {"orders.json": json.dumps([{"id": "STALE1"}]),
+                        "feed_seq.txt": "3", "executor_version.txt": VERSION}
+            e7._sync_feed()
+            assert open(op, encoding="utf-8").read() == remote_orders, "序号回退的旧喂单应被忽略"
+            assert e7.state["feed_seq"] == 5, "旧序号不得覆盖已同步序号"
+            feed_map = {"orders.json": json.dumps([{"id": "FRESH1"}]),
+                        "feed_seq.txt": "6", "executor_version.txt": VERSION}
+            e7._sync_feed()
+            assert json.loads(open(op, encoding="utf-8").read())[0]["id"] == "FRESH1", "新序号喂单应同步"
+            assert e7.state["feed_seq"] == 6, "新序号应记入状态"
+            feed_map = {"orders.json": json.dumps([{"id": "NOSEQ1"}]),
+                        "executor_version.txt": VERSION}
+            e7._sync_feed()
+            assert json.loads(open(op, encoding="utf-8").read())[0]["id"] == "FRESH1", "无序号喂单在启用序号后应被忽略"
     finally:
         globals()["ORDERS_PATH"], globals()["SELF_PATH"] = saved_orders, saved_self
     # v2.0.12 保本移位：达 +1R → amend-algos 以入场价恰调用一次；已移位不重复；
