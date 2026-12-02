@@ -206,6 +206,27 @@ v2.0.20（2026-12-02，修复 F1 反查误判 51603——新单被永久卡住�
     code 与请求异常 → 维持 BudgetWait 本轮不下，保守口径不动
   - 自测新增回归两条：反查 51603 应继续 place_order 并记 placed；
     反查其他非 0（如 50011）仍 BudgetWait 且不发下单 POST
+
+v2.0.21（2026-12-02，自测在手机环境不密封——真 token 文件让自测必挂且逃逸写仓库）：
+  - 根因：v2.0.19 快照自测第一例只把 config 的 github_token 设为空，但
+    _resolve_github_token 还会回退读同目录 github_token.txt——手机上该文件
+    真实存在（快照通道的真 token），于是「空 token」例实际拿到真 token、
+    发出真实 GitHub 请求，断言「零请求」必挂（用户手机跑 .new 自测
+    traceback 实锤）；旧有的 GH_TOKEN_PATH 临时替换只罩住排在后面的 txt
+    回退一例，罩不到排在前面的 eS0 等例。本地目录没有该文件，所以本地
+    三版 Python 全过、测不出。附带险情：逃逸的真请求曾把仓库
+    account_snapshot.json 覆盖成测试形状的空数据
+  - 修法一（自测密封）：整段快照测试包进单处 save/restore＋try/finally——
+    第一例之前先把 GH_TOKEN_PATH 指向临时目录里一个不存在的文件，段末
+    finally 统一恢复原值并清理临时目录（与旧的局部替换合并成这一处）；
+    txt 回退例在段内改用该密封路径写自己的临时文件。这样脚本同目录放有
+    真实 github_token.txt 时跑 --selftest 也必须全过且零真实请求（该场景
+    已人工模拟验证：同目录放假 token 文件＋假 key config 跑自测通过；
+    运行时自测无法自创同目录场景，只在自测注释里留说明备查）
+  - 修法二（快照防空覆盖）：_upload_snapshot 在 PUT 前加闸——组装结果
+    balance.total 为 None（OKX 侧余额没取到）时整段跳过不 PUT、只记一条
+    节流日志，防空壳快照覆盖仓库里上一份好快照；正常路径行为不变。
+    自测新增回归一例：余额返回空 data 时 GitHub 侧零请求
 """
 
 import base64
@@ -224,7 +245,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.20"
+VERSION = "2.0.21"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1575,6 +1596,13 @@ class Executor:
         这一个写死的路径，不得用于仓库内任何其他文件。失败抛错，
         由 _maybe_upload_snapshot 兜底记日志跳过。"""
         snap = self._collect_snapshot()
+        if snap["balance"]["total"] is None:
+            # v2.0.21：余额没取到（total=None）说明 OKX 侧数据不全，组装出的
+            # 是空壳快照——绝不 PUT 覆盖仓库里上一份好快照，只记节流日志跳过本轮
+            self._log_throttled("snapempty",
+                                "账户快照余额为空（balance.total=None），本轮跳过不上报，防空数据覆盖好快照",
+                                minutes=30)
+            return
         status, payload = self._gh_http("GET", GH_SNAPSHOT_URL, token)
         sha = None
         if status == 200 and isinstance(payload, dict):
@@ -2767,97 +2795,120 @@ def _selftest_inner():
         e._gh_http = gh
         return e
 
-    # token 为空：不上报，且 OKX 与 GitHub 两侧都零请求
-    _gh0 = []
-    eS0 = _snap_exec("", lambda m, u, t, b=None: _gh0.append((m, u)) or (200, None))
-    eS0._maybe_upload_snapshot()
-    assert _gh0 == [] and eS0.client.reqs == [], "token 为空必须整段跳过、零请求"
-    # token 有值＋仓库还没有快照文件（GET 404 → 创建分支，PUT 不带 sha）
-    _gh1 = []
-    def _gh_create(method, url, token, body_obj=None):
-        _gh1.append((method, url, body_obj))
-        if method == "GET":
-            return 404, None
-        return 201, {"content": {"name": "account_snapshot.json"}}
-    eS1 = _snap_exec("tok-test", _gh_create)
-    eS1._maybe_upload_snapshot()
-    _puts1 = [c for c in _gh1 if c[0] == "PUT"]
-    assert len(_puts1) == 1 and "sha" not in _puts1[0][2], _gh1
-    assert all(c[1].endswith("/repos/merlinvoya/okx-feed-7f3k9x/contents/account_snapshot.json")
-               for c in _gh1), "token 只许碰 account_snapshot.json 一个路径"
-    _snap = json.loads(base64.b64decode(_puts1[0][2]["content"]).decode("utf-8"))
-    assert _snap["balance"]["total"] == 330.50 and _snap["balance"]["available"] == 110.25, _snap
-    assert len(_snap["positions"]) == 1 and _snap["positions"][0]["symbol"] == "PIEVERSEUSDT" \
-        and _snap["positions"][0]["direction"] == "long" \
-        and _snap["positions"][0]["size"] == 8.6, _snap["positions"]
-    assert _snap["recent_history"][0]["realized_pnl"] == 10.4884 \
-        and _snap["recent_history"][0]["close_px"] == 42.73, _snap["recent_history"]
-    assert "tok-test" not in json.dumps(_snap), "快照内容不许含 token"
-    # 节流：5 分钟内再调不许发新请求
-    eS1._maybe_upload_snapshot()
-    assert len([c for c in _gh1 if c[0] == "PUT"]) == 1, "节流期内不许重复上报"
-    # 已有文件（GET 200 带 sha → 更新分支，sha 原样传递）
-    _gh2 = []
-    def _gh_update(method, url, token, body_obj=None):
-        _gh2.append((method, url, body_obj))
-        if method == "GET":
-            return 200, {"sha": "abc123sha"}
-        return 200, {}
-    eS1._gh_http = _gh_update
-    eS1._last_snapshot = 0.0
-    eS1._maybe_upload_snapshot()
-    _puts2 = [c for c in _gh2 if c[0] == "PUT"]
-    assert len(_puts2) == 1 and _puts2[0][2].get("sha") == "abc123sha", _gh2
-    # PUT 失败：不抛异常、不影响后续，且失败后不许立刻重试（节流位已占）
-    _gh3 = []
-    def _gh_fail(method, url, token, body_obj=None):
-        _gh3.append(method)
-        if method == "GET":
-            return 404, None
-        return 500, None
-    eS3 = _snap_exec("tok-test", _gh_fail)
-    eS3._maybe_upload_snapshot()
-    eS3._maybe_upload_snapshot()
-    assert _gh3.count("PUT") == 1, "PUT 失败只记日志、不许重试"
-    # token 回退路线：config 字段为空、临时目录 github_token.txt 有值 → 正常上报且用的就是文件里的 token；
-    # 两处都有值时 config 优先；文件不存在时按未开启处理、零请求
+    # v2.0.21 密封：整段快照测试期间把 GH_TOKEN_PATH 指向临时目录里一个不存在的
+    # 文件——手机上 HERE 旁就放着快照通道的真实 github_token.txt，不密封则排在前面
+    # 的「token 为空」例会经 _resolve_github_token 回退拿到真 token、发出真实请求
+    # （v2.0.20 手机自测在此断言必挂，真请求还会把仓库快照覆盖成测试形状的空数据）；
+    # txt 回退例在段内把该路径写成它自己的临时文件、用完删除。save/restore 只此一处：
+    # 段末 finally 恢复原值并清理临时目录。
+    # 场景说明：脚本同目录放有真实 github_token.txt 时跑 --selftest 必须全过且零真实
+    # 请求——该场景已于 v2.0.21 人工模拟验证（运行时自测无法自创同目录文件场景，
+    # 故不在自测内自动复现，只留此注释备查）。
     import tempfile as _tfs
     _saved_gtp = globals()["GH_TOKEN_PATH"]
+    _snap_td = _tfs.TemporaryDirectory()
+    globals()["GH_TOKEN_PATH"] = os.path.join(_snap_td.name, "github_token.txt")
     try:
-        with _tfs.TemporaryDirectory() as _tds:
-            _gtp = os.path.join(_tds, "github_token.txt")
-            globals()["GH_TOKEN_PATH"] = _gtp
-            with open(_gtp, "w", encoding="utf-8") as f:
-                f.write("  tok-from-txt\n")
-            _gh4 = []
-            def _gh_txt(method, url, token, body_obj=None):
-                _gh4.append((method, url, token))
-                if method == "GET":
-                    return 404, None
-                return 201, {}
-            eS4 = _snap_exec("", _gh_txt)
-            eS4._maybe_upload_snapshot()
-            _puts4 = [c for c in _gh4 if c[0] == "PUT"]
-            assert len(_puts4) == 1 and _puts4[0][2] == "tok-from-txt", _gh4
-            _gh5 = []
-            def _gh_txt2(method, url, token, body_obj=None):
-                _gh5.append((method, url, token))
-                if method == "GET":
-                    return 404, None
-                return 201, {}
-            eS5 = _snap_exec("tok-from-config", _gh_txt2)
-            eS5._maybe_upload_snapshot()
-            _puts5 = [c for c in _gh5 if c[0] == "PUT"]
-            assert len(_puts5) == 1 and _puts5[0][2] == "tok-from-config", _gh5
-            os.remove(_gtp)
-            _gh6 = []
-            eS6 = _snap_exec("", lambda m, u, t, b=None: _gh6.append(m) or (200, None))
-            eS6._maybe_upload_snapshot()
-            assert _gh6 == [] and eS6.client.reqs == [], "txt 文件不存在必须按未开启处理、零请求"
+        # token 为空：不上报，且 OKX 与 GitHub 两侧都零请求
+        _gh0 = []
+        eS0 = _snap_exec("", lambda m, u, t, b=None: _gh0.append((m, u)) or (200, None))
+        eS0._maybe_upload_snapshot()
+        assert _gh0 == [] and eS0.client.reqs == [], "token 为空必须整段跳过、零请求"
+        # token 有值＋仓库还没有快照文件（GET 404 → 创建分支，PUT 不带 sha）
+        _gh1 = []
+        def _gh_create(method, url, token, body_obj=None):
+            _gh1.append((method, url, body_obj))
+            if method == "GET":
+                return 404, None
+            return 201, {"content": {"name": "account_snapshot.json"}}
+        eS1 = _snap_exec("tok-test", _gh_create)
+        eS1._maybe_upload_snapshot()
+        _puts1 = [c for c in _gh1 if c[0] == "PUT"]
+        assert len(_puts1) == 1 and "sha" not in _puts1[0][2], _gh1
+        assert all(c[1].endswith("/repos/merlinvoya/okx-feed-7f3k9x/contents/account_snapshot.json")
+                   for c in _gh1), "token 只许碰 account_snapshot.json 一个路径"
+        _snap = json.loads(base64.b64decode(_puts1[0][2]["content"]).decode("utf-8"))
+        assert _snap["balance"]["total"] == 330.50 and _snap["balance"]["available"] == 110.25, _snap
+        assert len(_snap["positions"]) == 1 and _snap["positions"][0]["symbol"] == "PIEVERSEUSDT" \
+            and _snap["positions"][0]["direction"] == "long" \
+            and _snap["positions"][0]["size"] == 8.6, _snap["positions"]
+        assert _snap["recent_history"][0]["realized_pnl"] == 10.4884 \
+            and _snap["recent_history"][0]["close_px"] == 42.73, _snap["recent_history"]
+        assert "tok-test" not in json.dumps(_snap), "快照内容不许含 token"
+        # 节流：5 分钟内再调不许发新请求
+        eS1._maybe_upload_snapshot()
+        assert len([c for c in _gh1 if c[0] == "PUT"]) == 1, "节流期内不许重复上报"
+        # 已有文件（GET 200 带 sha → 更新分支，sha 原样传递）
+        _gh2 = []
+        def _gh_update(method, url, token, body_obj=None):
+            _gh2.append((method, url, body_obj))
+            if method == "GET":
+                return 200, {"sha": "abc123sha"}
+            return 200, {}
+        eS1._gh_http = _gh_update
+        eS1._last_snapshot = 0.0
+        eS1._maybe_upload_snapshot()
+        _puts2 = [c for c in _gh2 if c[0] == "PUT"]
+        assert len(_puts2) == 1 and _puts2[0][2].get("sha") == "abc123sha", _gh2
+        # PUT 失败：不抛异常、不影响后续，且失败后不许立刻重试（节流位已占）
+        _gh3 = []
+        def _gh_fail(method, url, token, body_obj=None):
+            _gh3.append(method)
+            if method == "GET":
+                return 404, None
+            return 500, None
+        eS3 = _snap_exec("tok-test", _gh_fail)
+        eS3._maybe_upload_snapshot()
+        eS3._maybe_upload_snapshot()
+        assert _gh3.count("PUT") == 1, "PUT 失败只记日志、不许重试"
+        # v2.0.21：余额取不到（balance.total=None）→ 整段跳过、GitHub 零请求，防空快照覆盖好快照
+        class FakeSnapNoBal(FakeSnap):
+            def request(self, method, path, body_obj=None, signed=True):
+                if "account/balance" in path:
+                    self.reqs.append(path)
+                    return {"code": "0", "data": []}
+                return super().request(method, path, body_obj, signed)
+        _gh7 = []
+        eS7 = fresh_exec(FakeSnapNoBal(cfg))
+        eS7.cfg = dict(cfg, github_token="tok-test")
+        eS7._gh_http = lambda m, u, t, b=None: _gh7.append(m) or (200, None)
+        eS7._maybe_upload_snapshot()
+        assert _gh7 == [], "balance.total 为 None 必须跳过上报、GitHub 零请求"
+        # token 回退路线：config 字段为空、临时目录 github_token.txt 有值 → 正常上报且用的就是文件里的 token；
+        # 两处都有值时 config 优先；文件不存在时按未开启处理、零请求
+        _gtp = globals()["GH_TOKEN_PATH"]  # 段级密封路径，此刻文件尚不存在，txt 例自己写入、用完删除
+        with open(_gtp, "w", encoding="utf-8") as f:
+            f.write("  tok-from-txt\n")
+        _gh4 = []
+        def _gh_txt(method, url, token, body_obj=None):
+            _gh4.append((method, url, token))
+            if method == "GET":
+                return 404, None
+            return 201, {}
+        eS4 = _snap_exec("", _gh_txt)
+        eS4._maybe_upload_snapshot()
+        _puts4 = [c for c in _gh4 if c[0] == "PUT"]
+        assert len(_puts4) == 1 and _puts4[0][2] == "tok-from-txt", _gh4
+        _gh5 = []
+        def _gh_txt2(method, url, token, body_obj=None):
+            _gh5.append((method, url, token))
+            if method == "GET":
+                return 404, None
+            return 201, {}
+        eS5 = _snap_exec("tok-from-config", _gh_txt2)
+        eS5._maybe_upload_snapshot()
+        _puts5 = [c for c in _gh5 if c[0] == "PUT"]
+        assert len(_puts5) == 1 and _puts5[0][2] == "tok-from-config", _gh5
+        os.remove(_gtp)
+        _gh6 = []
+        eS6 = _snap_exec("", lambda m, u, t, b=None: _gh6.append(m) or (200, None))
+        eS6._maybe_upload_snapshot()
+        assert _gh6 == [] and eS6.client.reqs == [], "txt 文件不存在必须按未开启处理、零请求"
     finally:
         globals()["GH_TOKEN_PATH"] = _saved_gtp
+        _snap_td.cleanup()
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）全部通过")
 
 
 def snapshot(client):
