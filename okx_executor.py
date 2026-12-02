@@ -234,6 +234,11 @@ v2.0.22（2026-12-02，提速——压缩信号到成交的延迟）：
     为准）；常态下单延迟由 1–2 分钟降至约 20 秒内。其余交易
     逻辑、风控口径、状态机全部不变，只动这两处节奏常量/默认值
 
+v2.0.24（2026-12-02，ntfy 服务地址改 envs.net）：
+  - 主代理侧网络到不了 ntfy.sh（出口代理 403），实测同类公共实例
+    ntfy.envs.net 双边可达，NTFY_BASE 改指 envs.net；协议、主题派生、
+    加密与序号闸全部不变，feed_push.py 同步改指
+
 v2.0.23（2026-12-02，ntfy 推送通道——信号秒级到达的快车道）：
   - 新增订阅式推送通道：主代理把与 GitHub 通道同序号的 orders/commands
     加密后 POST 到 ntfy.sh 的派生主题，执行器后台 daemon 线程订阅 /json
@@ -273,7 +278,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.23"
+VERSION = "2.0.24"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -303,7 +308,7 @@ GH_TOKEN_PATH = os.path.join(HERE, "github_token.txt")
 NTFY_SECRET_PATH = os.path.join(HERE, "ntfy_secret.txt")
 # v2.0.23：ntfy 推送通道（快车道）——主代理加密发布、执行器订阅秒级到达；
 # GitHub 轮询通道原样保留作备份与脚本自更新通道，两边同序号＋handled 去重
-NTFY_BASE = "https://ntfy.sh"
+NTFY_BASE = "https://ntfy.envs.net"
 STATE_PATH = os.path.join(HERE, "executor_state.json")
 STOP_PATH = os.path.join(HERE, "STOP")
 LOG_PATH = os.path.join(HERE, "executor.log")
