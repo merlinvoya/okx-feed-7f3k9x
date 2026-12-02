@@ -1,26 +1,20 @@
 {
- "ts": "2026-12-03 01:21:03",
+ "ts": "2026-12-03 01:26:09",
  "executor_version": "0.1.4",
  "balance": {
   "ccy": "USDT",
-  "total": 93.054937568812,
-  "available": 78.259695768812
+  "total": 91.388921568812,
+  "available": 91.388921568812
  },
- "positions": [
+ "positions": [],
+ "recent_history": [
   {
    "symbol": "PIEVERSEUSDT",
    "inst_id": "PIEVERSE_USDT",
-   "direction": "short",
-   "size": 4,
-   "avg_px": 2.69005,
-   "upl": -6.822,
-   "margin": 21.6172418,
-   "liq_px": 3.1961,
-   "stop": 2.9,
-   "take_profit": 2.4
-  }
- ],
- "recent_history": [
+   "realized_pnl": -8.541817,
+   "close_px": 2.9008,
+   "time": "2026-12-03 01:21:28"
+  },
   {
    "symbol": "BTCUSDT",
    "inst_id": "BTC_USDT",
@@ -153,13 +147,6 @@
    "realized_pnl": -0.0525456,
    "close_px": 0.3475,
    "time": "2026-11-15 11:34:50"
-  },
-  {
-   "symbol": "TIAUSDT",
-   "inst_id": "TIA_USDT",
-   "realized_pnl": 1.8674013204,
-   "close_px": 0.3645,
-   "time": "2026-11-14 18:58:35"
   }
  ]
 }
