@@ -74,6 +74,14 @@ v0.1.0（2026-12-02，首版）：
     config 的 ntfy_secret 字段优先、其次同目录 ntfy_secret.txt，
     运行中密钥出现即自动拉起订阅线程、无需重启；commands 经 ntfy
     只落盘不执行）
+
+v0.1.1（2026-12-03）：
+  - commands 指令通道新增远程开关 halt/resume：halt 置 state.halted
+    并撤销全部未成交普通挂单（不撤在场仓位的 algo TP/SL 单）、进程
+    不退出，主循环暂停全部新单下单（指令同步/仓位管理/保本/快照
+    上报照常）；resume 清除标志恢复下单；快照顶层新增 halted 字段。
+    与本机 STOP 急停的区别：STOP 撤普通挂单＋algo 单并退出进程，
+    halt 只撤普通挂单、不退出、可远程 resume
 """
 
 import argparse
@@ -96,7 +104,7 @@ from datetime import datetime, timedelta, timezone
 
 BASE = "https://fapi.binance.com"
 TESTNET_BASE = "https://testnet.binancefuture.com"  # demo=true 时走币安合约测试网（密钥与正式网不通用）
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 # 主代理工作参数（与 OKX/Gate 版同一口径）：单笔保证金上限以此常量为准，
 # config 里的 max_margin_per_order_usdt 不再生效。
 WORKING_MAX_MARGIN_USDT = 50
@@ -878,6 +886,7 @@ class Executor:
         self.state = load_json(STATE_PATH, {"handled": {}, "placed": [], "day": "", "day_maxloss": 0.0})
         self.state.setdefault("watching", [])
         self.state.setdefault("handled_commands", {})  # 已执行平仓指令 id（防重复平）
+        self.state.setdefault("halted", False)  # 远程开关：True 时停新单（halt/resume 指令维护）
         self._throttle = {}
         self._last_beat = 0.0
         self._last_sync = 0.0
@@ -1258,7 +1267,12 @@ class Executor:
         # 订阅线程，无密钥整段静默，失败不进主循环）
         self._maybe_start_ntfy()
         orders = load_json(ORDERS_PATH, [])
-        for o in orders:
+        # 远程开关 halted：跳过全部新计划下单（不标 handled、不动
+        # orders 文件）；指令同步已在上方 _sync_feed 完成（resume 靠
+        # 它解除），仓位管理/保本/快照上报在下方照常
+        if self.state.get("halted"):
+            self._log_throttled("halted", "已暂停（halt），本轮跳过新单")
+        for o in ([] if self.state.get("halted") else orders):
             # 逐条校验计划结构——一条畸形数据不许打断整轮；坏条记日志
             # 跳过，有 id 的标 handled 防每轮重复刷屏
             if not isinstance(o, dict):
@@ -1706,6 +1720,29 @@ class Executor:
                                     f"警告：{p['plan_id']} 保本移位失败（{e}），旧止损仍在挂，下一轮重试",
                                     minutes=30)
 
+    def cancel_open_normal_orders(self):
+        """halt 远程暂停：只撤全部未成交普通挂单，不撤在场仓位的
+        algo TP/SL 单（与 STOP 急停 cancel_all_open 的区别——急停连
+        TP/SL 一并撤并退出进程，halt 进程不退出、仓位保护单保留）；
+        单笔失败只记日志、不抛异常打断（halt 标志落盘为准）"""
+        try:
+            positions = self.client.list_positions()
+            syms = {pos.get("contract") for pos in positions}
+        except Exception:
+            syms = set()
+        syms |= {p["inst"] for p in self.state.get("placed", [])}
+        syms |= {w["inst"] for w in self.state.get("watching", [])}
+        for sym in sorted(s for s in syms if s):
+            try:
+                for o in self.client.list_orders(sym, "open"):
+                    try:
+                        self.client.cancel_order(o["id"], sym)
+                        log(f"暂停撤单：{sym} orderId={o['id']}")
+                    except Exception as e:
+                        log(f"暂停撤单失败 {sym} {o.get('id')}：{e}")
+            except Exception as e:
+                log(f"暂停查挂单失败 {sym}：{e}")
+
     def cancel_all_open(self):
         """STOP 急停：撤全部未成交普通挂单＋全部在挂 algo 单
         （币安 algo 单与普通单分开查、分开撤）"""
@@ -1925,7 +1962,9 @@ class Executor:
     # ---- 平仓指令通道（commands_binance.json）----
     def _process_commands(self):
         """处理平仓指令文件：每条 {"id","action":"close","symbol",
-        "fraction"}。按 id 去重（handled_commands）；fraction≥1 全平、
+        "fraction"}，另有远程开关 {"id","action":"halt"|"resume"}
+        （无 symbol 字段，先于 close 的 symbol 校验分流）。按 id 去重
+        （handled_commands）；fraction≥1 全平、
         <1 部分平（按当前仓位比例，数量按 stepSize 取整）；平仓走市价
         单（单向 reduceOnly、双向 positionSide）。指令文件由 _sync_feed
         落盘后调用；ntfy 快车道只落盘、执行仍走本方法（GitHub 同步
@@ -1938,6 +1977,23 @@ class Executor:
                 continue
             cid = c.get("id")
             if not cid or cid in self.state.get("handled_commands", {}):
+                continue
+            if c.get("action") in ("halt", "resume"):
+                # 远程开关（无 symbol，先分流）：演练模式不执行不落
+                # handled；状态损坏保护在位时同样不执行、留待恢复后
+                if self.client.dry_run or self.state.get("recovered_corrupt"):
+                    continue
+                if c.get("action") == "halt":
+                    self.state["halted"] = True
+                    save_json(STATE_PATH, self.state)
+                    self.cancel_open_normal_orders()
+                    self.state["handled_commands"][cid] = "halted"
+                    log(f"远程开关指令 {cid} 已执行：halt（停新单＋撤未成交普通挂单，algo TP/SL 保留，进程不退出）")
+                else:
+                    self.state["halted"] = False
+                    self.state["handled_commands"][cid] = "resumed"
+                    log(f"远程开关指令 {cid} 已执行：resume（恢复下单）")
+                save_json(STATE_PATH, self.state)
                 continue
             if c.get("action") != "close" or not c.get("symbol"):
                 self.state["handled_commands"][cid] = "skipped_bad"
@@ -2002,7 +2058,7 @@ class Executor:
 
     def build_snapshot(self):
         """组装快照 dict（纯组装、不发网络）：generated_at/beijing/
-        executor_version/account{total,unrealised_pnl,available}/
+        executor_version/halted（远程开关状态）/account{total,unrealised_pnl,available}/
         positions[]（含在挂 TP/SL 认价）/recent_closes[]（income 口径，
         close_px 恒 None）"""
         acct = self.client.futures_account()
@@ -2050,6 +2106,7 @@ class Executor:
                            "close_px": None})
         return {"generated_at": now_iso(), "beijing": _bj_now_str(),
                 "executor_version": VERSION,
+                "halted": bool(self.state.get("halted")),
                 "account": {"total": acct.get("total"),
                             "unrealised_pnl": acct.get("unrealised_pnl"),
                             "available": acct.get("available")},
@@ -3142,6 +3199,99 @@ def selftest():
         assert ex.state["handled"]["TBAD"] == "skipped_malformed"
         assert fake.place_calls == []
     check("tick 入口政策与畸形拦截", t31)
+
+    # 32 halt：置 halted、落 handled=halted；重复投递不重复执行
+    def t32():
+        ex, fake = _mk_ex()
+        fake.positions["BTCUSDT"] = {"size": 1.0, "entry": 100.0}
+        with open(g["COMMANDS_PATH"], "w", encoding="utf-8") as f:
+            json.dump([{"id": "H1", "action": "halt"}], f)
+        ex._process_commands()
+        assert ex.state["halted"] is True
+        assert ex.state["handled_commands"]["H1"] == "halted"
+        # 重复投递：新挂一张普通单后再处理一次，halt 不得再跑
+        fake.orders.append({"id": 777, "contract": "BTCUSDT",
+                            "size": 0.5, "price": "0", "status": "open",
+                            "finish_as": None, "fill_price": "0",
+                            "left": 0.5, "text": "t-X"})
+        ex._process_commands()
+        assert fake.orders[-1]["status"] == "open"
+        assert [c for c in fake.calls if c[0] == "cancel_order"] == []
+    check("halt 置位与去重", t32)
+
+    # 33 halted 时 tick 零下单：计划不标 handled、place_calls 为空
+    def t33():
+        ex, fake = _mk_ex()
+        ex._sync_feed = lambda: None
+        ex._maybe_upload_snapshot = lambda: None
+        ex._maybe_start_ntfy = lambda: None
+        ex.state["halted"] = True
+        with open(g["ORDERS_PATH"], "w", encoding="utf-8") as f:
+            json.dump([_plan(id="TH")], f)
+        ex.tick()
+        assert fake.place_calls == []
+        assert "TH" not in ex.state["handled"]
+    check("halted 时 tick 零下单", t33)
+
+    # 34 resume：清 halted、落 handled=resumed
+    def t34():
+        ex, fake = _mk_ex()
+        ex.state["halted"] = True
+        with open(g["COMMANDS_PATH"], "w", encoding="utf-8") as f:
+            json.dump([{"id": "H2", "action": "resume"}], f)
+        ex._process_commands()
+        assert ex.state["halted"] is False
+        assert ex.state["handled_commands"]["H2"] == "resumed"
+    check("resume 清除 halted", t34)
+
+    # 35 halt 只撤未成交普通挂单，algo TP/SL 单不撤
+    def t35():
+        ex, fake = _mk_ex()
+        fake.positions["BTCUSDT"] = {"size": 1.0, "entry": 100.0}
+        fake.orders.append({"id": 777, "contract": "BTCUSDT",
+                            "size": 0.5, "price": "0", "status": "open",
+                            "finish_as": None, "fill_price": "0",
+                            "left": 0.5, "text": "t-X"})
+        fake.price_orders.append(
+            {"id": 888, "order_type": "close-long-position",
+             "trigger": {"price": "95.0", "rule": 2},
+             "initial": {"contract": "BTCUSDT", "size": 0,
+                         "text": "t-X-sl", "close": True},
+             "status": "open"})
+        with open(g["COMMANDS_PATH"], "w", encoding="utf-8") as f:
+            json.dump([{"id": "H3", "action": "halt"}], f)
+        ex._process_commands()
+        assert ex.state["halted"] is True
+        assert fake.orders[0]["status"] == "finished"
+        assert fake.orders[0]["finish_as"] == "cancelled"
+        assert [c for c in fake.calls
+                if c[0] == "cancel_price_order"] == []
+        assert len(fake.price_orders) == 1  # algo 单未动
+    check("halt 只撤普通挂单不撤 algo", t35)
+
+    # 36 快照顶层含 halted 字段且随状态变
+    def t36():
+        ex, fake = _mk_ex()
+        assert ex.build_snapshot()["halted"] is False
+        ex.state["halted"] = True
+        assert ex.build_snapshot()["halted"] is True
+    check("快照 halted 字段", t36)
+
+    # 37 halt/resume 守卫：dry_run 与 recovered_corrupt 时不执行不落 handled
+    def t37():
+        ex, fake = _mk_ex()
+        fake.dry_run = True
+        with open(g["COMMANDS_PATH"], "w", encoding="utf-8") as f:
+            json.dump([{"id": "H4", "action": "halt"}], f)
+        ex._process_commands()
+        assert not ex.state.get("halted")
+        assert "H4" not in ex.state["handled_commands"]
+        ex2, fake2 = _mk_ex()
+        ex2.state["recovered_corrupt"] = True
+        ex2._process_commands()  # 同一指令文件（H4 仍在，未被演练轮落 handled）
+        assert not ex2.state.get("halted")
+        assert "H4" not in ex2.state["handled_commands"]
+    check("halt 守卫 dry_run 与状态损坏", t37)
 
     ok = sum(1 for _, s, _ in results if s)
     print(f"自测：{ok}/{len(results)} 通过")
