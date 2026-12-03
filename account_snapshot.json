@@ -1,27 +1,18 @@
 {
- "ts": "2026-12-03 14:08:35",
+ "ts": "2026-12-03 14:13:40",
  "balance": {
   "ccy": "USDT",
-  "total": 224.88440955473007,
-  "available": 127.77105722788599
+  "total": 224.93410955473004,
+  "available": 164.158057227886
  },
  "positions": [
-  {
-   "symbol": "NEARUSDT",
-   "inst_id": "NEAR-USDT-SWAP",
-   "direction": "long",
-   "size": 7.8,
-   "avg_px": 3.165,
-   "upl": -11.699999999999992,
-   "margin": 49.374
-  },
   {
    "symbol": "SOXLUSDT",
    "inst_id": "SOXL-USDT-SWAP",
    "direction": "long",
    "size": 3.02,
    "avg_px": 41.26,
-   "upl": 6.432600000000008,
+   "upl": 7.308400000000005,
    "margin": 24.91819232684406
   },
   {
@@ -30,11 +21,18 @@
    "direction": "long",
    "size": 0.17,
    "avg_px": 708.24,
-   "upl": 3.927000000000004,
+   "upl": 4.464199999999999,
    "margin": 24.08016
   }
  ],
  "recent_history": [
+  {
+   "symbol": "NEARUSDT",
+   "inst_id": "NEAR-USDT-SWAP",
+   "realized_pnl": -13.110435,
+   "close_px": 3.0,
+   "time": "2026-12-03 14:09:44"
+  },
   {
    "symbol": "ZECUSDT",
    "inst_id": "ZEC-USDT-SWAP",
