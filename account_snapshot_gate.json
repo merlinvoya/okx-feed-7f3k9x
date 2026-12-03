@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-03 20:10:35",
+ "ts": "2026-12-03 20:15:58",
  "executor_version": "0.1.7",
  "balance": {
   "ccy": "USDT",
-  "total": 72.309161231573,
-  "available": 72.309161231573
+  "total": 90.309161231573,
+  "available": 90.309161231573
  },
  "positions": [],
  "recent_history": [
