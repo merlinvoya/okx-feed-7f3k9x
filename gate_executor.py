@@ -124,6 +124,15 @@ v0.1.6（2026-12-03，远程撤单——与 OKX v2.0.27 同步）：
     manage_placed 超时撤单同口径）；缺 plan_id 返回 skipped_no_plan、
     无在挂单返回 cancel_no_pending（幂等）
   - 自更新回滚测试夹具的新版本号顺延 0.1.6 → 0.1.7，避免与本版撞号
+
+v0.1.7（2026-12-03，撤单竞态修复——与 OKX v2.0.28 同步）：
+  - _exec_cancel_command 逐 target 先 get_order 判订单状态：已
+    finished（已成交或已被撤/过期）不再强撤——旧版无条件 DELETE、
+    必然 HTTP 400 抛异常、指令标不了 handled 每轮反复重试
+  - finished 且已成交 >0：保留 placed 待 manage_placed 转跟踪，
+    全 target 皆如此返回新结果码 already_finished；finished 且零
+    成交：当场摘除条目；open/状态不明才走真撤路径（口径不变）
+  - 自更新回滚测试夹具的新版本号顺延 0.1.7 → 0.1.8，避免与本版撞号
 """
 
 import base64
@@ -146,7 +155,7 @@ BASE = "https://api.gateio.ws"
 TESTNET_BASE = "https://api-testnet.gateapi.io"  # demo=true 时走 Gate 测试网
 API_PREFIX = "/api/v4"
 SETTLE = "usdt"
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 # 主代理工作参数（与 OKX 版同一口径）：单笔保证金上限以此常量为准，
 # config 里的 max_margin_per_order_usdt 不再生效。
 WORKING_MAX_MARGIN_USDT = 50
@@ -2355,14 +2364,22 @@ class Executor:
         return "closed_partial"
 
     def _exec_cancel_command(self, c):
-        """执行一条撤单指令（v0.1.6），返回结果码。语义与 OKX 版一致：
-        action=cancel、按 plan_id 撤该计划尚未成交的限价入场单、释放
-        被占资金（结构已坏时主代理提前撤，不必等 4 小时超时）。
-        撤后查订单按 size/left 算已成交量（与 manage_placed 同口径）：
-        部分成交保留 placed（下一轮 manage_placed 的 finished 路径转
-        watching 并补挂 TP/SL），零成交摘除。撤单响应非订单对象 →
-        抛异常（调用方不标 handled、下轮重试，与 manage_placed 超时
-        撤单同口径）；缺 plan_id/无在挂单返回跳过码（幂等）"""
+        """执行一条撤单指令（v0.1.6；v0.1.7 先判状态），返回结果码。
+        语义与 OKX 版一致：action=cancel、按 plan_id 撤该计划尚未成交
+        的限价入场单、释放被占资金（结构已坏时主代理提前撤，不必等
+        4 小时超时）。撤后查订单按 size/left 算已成交量（与
+        manage_placed 同口径）：部分成交保留 placed（下一轮
+        manage_placed 的 finished 路径转 watching 并补挂 TP/SL），
+        零成交摘除。撤单响应非订单对象 → 抛异常（调用方不标
+        handled、下轮重试，与 manage_placed 超时撤单同口径）；
+        缺 plan_id/无在挂单返回跳过码（幂等）。
+        v0.1.7：逐 target 先 get_order 判状态——订单已 finished
+        （已成交或已被撤/过期）时 DELETE 必然 HTTP 400 抛异常、指令
+        永远标不了 handled，先判可避此竞态（与 OKX v2.0.28 同步）：
+        finished 且已成交 >0 → 不撤、保留 placed 待转跟踪（全
+        target 皆如此返回 already_finished）；finished 且零成交 →
+        不撤、当场摘除；open/状态不明才走真撤路径。撤前查询响应
+        非 dict 同样抛异常、下轮重试"""
         plan_id = c.get("plan_id")
         if not plan_id:
             return "skipped_no_plan"
@@ -2371,7 +2388,27 @@ class Executor:
         if not targets:
             return "cancel_no_pending"
         kept_partial = False
+        all_finished_filled = True
         for p in targets:
+            st0 = self.client.get_order(p["ordId"])
+            if not isinstance(st0, dict):
+                raise RuntimeError(f"撤单前订单查询响应异常：{str(st0)[:120]}")
+            if st0.get("status") == "finished":
+                filled0 = abs(int(st0.get("size") or 0)) \
+                    - abs(int(st0.get("left") or 0))
+                if filled0 > 0:
+                    kept_partial = True
+                    log(f"撤单指令 {c['id']}：{plan_id}（{p['inst']}）订单已 "
+                        f"finished 且已成交 {filled0} 张，无需撤单，保留 "
+                        f"placed 待 manage_placed 转跟踪")
+                else:
+                    all_finished_filled = False
+                    self.state["placed"] = [x for x in self.state["placed"]
+                                            if x is not p]
+                    log(f"撤单指令 {c['id']}：{plan_id}（{p['inst']}）订单已 "
+                        f"finished 且零成交，无需撤单，摘除跟踪")
+                continue
+            all_finished_filled = False
             cr = self.client.cancel_order(p["ordId"])
             if not isinstance(cr, dict):
                 raise RuntimeError(f"撤单响应非订单对象：{str(cr)[:120]}")
@@ -2387,6 +2424,8 @@ class Executor:
                 self.state["placed"] = [x for x in self.state["placed"]
                                         if x is not p]
                 log(f"撤单指令 {c['id']}：{plan_id}（{p['inst']}）未成交挂单已撤销，摘除跟踪")
+        if all_finished_filled:
+            return "already_finished"
         return "cancel_partial_kept" if kept_partial else "cancelled"
 
     # ---- 账户快照上报：每 5 分钟把余额/持仓/近 20 条平仓历史 PUT 到
@@ -3135,6 +3174,59 @@ def _selftest_inner2():
         assert len(ex3.state["placed"]) == 1
     T("v0.1.6 撤单指令 cancelled/保留/跳过/异常", t_cancel)
 
+    # 13c) v0.1.7 cancel 竞态：订单已 finished 时不强撤（DELETE 必 400）
+    def t_cancel_finished():
+        class FakeGtc2(_FakeGateClient):
+            def request(self, method, path, query="", body_obj=None, signed=True):
+                if method == "POST" and path.endswith("/orders") \
+                        and (body_obj or {}).get("tif") == "gtc":
+                    self.calls.append((method, path, query, body_obj))
+                    self.next_oid += 1
+                    o = {"id": self.next_oid, "contract": body_obj.get("contract"),
+                         "size": body_obj.get("size"), "price": body_obj.get("price", "0"),
+                         "status": "open", "finish_as": "", "fill_price": "0",
+                         "left": body_obj.get("size"), "text": body_obj.get("text", "")}
+                    self.orders[o["id"]] = o
+                    return dict(o)
+                return super().request(method, path, query, body_obj, signed)
+        # (h) finished/filled（已成交 >0）：不调 DELETE、already_finished、条目保留
+        fake = FakeGtc2(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan(id="TX6", market=False, limit=True,
+                                   entry=95.0, stop=90.0,
+                                   take_profit=105.0)) is True
+        p = ex.state["placed"][0]
+        o = fake.orders[p["ordId"]]
+        _sz = abs(int(o["size"]))
+        assert _sz >= 2
+        o["status"] = "finished"; o["finish_as"] = "filled"
+        o["left"] = _sz - 1  # 已成交 1 张
+        ex._process_commands([{"id": "CX6", "action": "cancel",
+                               "plan_id": "TX6", "symbol": "AAAUSDT"}])
+        assert ex.state["handled_commands"].get("CX6") == "already_finished", \
+            ex.state["handled_commands"]
+        assert fake.count("DELETE", "/orders/") == 0, "已 finished 不得强撤"
+        assert len(ex.state["placed"]) == 1, "已成交条目须保留待转跟踪"
+        # (i) finished/cancelled 且零成交：不调 DELETE、cancelled、条目摘除
+        fake2 = FakeGtc2(); _cinfo(fake2, "AAA_USDT")
+        fake2.ticker["AAA_USDT"] = "100"
+        ex2 = _mk_exec(fake2)
+        assert ex2.place_plan(_plan(id="TX7", market=False, limit=True,
+                                    entry=95.0, stop=90.0,
+                                    take_profit=105.0)) is True
+        p2 = ex2.state["placed"][0]
+        o2 = fake2.orders[p2["ordId"]]
+        o2["status"] = "finished"; o2["finish_as"] = "cancelled"
+        # left 保持 == size → 已成交 0
+        assert ex2._exec_cancel_command({"id": "CX7", "action": "cancel",
+                                         "plan_id": "TX7",
+                                         "symbol": "AAAUSDT"}) == "cancelled"
+        assert fake2.count("DELETE", "/orders/") == 0, "已 finished 不得强撤"
+        assert ex2.state["placed"] == [], ex2.state["placed"]
+    T("v0.1.7 撤单已 finished 不强撤（filled 保留/cancelled 摘除）",
+      t_cancel_finished)
+
     # 14) 保本移位：先建新止损、后撤旧止损；建失败旧单不动
     def t_be():
         fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
@@ -3818,12 +3910,12 @@ def _selftest_inner3():
             return orig_replace(src, dst)
         try:
             ex._fetch_text = lambda url: (
-                'VERSION = "0.1.7"\n# new\n' if url.endswith("gate_executor.py")
-                else "0.1.7")
+                'VERSION = "0.1.8"\n# new\n' if url.endswith("gate_executor.py")
+                else "0.1.8")
             subprocess.run = lambda *a, **k: type(
                 "R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
             os.replace = flaky
-            ex._self_update("0.1.7")
+            ex._self_update("0.1.8")
         finally:
             os.replace = orig_replace
             subprocess.run = orig_run
