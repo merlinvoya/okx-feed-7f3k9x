@@ -133,6 +133,20 @@ v0.1.7（2026-12-03，撤单竞态修复——与 OKX v2.0.28 同步）：
     全 target 皆如此返回新结果码 already_finished；finished 且零
     成交：当场摘除条目；open/状态不明才走真撤路径（口径不变）
   - 自更新回滚测试夹具的新版本号顺延 0.1.7 → 0.1.8，避免与本版撞号
+
+v0.1.8（2026-12-03，远程开关 halt/resume——与 OKX 版同步）：
+  - commands 通道新增 halt / resume 动作：{"id", "action": "halt"}
+    （无 symbol 字段）——halt 置 state["halted"]=True 立即落盘，随后
+    复用急停撤单逻辑撤销全部未成交挂单（失败只记日志，进程不退出）；
+    resume 清标志恢复下单。去重（handled_commands）、dry_run 不执行
+    不落 handled、recovered_corrupt 不执行，口径与 close/cancel 一致
+  - 主循环下单闸：halted 时跳过全部新计划下单（不标 handled、不动
+    orders 文件，resume 后继续处理）；指令同步/仓位管理（manage_
+    placed、保本移位）/快照上报照常。快照顶层加 halted 字段
+  - 与 STOP 文件的区别：STOP＝本机急停（撤单＋退出进程，重启须跑
+    start_termux.sh）；halt 不退出进程、可远程 resume；进程被关时
+    远程开不了，只能在手机上跑启动脚本
+  - 自更新回滚测试夹具的新版本号顺延 0.1.8 → 0.1.9，避免与本版撞号
 """
 
 import base64
@@ -155,7 +169,7 @@ BASE = "https://api.gateio.ws"
 TESTNET_BASE = "https://api-testnet.gateapi.io"  # demo=true 时走 Gate 测试网
 API_PREFIX = "/api/v4"
 SETTLE = "usdt"
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 # 主代理工作参数（与 OKX 版同一口径）：单笔保证金上限以此常量为准，
 # config 里的 max_margin_per_order_usdt 不再生效。
 WORKING_MAX_MARGIN_USDT = 50
@@ -1115,7 +1129,16 @@ class Executor:
         # 订阅线程，无密钥整段静默，失败不进主循环）
         self._maybe_start_ntfy()
         orders = load_json(ORDERS_PATH, [])
-        for o in orders:
+        # 远程暂停（halt，v0.1.8）下单闸：halted 时跳过全部新计划
+        # 下单——不标 handled、不动 orders 文件，resume 后下一轮继续
+        # 处理；下方 manage/reconcile/保本/心跳照常，快照上报在本段
+        # 之前、亦照常
+        if self.state.get("halted"):
+            self._log_throttled("halted", "已暂停（halt），本轮跳过新单", minutes=30)
+            plan_orders = []
+        else:
+            plan_orders = orders
+        for o in plan_orders:
             # 逐条校验计划结构——一条畸形数据不许打断整轮；坏条记日志
             # 跳过，有 id 的标 handled 防每轮重复刷屏
             if not isinstance(o, dict):
@@ -2284,7 +2307,11 @@ class Executor:
                 log(f"平仓指令 {cid} 未执行：状态曾损坏（recovered_corrupt），请人工处理")
                 return
             try:
-                if c.get("action") == "cancel":
+                if c.get("action") == "halt":
+                    outcome = self._exec_halt_command(c)
+                elif c.get("action") == "resume":
+                    outcome = self._exec_resume_command(c)
+                elif c.get("action") == "cancel":
                     outcome = self._exec_cancel_command(c)
                 else:
                     outcome = self._exec_close_command(c)
@@ -2295,6 +2322,34 @@ class Executor:
             self.state["handled_commands"][cid] = outcome
             log(f"平仓指令 {cid} 完成：{outcome}")
             self._save_state()
+
+    def _exec_halt_command(self, c):
+        """执行一条远程暂停指令（v0.1.8），返回结果码 "halted"。
+        指令无 symbol 字段（在 _process_commands 里先于 close/cancel
+        分流，不走 _exec_close_command 的 symbol 校验）。语义：置
+        state["halted"]=True 并立即落盘（标志落盘为准），随后复用
+        cancel_all_open 急停撤单逻辑撤销全部未成交挂单、释放被占
+        资金；撤单失败只记日志、不抛异常打断（标志已生效）；进程
+        不退出。在场仓位与已挂 TP/SL 触发单、保本移位、快照上报
+        照常——与 STOP 文件（撤单＋退出进程、本机人工重启）的区别
+        见文件头 v0.1.8 注"""
+        self.state["halted"] = True
+        self._save_state()
+        try:
+            self.cancel_all_open()
+        except Exception as e:
+            log(f"暂停指令 {c['id']}：撤未成交挂单出错（标志已落盘、暂停生效）：{e}")
+        log(f"暂停指令 {c['id']}：已暂停（halt），停止新单、未成交挂单已撤")
+        return "halted"
+
+    def _exec_resume_command(self, c):
+        """执行一条远程恢复指令（v0.1.8），返回结果码 "resumed"：
+        清 state["halted"] 并落盘，主循环下一轮起恢复处理新计划
+        （halt 期间未标 handled 的计划会被继续处理）"""
+        self.state["halted"] = False
+        self._save_state()
+        log(f"恢复指令 {c['id']}：已恢复（resume），重新接受新单")
+        return "resumed"
 
     def _exec_close_command(self, c):
         """执行一条平仓指令，返回结果码。语义与 OKX 版一致：
@@ -2511,6 +2566,7 @@ class Executor:
                 "time": ts,
             })
         return {"ts": _bj_now_str(), "executor_version": VERSION,
+                "halted": bool(self.state.get("halted")),
                 "balance": balance, "positions": positions,
                 "recent_history": hist}
 
@@ -3910,12 +3966,12 @@ def _selftest_inner3():
             return orig_replace(src, dst)
         try:
             ex._fetch_text = lambda url: (
-                'VERSION = "0.1.8"\n# new\n' if url.endswith("gate_executor.py")
-                else "0.1.8")
+                'VERSION = "0.1.9"\n# new\n' if url.endswith("gate_executor.py")
+                else "0.1.9")
             subprocess.run = lambda *a, **k: type(
                 "R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
             os.replace = flaky
-            ex._self_update("0.1.8")
+            ex._self_update("0.1.9")
         finally:
             os.replace = orig_replace
             subprocess.run = orig_run
@@ -3963,6 +4019,76 @@ def _selftest_inner3():
         # 名义 250U ÷（0.12×10＝1.2U/张）＝208.33 → 208 张
         assert ob2[0]["size"] == 208, ob2
     T("张数换算 quanto 0.0001/10 验算", t_quanto)
+
+    # 42) v0.1.8：halt 置标志＋落 handled；重复投递不重复执行
+    def t_halt_basic():
+        fake = _FakeGateClient()
+        ex = _mk_exec(fake)
+        ex._process_commands([{"id": "H1", "action": "halt"}])
+        assert ex.state.get("halted") is True
+        assert ex.state["handled_commands"]["H1"] == "halted"
+        # 先 resume 清标志，再重投同一条 halt：已 handled 应跳过、标志不变
+        ex._process_commands([{"id": "H2", "action": "resume"}])
+        assert ex.state.get("halted") is False
+        ex._process_commands([{"id": "H1", "action": "halt"}])
+        assert ex.state.get("halted") is False, "重复投递的 halt 不许重复执行"
+    T("v0.1.8 halt 置标志/重复投递不重复执行", t_halt_basic)
+
+    # 43) v0.1.8：halt 触发未成交挂单撤销（复用急停撤单逻辑）
+    def t_halt_cancels():
+        fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
+        fake.orders[7101] = {"id": 7101, "contract": "AAA_USDT", "size": 2,
+                             "price": "95.0", "status": "open", "finish_as": "",
+                             "fill_price": "0", "left": 2, "text": "t-HX1"}
+        ex = _mk_exec(fake)
+        ex.state["placed"].append({"plan_id": "HX1", "inst": "AAA_USDT",
+                                   "ordId": 7101})
+        ex._process_commands([{"id": "H4", "action": "halt"}])
+        assert ex.state.get("halted") is True
+        assert fake.orders[7101]["status"] == "finished" \
+            and fake.orders[7101]["finish_as"] == "cancelled", fake.orders[7101]
+        assert fake.count("DELETE", "/orders/") == 1
+    T("v0.1.8 halt 撤销未成交挂单", t_halt_cancels)
+
+    # 44) v0.1.8：halted 时 tick 零下单、不标 handled；resume 后继续处理
+    def t_halt_gate():
+        fake = _FakeGateClient(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        ex._last_sync = time.time()  # 跳过喂单同步（离线自测不联网）
+        with open(ORDERS_PATH, "w", encoding="utf-8") as f:
+            json.dump([_plan(id="HG1")], f)
+        ex.state["halted"] = True
+        ex.tick()
+        assert fake.count("POST", "/orders") == 0, fake.calls
+        assert "HG1" not in ex.state["handled"], "halt 期间不许标 handled"
+        ex._process_commands([{"id": "H5", "action": "resume"}])
+        assert ex.state.get("halted") is False
+        ex.tick()
+        assert fake.count("POST", "/orders") == 1, fake.calls
+        assert ex.state["handled"].get("HG1") == "placed"
+    T("v0.1.8 halted 零下单/resume 后继续处理", t_halt_gate)
+
+    # 45) v0.1.8：resume 清标志＋落 handled
+    def t_resume_basic():
+        fake = _FakeGateClient()
+        ex = _mk_exec(fake)
+        ex.state["halted"] = True
+        ex._process_commands([{"id": "H6", "action": "resume"}])
+        assert ex.state.get("halted") is False
+        assert ex.state["handled_commands"]["H6"] == "resumed"
+    T("v0.1.8 resume 清标志", t_resume_basic)
+
+    # 46) v0.1.8：快照顶层 halted 字段与状态一致
+    def t_snap_halted():
+        fake = _FakeGateClient()
+        ex = _mk_exec(fake)
+        assert ex._collect_snapshot()["halted"] is False
+        ex._process_commands([{"id": "H7", "action": "halt"}])
+        assert ex._collect_snapshot()["halted"] is True
+        ex._process_commands([{"id": "H8", "action": "resume"}])
+        assert ex._collect_snapshot()["halted"] is False
+    T("v0.1.8 快照 halted 字段", t_snap_halted)
 
     return results
 
