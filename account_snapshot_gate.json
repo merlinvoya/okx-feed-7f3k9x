@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-03 17:00:17",
+ "ts": "2026-12-03 17:10:45",
  "executor_version": "0.1.7",
  "balance": {
   "ccy": "USDT",
-  "total": 84.514332716533,
-  "available": 36.198353128812
+  "total": 65.70811334153301,
+  "available": 36.198653353812
  },
  "positions": [
   {
@@ -13,26 +13,21 @@
    "direction": "short",
    "size": 19,
    "avg_px": 64.100315789474,
-   "upl": 5.252200000001,
+   "upl": 5.039400000001,
    "margin": 24.46055998772,
    "liq_px": 76.281,
    "stop": 66.68,
    "take_profit": 58.0
-  },
-  {
-   "symbol": "EVAAUSDT",
-   "inst_id": "EVAA_USDT",
-   "direction": "short",
-   "size": 15,
-   "avg_px": 10.1496,
-   "upl": -12.5415,
-   "margin": 30.5858196,
-   "liq_px": 11.5999,
-   "stop": null,
-   "take_profit": null
   }
  ],
  "recent_history": [
+  {
+   "symbol": "EVAAUSDT",
+   "inst_id": "EVAA_USDT",
+   "realized_pnl": -30.661641375,
+   "close_px": 12.1795,
+   "time": "2026-12-03 17:02:56"
+  },
   {
    "symbol": "PIEVERSEUSDT",
    "inst_id": "PIEVERSE_USDT",
@@ -165,13 +160,6 @@
    "realized_pnl": 14.3877948416,
    "close_px": 0.0123941,
    "time": "2026-11-15 13:49:50"
-  },
-  {
-   "symbol": "TIAUSDT",
-   "inst_id": "TIA_USDT",
-   "realized_pnl": -0.0525456,
-   "close_px": 0.3475,
-   "time": "2026-11-15 11:34:50"
   }
  ]
 }
