@@ -9,7 +9,8 @@ feed_seq_gate.txt / commands_gate.json / commands_seq_gate.txt /
 account_snapshot_gate.json / executor_version_gate.txt / gate_executor.py。
 通道协议与风控语义全部沿用 OKX 版：序号与内容绑定（"N:sha256(原文)"）、
 双源（raw.githubusercontent＋jsdelivr）同源成对、取序号大者、序号回退整轮
-忽略；只做市价即时单（_policy_skip 硬拦条件单与非市价单）；计划 id 去重；
+忽略；市价即时单与限价挂单双模式（_policy_skip 硬拦条件单与无标记单，
+v0.1.5 起）；计划 id 去重；
 state 原子落盘＋损坏隔离＋recovered_corrupt 停单；只读 GET 传输错误重试
 3 次、POST 绝不重试；日志 5MB 轮转；自测全程临时目录、绝不写真实状态路径。
 
@@ -100,6 +101,18 @@ v0.1.4（2026-12-03 深度检查，五修＋一补测，自测 41 项）：
     sl_px），巡盘距止损距离不再按原始止损误算
   - 补测：张数换算 quanto≠1 两例（0.0001→41 张、10→208 张）逐
     例验算（公式与公开接口实测规格一致、无代码改动）
+
+v0.1.5（2026-12-03，老板指令改双模式，OKX v2.0.26 同步）：
+  - _policy_skip 放开限价挂单：计划带 "limit": true（且非条件单）照常
+    下——GTC 限价单挂在计划入场价（price=入场价、tif=gtc），张数按入场
+    价折算；下单前现价只判计划生死（越过止损/止盈 → SkipPlan），不做
+    市价单的偏离暂缓
+  - 限价单挂出后先记 placed（TP/SL 单 id 为空）：成交后订单 finished
+    转 watching 时由 manage_placed 按 v0.1.3 发现 10 既有口径补挂 TP/SL
+    触发单；部分成交按比例切分风险；entry_timeout_hours（默认 4 小时）
+    未成交由 manage_placed 超时撤单——全程沿用既有状态机，无新路径
+  - 市价模式（market: true）行为不变；条件单与无 market/limit 标记的
+    计划照旧硬拦
 """
 
 import base64
@@ -122,7 +135,7 @@ BASE = "https://api.gateio.ws"
 TESTNET_BASE = "https://api-testnet.gateapi.io"  # demo=true 时走 Gate 测试网
 API_PREFIX = "/api/v4"
 SETTLE = "usdt"
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 # 主代理工作参数（与 OKX 版同一口径）：单笔保证金上限以此常量为准，
 # config 里的 max_margin_per_order_usdt 不再生效。
 WORKING_MAX_MARGIN_USDT = 50
@@ -817,7 +830,7 @@ class Executor:
                 tp_id = None
         return tp_id, sl_id
 
-    # ---- 下单：正式单（只做市价即时单，条件单在入口被 _policy_skip 拦下）----
+    # ---- 下单：正式单（市价即时/限价挂单双模式，条件单在入口被 _policy_skip 拦下）----
     def place_plan(self, o):
         # 状态曾损坏恢复 → 停下任何新单（防失忆重下），等人工换状态文件；
         # 抛 BudgetWait 让 tick 不标已处理、逐轮重试检查
@@ -844,6 +857,7 @@ class Executor:
         margin = float(o["margin_usdt"])
         entry = float(o["entry"])
         market = bool(o.get("market"))
+        limit_mode = bool(o.get("limit")) and not market  # v0.1.5：限价挂单（双模式）
         is_long = o["direction"] == "long"
 
         cap = float(WORKING_MAX_MARGIN_USDT)
@@ -891,6 +905,17 @@ class Executor:
             if dev > 0.05:
                 raise BudgetWait(f"市价单现价 {live} 相对计划入场 {entry} 偏离 {dev * 100:.2f}% > 5%，"
                                  f"暂缓下单（等清喂单或价格回归）")
+        if limit_mode:
+            # v0.1.5：限价挂单——现价仅用于判计划生死（已越过止损/止盈），
+            # 不做偏离暂缓；张数按计划入场价折算（ref_entry 保持 entry）
+            live = self.client.last_price(contract)
+            if not live:
+                raise BudgetWait(f"限价单 {o['id']}：拉不到现价，本轮不下单，下一轮重试")
+            stop_f = float(o["stop"]); tp_f = float(o["take_profit"])
+            if is_long and (live <= stop_f or live >= tp_f):
+                raise SkipPlan(f"限价单现价 {live} 已越过计划止损/止盈（stop={stop_f} tp={tp_f}），计划已失效")
+            if not is_long and (live >= stop_f or live <= tp_f):
+                raise SkipPlan(f"限价单现价 {live} 已越过计划止损/止盈（stop={stop_f} tp={tp_f}），计划已失效")
         # 张数：Gate size 为整数张，向下取整（名义÷(价格×quanto_multiplier)）
         size = int(round_step((notional / ref_entry) / quanto, 1))
         if size < min_sz:
@@ -965,8 +990,12 @@ class Executor:
                     f"status={found.get('status')}），不再重复下单，已记入跟踪")
                 return True
             # 已结束且零成交（IOC 未成交等）：视为不存在，照常往下走正常下单
-        body = {"contract": contract, "size": signed_size, "price": "0",
-                "tif": "ioc", "text": text}
+        if limit_mode:
+            body = {"contract": contract, "size": signed_size,
+                    "price": fmt_px(entry, tick), "tif": "gtc", "text": text}
+        else:
+            body = {"contract": contract, "size": signed_size, "price": "0",
+                    "tif": "ioc", "text": text}
         try:
             r = self.client.place_order(body)
         except RuntimeError as e:
@@ -977,6 +1006,22 @@ class Executor:
         if not isinstance(r, dict) or not r.get("id"):
             raise RuntimeError(f"Gate 下单响应异常：{json.dumps(r, ensure_ascii=False)[:200]}")
         filled = abs(int(r.get("size") or signed_size)) - abs(int(r.get("left") or 0))
+        if limit_mode and r.get("status") == "open":
+            # v0.1.5：限价单已挂出（零成交或部分成交）——先记 placed 跟踪，
+            # TP/SL 等订单 finished 转 watching 时由 manage_placed 补挂
+            # （v0.1.3 发现 10 同口径）；超时未成交由 manage_placed 撤单
+            entry_used = entry
+            try:
+                fp = float(r.get("fill_price") or 0)
+                if fp > 0:
+                    entry_used = fp
+            except (TypeError, ValueError):
+                pass
+            _record_placed(r["id"], size, entry_used, None, None)
+            log(f"限价挂单 {o['id']}：{contract} {o['direction']} 入场 {entry} "
+                f"止损 {o['stop']} 止盈 {tp} 张数 {size} orderId={r['id']}"
+                f"（成交后自动补挂止盈止损；{float(o.get('entry_timeout_hours', 4))}h 未成交自动撤）")
+            return True
         if filled <= 0:
             # 市价 IOC 零成交（盘口无量/被拒剩）：不标已处理，下一轮重试
             raise RuntimeError(f"市价单未成交（finish_as={r.get('finish_as')} left={r.get('left')}），下一轮重试")
@@ -1018,12 +1063,12 @@ class Executor:
 
     # ---- 主循环一轮 ----
     def _policy_skip(self, o):
-        """实盘口径（2026-12-01 用户指令，OKX 版同）：只做现价即时单——
-        条件单与非市价单不下实盘"""
+        """实盘口径（2026-12-03 用户指令改双模式，OKX 版同）：市价即时单
+        （market）与限价挂单（limit）都下；条件单与无标记计划不下实盘"""
         if o.get("kind") == "conditional":
             return "条件单不下实盘（只记试验账）"
-        if not o.get("market"):
-            return "非现价即时单（实盘只下带 market 标记的市价单）"
+        if not o.get("market") and not o.get("limit"):
+            return "无 market/limit 标记（实盘只下市价即时单与限价挂单）"
         return None
 
     def tick(self):
@@ -2756,13 +2801,15 @@ def _selftest_inner():
         assert pos[1]["trigger"]["price"] == "45.0" and pos[1]["trigger"]["rule"] == 2
     T("市价空单：负张数与触发规则镜像", t_short)
 
-    # 5) _policy_skip 口径
+    # 5) _policy_skip 口径（v0.1.5 双模式）
     def t_policy():
         ex = _mk_exec(_FakeGateClient())
         assert ex._policy_skip({"kind": "conditional", "market": True})
         assert ex._policy_skip({"market": False})
         assert ex._policy_skip({"market": True}) is None
-    T("policy 硬拦条件单与非市价单", t_policy)
+        assert ex._policy_skip({"limit": True}) is None
+        assert ex._policy_skip({"kind": "conditional", "limit": True})
+    T("policy 条件单硬拦、市价/限价放行、无标记拦截", t_policy)
 
     # 6) 余额不足：抛 InsufficientBalance 且零下单 POST
     def t_bal():
@@ -2838,6 +2885,48 @@ def _selftest_inner():
         fake.candles[-2] = {"c": "96"}
         assert ex.trigger_hit(o) is False
     T("条件单 15m 收盘触发判定", t_trigger)
+
+    # 11) v0.1.5 限价挂单全链：GTC 挂单（placed 无 TP/SL）→ 成交 finished
+    # 后 manage_placed 补挂 TP/SL 并转 watching
+    def t_limit():
+        class FakeLimit(_FakeGateClient):
+            def request(self, method, path, query="", body_obj=None, signed=True):
+                if method == "POST" and path.endswith("/orders") \
+                        and (body_obj or {}).get("tif") == "gtc":
+                    self.calls.append((method, path, query, body_obj))
+                    self.next_oid += 1
+                    o = {"id": self.next_oid, "contract": body_obj.get("contract"),
+                         "size": body_obj.get("size"), "price": body_obj.get("price", "0"),
+                         "status": "open", "finish_as": "", "fill_price": "0",
+                         "left": body_obj.get("size"), "text": body_obj.get("text", "")}
+                    self.orders[o["id"]] = o
+                    return dict(o)
+                return super().request(method, path, query, body_obj, signed)
+        fake = FakeLimit(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan(id="TL1", market=False, limit=True,
+                                   entry=95.0, stop=90.0,
+                                   take_profit=105.0)) is True
+        ob = fake.posts("/orders")
+        assert len(ob) == 1 and ob[0]["tif"] == "gtc" and ob[0]["price"] == "95.0", ob
+        assert fake.posts("/price_orders") == [], "挂单未成交时不许先挂 TP/SL"
+        p = ex.state["placed"][0]
+        assert p["sl_order_id"] is None and p["tp_order_id"] is None
+        # 模拟成交：订单 finished、仓位出现
+        oid = p["ordId"]
+        fake.orders[oid].update({"status": "finished", "finish_as": "filled",
+                                 "fill_price": "95.0", "left": 0})
+        fake._apply_fill({"contract": "AAA_USDT",
+                          "size": fake.orders[oid]["size"]}, "95.0")
+        ex.manage_placed()
+        assert ex.state["placed"] == [], ex.state["placed"]
+        assert len(ex.state["watching"]) == 1, ex.state["watching"]
+        pos = fake.posts("/price_orders")
+        assert len(pos) == 2, pos  # 成交后补挂 SL+TP
+        w = ex.state["watching"][0]
+        assert w["sl_order_id"] and w["tp_order_id"]
+    T("限价挂单：GTC 挂单→成交后补挂止盈止损转跟踪", t_limit)
     return results, T
 
 
@@ -3606,12 +3695,12 @@ def _selftest_inner3():
             return orig_replace(src, dst)
         try:
             ex._fetch_text = lambda url: (
-                'VERSION = "0.1.4"\n# new\n' if url.endswith("gate_executor.py")
-                else "0.1.4")
+                'VERSION = "0.1.6"\n# new\n' if url.endswith("gate_executor.py")
+                else "0.1.6")
             subprocess.run = lambda *a, **k: type(
                 "R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
             os.replace = flaky
-            ex._self_update("0.1.4")
+            ex._self_update("0.1.6")
         finally:
             os.replace = orig_replace
             subprocess.run = orig_run
