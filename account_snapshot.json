@@ -1,9 +1,9 @@
 {
- "ts": "2026-12-03 13:13:47",
+ "ts": "2026-12-03 13:19:38",
  "balance": {
   "ccy": "USDT",
-  "total": 237.96262420473008,
-  "available": 24.18488718511052
+  "total": 235.47277720473005,
+  "available": 62.146543750285446
  },
  "positions": [
   {
@@ -12,7 +12,7 @@
    "direction": "long",
    "size": 7.8,
    "avg_px": 3.165,
-   "upl": 1.949999999999993,
+   "upl": 0.3120000000000003,
    "margin": 49.374
   },
   {
@@ -21,7 +21,7 @@
    "direction": "short",
    "size": 31.0,
    "avg_px": 788.86,
-   "upl": 8.54360000000002,
+   "upl": 10.657799999999998,
    "margin": 48.927081127600545
   },
   {
@@ -30,17 +30,8 @@
    "direction": "long",
    "size": 3.02,
    "avg_px": 41.26,
-   "upl": 10.630400000000009,
+   "upl": 9.754600000000012,
    "margin": 24.91819232684406
-  },
-  {
-   "symbol": "SOLUSDT",
-   "inst_id": "SOL-USDT-SWAP",
-   "direction": "long",
-   "size": 3.4,
-   "avg_px": 73.36,
-   "upl": -10.267999999999986,
-   "margin": 49.810503565174926
   },
   {
    "symbol": "MUUSDT",
@@ -48,11 +39,18 @@
    "direction": "long",
    "size": 0.17,
    "avg_px": 708.24,
-   "upl": 5.706899999999989,
+   "upl": 5.108499999999992,
    "margin": 24.08016
   }
  ],
  "recent_history": [
+  {
+   "symbol": "SOLUSDT",
+   "inst_id": "SOL-USDT-SWAP",
+   "realized_pnl": -12.047855434825072,
+   "close_px": 69.91,
+   "time": "2026-12-03 13:17:39"
+  },
   {
    "symbol": "HYPEUSDT",
    "inst_id": "HYPE-USDT-SWAP",
