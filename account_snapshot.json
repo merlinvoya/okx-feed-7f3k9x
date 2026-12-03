@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-04 05:15:39",
+ "ts": "2026-12-04 05:20:58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 243.15848788749378,
-  "available": 138.56174612473004
+  "total": 230.89857714749377,
+  "available": 178.8262871474938
  },
  "positions": [
   {
@@ -13,20 +13,18 @@
    "direction": "short",
    "size": 0.45,
    "avg_px": 54489.6,
-   "upl": 10.628550000000006,
+   "upl": 3.031649999999987,
    "margin": 49.04064
-  },
-  {
-   "symbol": "ETHUSDT",
-   "inst_id": "ETH-USDT-SWAP",
-   "direction": "short",
-   "size": 1.58,
-   "avg_px": 1574.82,
-   "upl": -4.826899999999993,
-   "margin": 49.753551762763735
   }
  ],
  "recent_history": [
+  {
+   "symbol": "ETHUSDT",
+   "inst_id": "ETH-USDT-SWAP",
+   "realized_pnl": -9.624181757236263,
+   "close_px": 1634.06,
+   "time": "2026-12-04 05:20:03"
+  },
   {
    "symbol": "MUUSDT",
    "inst_id": "MU-USDT-SWAP",
