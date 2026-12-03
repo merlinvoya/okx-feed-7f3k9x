@@ -113,6 +113,17 @@ v0.1.5（2026-12-03，老板指令改双模式，OKX v2.0.26 同步）：
     未成交由 manage_placed 超时撤单——全程沿用既有状态机，无新路径
   - 市价模式（market: true）行为不变；条件单与无 market/limit 标记的
     计划照旧硬拦
+
+v0.1.6（2026-12-03，远程撤单——与 OKX v2.0.27 同步）：
+  - commands 通道新增 cancel 动作：{"id", "action": "cancel", "plan_id",
+    "symbol"}——撤该计划未成交的限价入场单、释放被占资金，结构已坏时
+    主代理可提前撤、不必等 entry_timeout_hours 4 小时超时
+  - 撤后按订单 size/left 算已成交量：零成交摘除 placed；部分成交保留
+    placed，下一轮 manage_placed 的 finished 路径转 watching 并补挂
+    TP/SL；撤单响应非订单对象抛异常、不标 handled、下轮重试（与
+    manage_placed 超时撤单同口径）；缺 plan_id 返回 skipped_no_plan、
+    无在挂单返回 cancel_no_pending（幂等）
+  - 自更新回滚测试夹具的新版本号顺延 0.1.6 → 0.1.7，避免与本版撞号
 """
 
 import base64
@@ -135,7 +146,7 @@ BASE = "https://api.gateio.ws"
 TESTNET_BASE = "https://api-testnet.gateapi.io"  # demo=true 时走 Gate 测试网
 API_PREFIX = "/api/v4"
 SETTLE = "usdt"
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 # 主代理工作参数（与 OKX 版同一口径）：单笔保证金上限以此常量为准，
 # config 里的 max_margin_per_order_usdt 不再生效。
 WORKING_MAX_MARGIN_USDT = 50
@@ -2264,7 +2275,10 @@ class Executor:
                 log(f"平仓指令 {cid} 未执行：状态曾损坏（recovered_corrupt），请人工处理")
                 return
             try:
-                outcome = self._exec_close_command(c)
+                if c.get("action") == "cancel":
+                    outcome = self._exec_cancel_command(c)
+                else:
+                    outcome = self._exec_close_command(c)
             except Exception as e:
                 # 执行异常：不标已处理，下一份指令文件到达时重试
                 self._log_throttled(f"cmd:{cid}", f"平仓指令 {cid} 执行出错：{e}，下轮重试", minutes=5)
@@ -2339,6 +2353,41 @@ class Executor:
         if not isinstance(r, dict) or not r.get("id"):
             raise RuntimeError(f"部分平下单响应异常：{json.dumps(r, ensure_ascii=False)[:160]}")
         return "closed_partial"
+
+    def _exec_cancel_command(self, c):
+        """执行一条撤单指令（v0.1.6），返回结果码。语义与 OKX 版一致：
+        action=cancel、按 plan_id 撤该计划尚未成交的限价入场单、释放
+        被占资金（结构已坏时主代理提前撤，不必等 4 小时超时）。
+        撤后查订单按 size/left 算已成交量（与 manage_placed 同口径）：
+        部分成交保留 placed（下一轮 manage_placed 的 finished 路径转
+        watching 并补挂 TP/SL），零成交摘除。撤单响应非订单对象 →
+        抛异常（调用方不标 handled、下轮重试，与 manage_placed 超时
+        撤单同口径）；缺 plan_id/无在挂单返回跳过码（幂等）"""
+        plan_id = c.get("plan_id")
+        if not plan_id:
+            return "skipped_no_plan"
+        targets = [p for p in self.state.get("placed", [])
+                   if p.get("plan_id") == plan_id]
+        if not targets:
+            return "cancel_no_pending"
+        kept_partial = False
+        for p in targets:
+            cr = self.client.cancel_order(p["ordId"])
+            if not isinstance(cr, dict):
+                raise RuntimeError(f"撤单响应非订单对象：{str(cr)[:120]}")
+            st = self.client.get_order(p["ordId"])
+            if not isinstance(st, dict):
+                raise RuntimeError(f"撤单后订单查询响应异常：{str(st)[:120]}")
+            filled = abs(int(st.get("size") or 0)) - abs(int(st.get("left") or 0))
+            if filled > 0:
+                kept_partial = True
+                log(f"撤单指令 {c['id']}：{plan_id}（{p['inst']}）已部分成交 "
+                    f"{filled} 张，保留 placed 待 manage_placed 转跟踪")
+            else:
+                self.state["placed"] = [x for x in self.state["placed"]
+                                        if x is not p]
+                log(f"撤单指令 {c['id']}：{plan_id}（{p['inst']}）未成交挂单已撤销，摘除跟踪")
+        return "cancel_partial_kept" if kept_partial else "cancelled"
 
     # ---- 账户快照上报：每 5 分钟把余额/持仓/近 20 条平仓历史 PUT 到
     # 仓库 account_snapshot_gate.json（主代理据此对账）；github_token 只
@@ -3011,6 +3060,80 @@ def _selftest_inner2():
         assert ob["size"] == -5 and ob["reduce_only"] is True, ob
         assert int(fake.positions[0]["size"]) == 5
     T("平仓指令全平/部分平/跳过口径", t_close)
+
+    # 13b) v0.1.6 cancel 撤单指令：零成交摘除/未知计划/部分成交保留/响应异常
+    def t_cancel():
+        class FakeGtc(_FakeGateClient):
+            def request(self, method, path, query="", body_obj=None, signed=True):
+                if method == "POST" and path.endswith("/orders") \
+                        and (body_obj or {}).get("tif") == "gtc":
+                    self.calls.append((method, path, query, body_obj))
+                    self.next_oid += 1
+                    o = {"id": self.next_oid, "contract": body_obj.get("contract"),
+                         "size": body_obj.get("size"), "price": body_obj.get("price", "0"),
+                         "status": "open", "finish_as": "", "fill_price": "0",
+                         "left": body_obj.get("size"), "text": body_obj.get("text", "")}
+                    self.orders[o["id"]] = o
+                    return dict(o)
+                return super().request(method, path, query, body_obj, signed)
+        # (a) open 的限价在挂单（零成交）：cancel → 条目摘除、outcome cancelled
+        fake = FakeGtc(); _cinfo(fake, "AAA_USDT")
+        fake.ticker["AAA_USDT"] = "100"
+        ex = _mk_exec(fake)
+        assert ex.place_plan(_plan(id="TX1", market=False, limit=True,
+                                   entry=95.0, stop=90.0,
+                                   take_profit=105.0)) is True
+        assert len(ex.state["placed"]) == 1
+        assert ex._exec_cancel_command({"id": "CX1", "action": "cancel",
+                                        "plan_id": "TX1",
+                                        "symbol": "AAAUSDT"}) == "cancelled"
+        assert ex.state["placed"] == [], ex.state["placed"]
+        assert fake.count("DELETE", "/orders/") == 1
+        # (b) 未知 plan → cancel_no_pending；缺 plan_id → skipped_no_plan
+        assert ex._exec_cancel_command({"id": "CX2", "action": "cancel",
+                                        "plan_id": "NOPE",
+                                        "symbol": "AAAUSDT"}) == "cancel_no_pending"
+        assert ex._exec_cancel_command({"id": "CX3", "action": "cancel",
+                                        "symbol": "AAAUSDT"}) == "skipped_no_plan"
+        # (c) 部分成交（left<size）：条目保留、outcome cancel_partial_kept
+        fake2 = FakeGtc(); _cinfo(fake2, "AAA_USDT")
+        fake2.ticker["AAA_USDT"] = "100"
+        ex2 = _mk_exec(fake2)
+        assert ex2.place_plan(_plan(id="TX2", market=False, limit=True,
+                                    entry=95.0, stop=90.0,
+                                    take_profit=105.0)) is True
+        p2 = ex2.state["placed"][0]
+        _sz = abs(int(fake2.orders[p2["ordId"]]["size"]))
+        assert _sz >= 2
+        fake2.orders[p2["ordId"]]["left"] = _sz - 1  # 已成交 1 张
+        assert ex2._exec_cancel_command({"id": "CX4", "action": "cancel",
+                                         "plan_id": "TX2",
+                                         "symbol": "AAAUSDT"}) == "cancel_partial_kept"
+        assert len(ex2.state["placed"]) == 1, "部分成交条目须保留跟踪"
+        # (d) cancel 返回非 dict → 异常；经 _process_commands 不标 handled、条目保留
+        class FakeBadCancel(_FakeGateClient):
+            def request(self, method, path, query="", body_obj=None, signed=True):
+                if method == "DELETE" and "/orders/" in path:
+                    self.calls.append((method, path, query, body_obj))
+                    return ["not-a-dict"]
+                return super().request(method, path, query, body_obj, signed)
+        fake3 = FakeBadCancel(); _cinfo(fake3, "AAA_USDT")
+        ex3 = _mk_exec(fake3)
+        ex3.state["placed"] = [{"plan_id": "TX3", "inst": "AAA_USDT",
+                                "ordId": 777001, "placed_at": 0,
+                                "timeout_hours": 4}]
+        try:
+            ex3._exec_cancel_command({"id": "CX5", "action": "cancel",
+                                      "plan_id": "TX3", "symbol": "AAAUSDT"})
+            raise AssertionError("cancel 响应非 dict 应抛异常")
+        except RuntimeError:
+            pass
+        ex3._process_commands([{"id": "CX5", "action": "cancel",
+                                "plan_id": "TX3", "symbol": "AAAUSDT"}])
+        assert "CX5" not in ex3.state["handled_commands"], \
+            ex3.state["handled_commands"]
+        assert len(ex3.state["placed"]) == 1
+    T("v0.1.6 撤单指令 cancelled/保留/跳过/异常", t_cancel)
 
     # 14) 保本移位：先建新止损、后撤旧止损；建失败旧单不动
     def t_be():
@@ -3695,12 +3818,12 @@ def _selftest_inner3():
             return orig_replace(src, dst)
         try:
             ex._fetch_text = lambda url: (
-                'VERSION = "0.1.6"\n# new\n' if url.endswith("gate_executor.py")
-                else "0.1.6")
+                'VERSION = "0.1.7"\n# new\n' if url.endswith("gate_executor.py")
+                else "0.1.7")
             subprocess.run = lambda *a, **k: type(
                 "R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
             os.replace = flaky
-            ex._self_update("0.1.6")
+            ex._self_update("0.1.7")
         finally:
             os.replace = orig_replace
             subprocess.run = orig_run
