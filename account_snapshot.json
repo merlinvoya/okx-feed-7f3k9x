@@ -1,9 +1,9 @@
 {
- "ts": "2026-12-03 13:19:38",
+ "ts": "2026-12-03 14:03:16",
  "balance": {
   "ccy": "USDT",
-  "total": 235.47277720473005,
-  "available": 62.146543750285446
+  "total": 227.88830955473006,
+  "available": 127.77105722788599
  },
  "positions": [
   {
@@ -12,17 +12,8 @@
    "direction": "long",
    "size": 7.8,
    "avg_px": 3.165,
-   "upl": 0.3120000000000003,
+   "upl": -8.89199999999999,
    "margin": 49.374
-  },
-  {
-   "symbol": "ZECUSDT",
-   "inst_id": "ZEC-USDT-SWAP",
-   "direction": "short",
-   "size": 31.0,
-   "avg_px": 788.86,
-   "upl": 10.657799999999998,
-   "margin": 48.927081127600545
   },
   {
    "symbol": "SOXLUSDT",
@@ -30,7 +21,7 @@
    "direction": "long",
    "size": 3.02,
    "avg_px": 41.26,
-   "upl": 9.754600000000012,
+   "upl": 6.644000000000009,
    "margin": 24.91819232684406
   },
   {
@@ -39,11 +30,18 @@
    "direction": "long",
    "size": 0.17,
    "avg_px": 708.24,
-   "upl": 5.108499999999992,
+   "upl": 3.969500000000004,
    "margin": 24.08016
   }
  ],
  "recent_history": [
+  {
+   "symbol": "ZECUSDT",
+   "inst_id": "ZEC-USDT-SWAP",
+   "realized_pnl": 16.59292017760054,
+   "close_px": 734.63,
+   "time": "2026-12-03 13:51:04"
+  },
   {
    "symbol": "SOLUSDT",
    "inst_id": "SOL-USDT-SWAP",
