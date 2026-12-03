@@ -1,26 +1,20 @@
 {
- "ts": "2026-12-03 20:05:34",
+ "ts": "2026-12-03 20:10:35",
  "executor_version": "0.1.7",
  "balance": {
   "ccy": "USDT",
-  "total": 70.787205181573,
-  "available": 36.198653353812
+  "total": 72.309161231573,
+  "available": 72.309161231573
  },
- "positions": [
+ "positions": [],
+ "recent_history": [
   {
    "symbol": "HYPEUSDT",
    "inst_id": "HYPE_USDT",
-   "direction": "short",
-   "size": 19,
-   "avg_px": 64.100315789474,
-   "upl": 10.102900000001,
-   "margin": 24.46285182776,
-   "liq_px": 76.282,
-   "stop": 66.68,
-   "take_profit": 58.0
-  }
- ],
- "recent_history": [
+   "realized_pnl": 11.581881037761,
+   "close_px": 57.941,
+   "time": "2026-12-03 20:08:59"
+  },
   {
    "symbol": "EVAAUSDT",
    "inst_id": "EVAA_USDT",
@@ -153,13 +147,6 @@
    "realized_pnl": 0.89250258785,
    "close_px": 1809.53,
    "time": "2026-11-16 14:19:24"
-  },
-  {
-   "symbol": "AKEUSDT",
-   "inst_id": "AKE_USDT",
-   "realized_pnl": 14.3877948416,
-   "close_px": 0.0123941,
-   "time": "2026-11-15 13:49:50"
   }
  ]
 }
