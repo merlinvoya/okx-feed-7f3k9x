@@ -1,9 +1,9 @@
 {
- "ts": "2026-12-03 20:36:57",
+ "ts": "2026-12-03 20:48:46",
  "executor_version": "0.1.7",
  "balance": {
   "ccy": "USDT",
-  "total": 92.868847431573,
+  "total": 82.690847431573,
   "available": 0.001082591573
  },
  "positions": [
@@ -13,7 +13,7 @@
    "direction": "short",
    "size": 20,
    "avg_px": 7.59138,
-   "upl": 2.6356,
+   "upl": -7.5424,
    "margin": 90.23216484,
    "liq_px": 11.5184,
    "stop": null,
