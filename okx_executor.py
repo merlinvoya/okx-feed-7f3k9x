@@ -297,6 +297,14 @@ v2.0.27（2026-12-03，远程撤单——死结构委托单不再占住资金）
     （复用 F14a 切分逻辑）；撤单成功口径与超时撤单一致（code=0 且
     data[0].sCode=0），失败抛错不标 handled、下轮重试；缺 plan_id、
     无在挂单记日志跳过并标 handled（幂等）
+
+v2.0.28（2026-12-03，撤单指令竞态修复）：
+  - _exec_cancel_command 撤前先判订单状态：state=filled 不再强撤
+    （保留 placed 交 manage_placed 转 watching，备注 already_filled）；
+    state=canceled/mmp_canceled 不再强撤（零成交当场摘除、部分成交
+    保留条目）；只有 live/partially_filled 或查不到状态才真撤。旧版
+    对已成交/已取消的单强撤必然 sCode 非 0、抛错不标 handled，指令
+    会被每轮同步反复重试报错
 """
 
 import base64
@@ -316,7 +324,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.27"
+VERSION = "2.0.28"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -2128,6 +2136,11 @@ class Executor:
         的条目保留 placed，下一轮 manage_placed 按 canceled 分支把
         已成交部分转 watching（复用 F14a 切分逻辑）；零成交的条目
         当场摘除。缺 plan_id/无在挂单返回跳过备注（已处理、幂等）。
+        v2.0.28：撤前先判订单 state——filled 不撤、保留条目交
+        manage_placed 转 watching、备注 already_filled；
+        canceled/mmp_canceled 不撤（零成交当场摘除、部分成交保留
+        条目）；仅 live/partially_filled 或查不到 state 时才真撤，
+        避免对已成交/已取消的单强撤必失败、指令永久重试。
         状态落盘沿用 _process_commands 的既有 save 时机，本方法不另存。"""
         cid = c["id"]
         plan_id = c.get("plan_id")
@@ -2140,12 +2153,34 @@ class Executor:
             log(f"撤单指令 {cid}：计划 {plan_id} 无在挂入场单，跳过（标记已处理）")
             return "skipped_no_pending"
         kept_partial = False
+        all_filled = True
         for p in targets:
             st = self.client.order_status(p["inst"], p["ordId"])
             try:
                 filled = float((st or {}).get("accFillSz") or 0)
             except (TypeError, ValueError):
                 filled = 0
+            ostate = (st or {}).get("state")
+            # v2.0.28：先判订单状态再决定是否真撤——已成交/已被撤的单
+            # 强撤必然 sCode 非 0，旧版会抛错致指令永远标不了 handled、
+            # 每轮同步反复重试报错
+            if ostate == "filled":
+                log(f"撤单指令 {cid}：{plan_id}（{p.get('leg')}）订单已成交，"
+                    f"无需撤单，保留 placed 交下一轮 manage_placed 转 watching")
+                continue
+            all_filled = False
+            if ostate in ("canceled", "mmp_canceled"):
+                if filled > 0:
+                    kept_partial = True
+                    log(f"撤单指令 {cid}：{plan_id}（{p.get('leg')}）订单已取消"
+                        f"且部分成交 {filled} 张，保留 placed 交下一轮 "
+                        f"manage_placed 按 canceled 分支转 watching")
+                else:
+                    self.state["placed"] = [x for x in self.state.get("placed", [])
+                                            if x is not p]
+                    log(f"撤单指令 {cid}：{plan_id}（{p.get('leg')}）订单已取消"
+                        f"且零成交，摘除跟踪")
+                continue
             cr = self.client.cancel_order(p["inst"], p["ordId"])
             if not (isinstance(cr, dict) and cr.get("code") == "0"
                     and (cr.get("data") or [{}])[0].get("sCode") == "0"):
@@ -2161,6 +2196,8 @@ class Executor:
                 self.state["placed"] = [x for x in self.state.get("placed", [])
                                         if x is not p]
                 log(f"已撤单 {cid}：{plan_id}（{p.get('leg')}）未成交挂单已撤销，摘除跟踪")
+        if all_filled:
+            return "already_filled"
         return "cancelled_partial_kept" if kept_partial else "cancelled"
 
     def _self_update(self, new_version):
@@ -3292,15 +3329,16 @@ def _selftest_inner():
     # 假客户端：order_status 报可控 accFillSz、cancel_order 报可控 sCode
     # 并计数撤单调用（密封口径同全段：假传输＋临时状态路径）
     class FakeCancelCmd(Fake):
-        def __init__(self, cfg, fill="0", scode="0"):
+        def __init__(self, cfg, fill="0", scode="0", ostate="live"):
             super().__init__(cfg)
             self._fill = fill
             self._scode = scode
+            self._ostate = ostate
             self.cancel_calls = 0
         def request(self, method, path, body_obj=None, signed=True):
             if method == "GET" and "trade/order?" in path:
                 calls.append((method, path, body_obj))
-                return {"code": "0", "data": [{"state": "live", "accFillSz": self._fill}]}
+                return {"code": "0", "data": [{"state": self._ostate, "accFillSz": self._fill}]}
             if "cancel-order" in path:
                 calls.append((method, path, body_obj))
                 self.cancel_calls += 1
@@ -3353,6 +3391,28 @@ def _selftest_inner():
     eX5._process_commands([{"id": "CXL-5", "action": "cancel", "symbol": "NESUSDT"}])
     assert eX5.state["handled_commands"].get("CXL-5") == "skipped_no_plan_id"
     assert fc5.cancel_calls == 0
+    # (f) v2.0.28：订单已成交（state=filled）→ 不强撤、标 handled
+    # （备注 already_filled）、条目保留交 manage_placed 转 watching
+    fc6 = FakeCancelCmd(cfg, fill="5", ostate="filled")
+    eX6 = fresh_exec(fc6)
+    eX6.state["placed"] = [dict(_pcxl)]
+    eX6._process_commands([{"id": "CXL-6", "action": "cancel",
+                            "plan_id": "PCXL1", "symbol": "NESUSDT"}])
+    assert eX6.state["handled_commands"].get("CXL-6") == "already_filled", \
+        eX6.state["handled_commands"]
+    assert fc6.cancel_calls == 0, fc6.cancel_calls
+    assert len(eX6.state["placed"]) == 1, "已成交条目须保留跟踪"
+    # (g) v2.0.28：订单已被撤（state=canceled）且零成交 → 不强撤、
+    # 标 handled、条目当场摘除
+    fc7 = FakeCancelCmd(cfg, fill="0", ostate="canceled")
+    eX7 = fresh_exec(fc7)
+    eX7.state["placed"] = [dict(_pcxl)]
+    eX7._process_commands([{"id": "CXL-7", "action": "cancel",
+                            "plan_id": "PCXL1", "symbol": "NESUSDT"}])
+    assert eX7.state["handled_commands"].get("CXL-7") == "cancelled", \
+        eX7.state["handled_commands"]
+    assert fc7.cancel_calls == 0, fc7.cancel_calls
+    assert eX7.state["placed"] == [], eX7.state["placed"]
 
     # ---- v2.0.19 账户快照上报（mock HTTP 层：FakeSnap 管 OKX、_gh_http 替身管 GitHub）----
     class FakeSnap(Fake):
@@ -3583,7 +3643,7 @@ def _selftest_inner():
         globals()["ORDERS_PATH"], globals()["COMMANDS_PATH"] = _saved_op3, _saved_cp3
         globals()["NTFY_SECRET_PATH"] = _saved_nsp
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）全部通过")
 
 
 def snapshot(client):
