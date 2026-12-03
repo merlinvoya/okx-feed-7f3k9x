@@ -1,12 +1,25 @@
 {
- "ts": "2026-12-03 09:34:34",
+ "ts": "2026-12-03 09:39:44",
  "executor_version": "0.1.5",
  "balance": {
   "ccy": "USDT",
-  "total": 91.388921568812,
-  "available": 91.388921568812
+  "total": 91.359026268813,
+  "available": 66.860294728812
  },
- "positions": [],
+ "positions": [
+  {
+   "symbol": "HYPEUSDT",
+   "inst_id": "HYPE_USDT",
+   "direction": "short",
+   "size": 19,
+   "avg_px": 64.100315789474,
+   "upl": 0.012000000001,
+   "margin": 24.46773154,
+   "liq_px": 76.285,
+   "stop": 66.68,
+   "take_profit": 58.0
+  }
+ ],
  "recent_history": [
   {
    "symbol": "PIEVERSEUSDT",
