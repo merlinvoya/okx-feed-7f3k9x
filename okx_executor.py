@@ -305,6 +305,22 @@ v2.0.28（2026-12-03，撤单指令竞态修复）：
     保留条目）；只有 live/partially_filled 或查不到状态才真撤。旧版
     对已成交/已取消的单强撤必然 sCode 非 0、抛错不标 handled，指令
     会被每轮同步反复重试报错
+
+v2.0.29（2026-12-03，远程开关 halt/resume——老板令“各个启动器给我开个手动开启关闭通道”）：
+  - commands 通道新增 halt / resume 动作：{"id", "action": "halt"}
+    （无 symbol 字段，_process_commands 在 id+symbol 校验前先分流）；
+    handled_commands 去重、dry_run 不执行不落 handled、
+    recovered_corrupt 在位时不执行，口径与 close/cancel 一致
+  - halt：state["halted"]=True 立即 save_json 落盘（进程不退出），
+    随后 cancel_all_open 撤销全部未成交挂单释放资金（撤单失败只记
+    日志不抛、标志已落盘为准），handled 备注 "halted"；resume：清
+    halted 落盘、恢复新单处理，备注 "resumed"
+  - tick 下单闸：halted 在位时跳过 orders 下单遍历——不标 handled、
+    不动 orders 文件，resume 后排队计划照常处理；喂单/指令同步、
+    仓位管理、保本移位、快照上报全部照常
+  - 账户快照顶层加 halted 字段，主代理读快照即可确认开关状态
+  - 与 STOP 文件的区别：STOP 是本机急停（撤单＋退出进程，重启须跑
+    start_termux.sh）；halt 是远程软开关（不退出进程、可远程 resume）
 """
 
 import base64
@@ -324,7 +340,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.28"
+VERSION = "2.0.29"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1026,7 +1042,15 @@ class Executor:
         # v2.0.19：账户快照上报（内部自带 5 分钟节流与 token 开关，失败不进主循环）
         self._maybe_upload_snapshot()
         orders = load_json(ORDERS_PATH, [])
-        for o in orders:
+        # v2.0.29：远程暂停（halt）在位 → 跳过本轮新单遍历：不标 handled、
+        # 不动 orders 文件，resume 后排队计划可继续处理；喂单/指令同步、
+        # 仓位管理、保本移位、快照上报全部照常（见 _exec_halt_command）
+        if self.state.get("halted"):
+            self._log_throttled("halted", "已暂停（halt），本轮跳过新单（resume 后自动恢复）", minutes=5)
+            _pending = []
+        else:
+            _pending = orders
+        for o in _pending:
             # v2.0.17（F15）：逐条校验计划结构——一条畸形数据不许打断整轮；
             # 坏条记日志跳过，有 id 的标 handled 防每轮重复刷屏
             if not isinstance(o, dict):
@@ -1948,8 +1972,10 @@ class Executor:
                 "close_px": _num(h.get("closeAvgPx")),
                 "time": t,
             })
-        return {"ts": _bj_now_str(), "balance": balance,
-                "positions": positions, "recent_history": history}
+        # v2.0.29：顶层带 halted 远程开关状态，主代理读快照即可确认
+        return {"ts": _bj_now_str(), "halted": bool(self.state.get("halted")),
+                "balance": balance, "positions": positions,
+                "recent_history": history}
 
     def _gh_http(self, method, url, token, body_obj=None):
         """GitHub API 请求（快照上报专用）：返回 (status, 解析后的 JSON 或
@@ -2033,7 +2059,9 @@ class Executor:
         全平本身幂等（已平则下轮查无持仓跳过），部分平靠 clOrdId 兜底。
         dry_run 只记日志、不执行不落 handled（同 tick 演练口径）；
         recovered_corrupt 在位时不执行（同 F2b 停单口径：状态记忆不可信时
-        不动真钱，尤其部分平重复执行会多平）。"""
+        不动真钱，尤其部分平重复执行会多平）。
+        v2.0.29 起兼管 halt/resume 远程开关指令（无 symbol 字段，见
+        _exec_halt_command / _exec_resume_command）。"""
         handled = self.state.setdefault("handled_commands", {})
         for c in cmds:
             # 畸形指令逐条校验、不堵整轮（同 F15 口径）
@@ -2041,7 +2069,14 @@ class Executor:
                 log(f"跳过畸形平仓指令（不是对象）：{str(c)[:80]}")
                 continue
             cid = c.get("id")
-            if not cid or not c.get("symbol"):
+            # v2.0.29：halt/resume 无 symbol 字段，在 id+symbol 校验前
+            # 先分流（只要求 id）；其余口径（去重、dry_run 不执行、
+            # recovered_corrupt 不执行）与 close/cancel 完全一致
+            if c.get("action") in ("halt", "resume"):
+                if not cid:
+                    log(f"跳过畸形指令（action={c.get('action')}）：缺 id")
+                    continue
+            elif not cid or not c.get("symbol"):
                 log(f"跳过畸形平仓指令 {cid or '（无 id）'}：缺 id/symbol")
                 continue
             if cid in handled:
@@ -2053,7 +2088,11 @@ class Executor:
                 self._log_throttled("cmdrc", "状态文件曾损坏（recovered_corrupt），平仓指令暂不执行，等待人工处理", minutes=30)
                 return
             try:
-                if c.get("action") == "cancel":
+                if c.get("action") == "halt":
+                    note = self._exec_halt_command(c)
+                elif c.get("action") == "resume":
+                    note = self._exec_resume_command(c)
+                elif c.get("action") == "cancel":
                     note = self._exec_cancel_command(c)
                 else:
                     note = self._exec_close_command(c)
@@ -2199,6 +2238,39 @@ class Executor:
         if all_filled:
             return "already_filled"
         return "cancelled_partial_kept" if kept_partial else "cancelled"
+
+    def _exec_halt_command(self, c):
+        """执行一条远程暂停指令（v2.0.29），返回 handled 备注 "halted"。
+        指令：{"id", "action": "halt"}（无 symbol）。语义：先置
+        state["halted"]=True 并立即 save_json 落盘（标志落盘为准、
+        进程不退出），随后 cancel_all_open 撤销全部未成交挂单释放
+        资金——撤单失败只记日志不抛（cancel_all_open 内部已逐单
+        兜底，这里再兜一层），不许打断暂停生效。tick 见 halted 只
+        跳过新单遍历（不标 handled、不动作废）；在场仓位、已挂
+        TP/SL、保本移位、快照上报全部不受影响。与 STOP 文件的区别：
+        STOP 是本机急停（撤单＋退出进程）；halt 不退出、可远程 resume。"""
+        cid = c["id"]
+        self.state["halted"] = True
+        save_json(STATE_PATH, self.state)
+        log(f"远程暂停（halt）{cid}：已停止新单，正在撤销全部未成交挂单"
+            f"（在场仓位与止盈止损照常，进程不退出）")
+        try:
+            self.cancel_all_open()
+        except Exception as e:
+            log(f"halt 撤单环节出错（暂停标志已落盘、继续运行）：{e}")
+        return "halted"
+
+    def _exec_resume_command(self, c):
+        """执行一条远程恢复指令（v2.0.29），返回 handled 备注 "resumed"。
+        指令：{"id", "action": "resume"}（无 symbol）。清
+        state["halted"] 并立即落盘；tick 下一轮起恢复处理 orders
+        新单——halt 期间跳过的计划未标 handled、未被作废，会按原样
+        继续处理。"""
+        cid = c["id"]
+        self.state["halted"] = False
+        save_json(STATE_PATH, self.state)
+        log(f"远程恢复（resume）{cid}：暂停已解除，新单处理恢复")
+        return "resumed"
 
     def _self_update(self, new_version):
         """下载新版脚本 → 编译＋自测校验 → 换文件（不留旧版）→ 重启生效；不过校验继续跑旧版"""
@@ -3643,7 +3715,57 @@ def _selftest_inner():
         globals()["ORDERS_PATH"], globals()["COMMANDS_PATH"] = _saved_op3, _saved_cp3
         globals()["NTFY_SECRET_PATH"] = _saved_nsp
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）全部通过")
+    # ================= v2.0.29 halt/resume 远程开关 =================
+    # halt 指令无 symbol 字段：经 _process_commands 应置 halted、标
+    # handled="halted"，并调 cancel_all_open 撤掉在挂未成交单；
+    # 重复投递不重复执行；resume 清标志、标 handled="resumed"
+    fcH = FakeCancelCmd(cfg, fill="0", scode="0")
+    eH1 = fresh_exec(fcH)
+    eH1.state["placed"] = [dict(_pcxl)]
+    eH1._process_commands([{"id": "HALT-1", "action": "halt"}])
+    assert eH1.state.get("halted") is True, eH1.state
+    assert eH1.state["handled_commands"].get("HALT-1") == "halted", \
+        eH1.state["handled_commands"]
+    assert fcH.cancel_calls == 1, "halt 应撤销未成交挂单（cancel_all_open）"
+    eH1._process_commands([{"id": "HALT-1", "action": "halt"}])
+    assert fcH.cancel_calls == 1, "已 handled 的 halt 指令不许重复执行"
+    eH1._process_commands([{"id": "RESUME-1", "action": "resume"}])
+    assert eH1.state.get("halted") is False, eH1.state
+    assert eH1.state["handled_commands"].get("RESUME-1") == "resumed", \
+        eH1.state["handled_commands"]
+    # halted 在位时 tick 跳过新单遍历：零下单、计划不标 handled；
+    # resume 后同一计划照常被处理（halt 不动 orders 文件、不标已处理）
+    _saved_opH = globals()["ORDERS_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td:
+            _opH = os.path.join(_td, "orders.json")
+            globals()["ORDERS_PATH"] = _opH
+            with open(_opH, "w", encoding="utf-8") as f:
+                json.dump([dict(plan, id="HALT-T1", market=True)], f)
+            eH2 = fresh_exec(Fake(cfg))
+            eH2._last_sync = time.time()
+            eH2._last_beat = time.time()
+            eH2.breakeven_enabled = False
+            eH2.state["halted"] = True
+            calls.clear()
+            eH2.tick()
+            assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], \
+                "halted 时 tick 不许发出任何下单请求"
+            assert "HALT-T1" not in eH2.state["handled"], "halt 期间计划不许标 handled"
+            eH2._process_commands([{"id": "RESUME-2", "action": "resume"}])
+            assert eH2.state.get("halted") is False
+            eH2.tick()
+            assert eH2.state["handled"].get("HALT-T1") == "placed", \
+                "resume 后 halt 期间跳过的计划应照常下单"
+    finally:
+        globals()["ORDERS_PATH"] = _saved_opH
+    # 快照 halted 字段：与 state 一致（未置位 False、置位 True）
+    eH3 = fresh_exec(FakeSnap(cfg))
+    assert eH3._collect_snapshot().get("halted") is False
+    eH3.state["halted"] = True
+    assert eH3._collect_snapshot().get("halted") is True
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）全部通过")
 
 
 def snapshot(client):
