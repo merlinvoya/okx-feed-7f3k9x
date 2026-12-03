@@ -1,12 +1,25 @@
 {
- "ts": "2026-12-03 20:31:49",
+ "ts": "2026-12-03 20:36:57",
  "executor_version": "0.1.7",
  "balance": {
   "ccy": "USDT",
-  "total": 90.309161231573,
-  "available": 90.309161231573
+  "total": 92.868847431573,
+  "available": 0.001082591573
  },
- "positions": [],
+ "positions": [
+  {
+   "symbol": "EVAAUSDT",
+   "inst_id": "EVAA_USDT",
+   "direction": "short",
+   "size": 20,
+   "avg_px": 7.59138,
+   "upl": 2.6356,
+   "margin": 90.23216484,
+   "liq_px": 11.5184,
+   "stop": null,
+   "take_profit": null
+  }
+ ],
  "recent_history": [
   {
    "symbol": "HYPEUSDT",
