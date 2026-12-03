@@ -272,6 +272,18 @@ v2.0.23（2026-12-02，ntfy 推送通道——信号秒级到达的快车道）�
     行为与旧版完全一致。GitHub 轮询通道原样保留（备份＋脚本自更新），
     两通道同序号＋handled 去重，谁先到谁生效、不重复下单；dry_run 时
     订阅照常、只记日志不落文件。订阅断线 5 秒重连（节流日志）
+
+v2.0.26（2026-12-03，老板指令“完全走现价现下单白白浪费太多机会”——实盘改双模式）：
+  - _policy_skip 放开限价挂单：计划带 "limit": true（且非条件单）照常下——
+    post_only 限价挂在计划入场价、止盈止损随单 attachAlgoOrds、成交即生效；
+    挂单生命周期沿用既有 manage_placed（entry_timeout_hours 默认 4 小时未
+    成交自动撤、部分成交按比例切分风险、成交转仓位跟踪、保本移位照常接管）
+  - 下单前现价只判计划生死：现价已越过计划止损/止盈 → SkipPlan 永久跳过；
+    不做市价单的 5% 偏离暂缓（挂着等回踩/反抽正是限价模式的用途）。现价已
+    到/越过入场价（多：现价≤入场、空：现价≥入场）时改用普通限价 ordType=
+    limit 立即以不劣于入场价成交，不再用 post_only 干等
+  - 市价模式（market: true）行为不变；条件单与无 market/limit 标记的计划
+    照旧硬拦。双模式的模式选择在主代理喂单时按入场价与现价距离决定
 """
 
 import base64
@@ -291,7 +303,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.25"
+VERSION = "2.0.26"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -778,6 +790,7 @@ class Executor:
         margin = float(o["margin_usdt"])
         entry = float(o["entry"])
         market = bool(o.get("market"))  # v2.0.4：市价直下（盘外 ad-hoc 专用）
+        limit_mode = bool(o.get("limit")) and not market  # v2.0.26：限价挂单（双模式）
 
         cap = float(WORKING_MAX_MARGIN_USDT)
         if margin > cap:
@@ -829,17 +842,40 @@ class Executor:
             if dev > 0.05:
                 raise BudgetWait(f"市价单现价 {live} 相对计划入场 {entry} 偏离 {dev * 100:.2f}% > 5%，"
                                  f"暂缓下单（等清喂单或价格回归）")
+        limit_live = None
+        if limit_mode:
+            # v2.0.26：限价挂单——现价仅用于判计划生死（已越过止损/止盈），
+            # 不做市价单的偏离暂缓：挂着等价格回到入场价正是限价模式的用途；
+            # 张数按计划入场价折算（ref_entry 保持 entry），止盈止损随单
+            # attach、成交即生效，挂单超时撤单沿用 manage_placed 既有逻辑
+            limit_live = self.client.last_price(inst)
+            if not limit_live:
+                raise BudgetWait(f"限价单 {o['id']}：拉不到现价，本轮不下单，下一轮重试")
+            stop_f = float(o["stop"]); tp_f = float(o["take_profit"])
+            if is_long and (limit_live <= stop_f or limit_live >= tp_f):
+                raise SkipPlan(f"限价单现价 {limit_live} 已越过计划止损/止盈（stop={stop_f} tp={tp_f}），计划已失效")
+            if not is_long and (limit_live >= stop_f or limit_live <= tp_f):
+                raise SkipPlan(f"限价单现价 {limit_live} 已越过计划止损/止盈（stop={stop_f} tp={tp_f}），计划已失效")
         total_contracts = round_step((notional / ref_entry) / ct_val, lot)
         if total_contracts < min_sz:
             raise SkipPlan(f"名义 {notional}U 折合 {total_contracts} 张 < 最小 {min_sz} 张")
         # v1.2：不分仓，整单一次下，止盈挂 TP1（与试验结算口径一致），TP2 不用
         tp = float(o["take_profit"])
+        if market:
+            ord_type = "market"
+        elif limit_mode:
+            # v2.0.26：现价已到/越过入场价（多：现价≤入场、空：现价≥入场）
+            # → 普通限价立即以不劣于入场价成交；仍在等待侧 → post_only 挂着等
+            crossed = (limit_live <= entry) if is_long else (limit_live >= entry)
+            ord_type = "limit" if crossed else "post_only"
+        else:
+            ord_type = "post_only"
         body = {
             "instId": inst,
             "tdMode": "isolated",
             "side": side,
             "posSide": pos_side,
-            "ordType": "market" if market else "post_only",
+            "ordType": ord_type,
             "sz": f"{total_contracts:g}",
             # OKX 的 clOrdId 只许字母数字，连字符会报 51000 Parameter clOrdId error
             "clOrdId": _clordid_for(o["id"]),
@@ -940,11 +976,12 @@ class Executor:
 
     # ---- 主循环一轮 ----
     def _policy_skip(self, o):
-        """实盘口径（2026-12-01 用户指令）：只做现价即时单——条件单与非市价单不下实盘"""
+        """实盘口径（2026-12-03 用户指令改双模式）：市价即时单（market）与
+        限价挂单（limit）都下；条件单与无 market/limit 标记的计划不下实盘"""
         if o.get("kind") == "conditional":
             return "条件单不下实盘（只记试验账）"
-        if not o.get("market"):
-            return "非现价即时单（实盘只下带 market 标记的市价单）"
+        if not o.get("market") and not o.get("limit"):
+            return "无 market/limit 标记（实盘只下市价即时单与限价挂单）"
         return None
 
     def tick(self):
@@ -2221,6 +2258,46 @@ def _selftest_inner():
     mb = mposts[0][2]
     assert mb["ordType"] == "market" and "px" not in mb, mb
     assert mb["attachAlgoOrds"][0]["tpTriggerPx"] == "0.3415", mb
+    # v2.0.26 双模式：限价挂单（假现价 0.30 在入场 0.28 的等待侧）→
+    # post_only 带 px、止盈止损随单挂、placed 带 timeout_hours
+    calls.clear()
+    lplan = dict(plan, id="T1L", limit=True, entry=0.28, stop=0.26,
+                 take_profit=0.32, take_profit2=0.34)
+    assert ex.place_plan(lplan), "限价单（等待侧）自测失败"
+    lposts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    assert len(lposts) == 1, f"限价应整单一次下，实际 {len(lposts)}"
+    lb = lposts[0][2]
+    assert lb["ordType"] == "post_only" and lb["px"] == "0.2800", lb
+    assert lb["attachAlgoOrds"][0]["slTriggerPx"] == "0.2600", lb
+    lrec = [p for p in ex.state["placed"] if p["plan_id"] == "T1L"]
+    assert lrec and lrec[0]["timeout_hours"] == 4, lrec
+    # v2.0.26：限价单现价已到/越过入场价（多单入场 0.32、假现价 0.30
+    # 在其下且未越止损 0.29）→ ordType=limit 立即以不劣于入场价成交
+    calls.clear()
+    lplan2 = dict(plan, id="T1L2", limit=True, entry=0.32, stop=0.29,
+                  take_profit=0.37, take_profit2=0.39)
+    assert ex.place_plan(lplan2), "限价单（已到价）自测失败"
+    lposts2 = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    assert len(lposts2) == 1
+    lb2 = lposts2[0][2]
+    assert lb2["ordType"] == "limit" and lb2["px"] == "0.3200", lb2
+    # v2.0.26：限价单现价已跌穿止损（入场 0.32/止损 0.305/假现价 0.30）
+    # → SkipPlan 永久跳过、不发下单请求
+    calls.clear()
+    try:
+        ex.place_plan(dict(plan, id="T1L3", limit=True, entry=0.32, stop=0.305,
+                           take_profit=0.37, take_profit2=0.39))
+        raise AssertionError("限价单现价越止损应 SkipPlan")
+    except SkipPlan:
+        pass
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], \
+        "计划已死的限价单不应发出下单请求"
+    # v2.0.26：_policy_skip 双模式口径——无标记拦、market/limit 放行、
+    # 条件单带 limit 也拦
+    assert ex._policy_skip(dict(plan, id="P1")) is not None
+    assert ex._policy_skip(dict(plan, id="P2", market=True)) is None
+    assert ex._policy_skip(dict(plan, id="P3", limit=True)) is None
+    assert ex._policy_skip(dict(plan, id="P4", limit=True, kind="conditional")) is not None
     cond = dict(plan, id="T2", kind="conditional", direction="short",
                 entry=0.01687, stop=0.01885, take_profit=0.01285, take_profit2=0.01093,
                 trigger_price=0.01687)
