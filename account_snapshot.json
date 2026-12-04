@@ -1,19 +1,28 @@
 {
- "ts": "2026-12-04 14:49:49",
+ "ts": "2026-12-04 14:54:54",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 232.8399812787827,
-  "available": 124.84005952878267
+  "total": 232.27382812878284,
+  "available": 99.75624637878266
  },
  "positions": [
+  {
+   "symbol": "EIGENUSDT",
+   "inst_id": "EIGEN-USDT-SWAP",
+   "direction": "short",
+   "size": 1425.0,
+   "avg_px": 0.0877938947368422,
+   "upl": 0.7038000000001252,
+   "margin": 25.02126
+  },
   {
    "symbol": "RIVERUSDT",
    "inst_id": "RIVER-USDT-SWAP",
    "direction": "long",
    "size": 1585.0,
    "avg_px": 0.7885,
-   "upl": 2.3933500000000003,
+   "upl": 1.1253499999999994,
    "margin": 24.99545
   },
   {
@@ -22,7 +31,7 @@
    "direction": "short",
    "size": 2.89,
    "avg_px": 0.8624,
-   "upl": 5.780000000000006,
+   "upl": 5.837800000000031,
    "margin": 49.84672
   }
  ],
