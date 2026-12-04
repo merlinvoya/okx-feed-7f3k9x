@@ -1,41 +1,37 @@
 {
- "ts": "2026-12-05 06:42:04",
+ "ts": "2026-12-05 06:47:11",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 284.9478008347701,
-  "available": 130.95106052751007
+  "total": 301.62267896477005,
+  "available": 262.25312776979206
  },
  "positions": [
-  {
-   "symbol": "STRKUSDT",
-   "inst_id": "STRK-USDT-SWAP",
-   "direction": "short",
-   "size": 7082.0,
-   "avg_px": 0.0355379610279583,
-   "upl": 28.10110000000069,
-   "margin": 50.261228408843984
-  },
   {
    "symbol": "JUPUSDT",
    "inst_id": "JUP-USDT-SWAP",
    "direction": "short",
    "size": 54.0,
    "avg_px": 0.2299,
-   "upl": 9.179999999999993,
+   "upl": 14.471999999999994,
    "margin": 24.843551194977987
+  }
+ ],
+ "recent_history": [
+  {
+   "symbol": "STRKUSDT",
+   "inst_id": "STRK-USDT-SWAP",
+   "realized_pnl": 36.64565736884466,
+   "close_px": 0.03032,
+   "time": "2026-12-05 06:46:46"
   },
   {
    "symbol": "EIGENUSDT",
    "inst_id": "EIGEN-USDT-SWAP",
-   "direction": "short",
-   "size": 1425.0,
-   "avg_px": 0.0877938947368422,
-   "upl": 16.521300000000124,
-   "margin": 25.01874070343718
-  }
- ],
- "recent_history": [
+   "realized_pnl": 19.110788803437316,
+   "close_px": 0.0743,
+   "time": "2026-12-05 06:46:32"
+  },
   {
    "symbol": "XRPUSDT",
    "inst_id": "XRP-USDT-SWAP",
@@ -161,20 +157,6 @@
    "realized_pnl": 1.6476237499999997,
    "close_px": 39.440778816199376,
    "time": "2026-11-30 22:40:11"
-  },
-  {
-   "symbol": "SOL-USD-SWAP",
-   "inst_id": "SOL-USD-SWAP",
-   "realized_pnl": -0.036923201598773,
-   "close_px": 118.94000000000004,
-   "time": "2025-04-05 20:51:25"
-  },
-  {
-   "symbol": "ETHUSDT",
-   "inst_id": "ETH-USDT-SWAP",
-   "realized_pnl": -12.53723833507483,
-   "close_px": 1854.92,
-   "time": "2025-04-01 15:21:28"
   }
  ]
 }
