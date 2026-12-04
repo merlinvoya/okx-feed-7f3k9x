@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-04 21:18:34",
+ "ts": "2026-12-04 21:24:02",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 235.25770071916122,
-  "available": 120.31767927878268
+  "total": 235.60146276916123,
+  "available": 181.41286844751008
  },
  "positions": [
   {
@@ -13,7 +13,7 @@
    "direction": "short",
    "size": 54.0,
    "avg_px": 0.2299,
-   "upl": 1.8359999999999927,
+   "upl": 2.213999999999996,
    "margin": 24.8353398
   },
   {
@@ -22,20 +22,18 @@
    "direction": "short",
    "size": 1425.0,
    "avg_px": 0.0877938947368422,
-   "upl": 1.9863000000001223,
+   "upl": 2.1288000000001266,
    "margin": 25.01045452165102
-  },
-  {
-   "symbol": "XRPUSDT",
-   "inst_id": "XRP-USDT-SWAP",
-   "direction": "short",
-   "size": 2.89,
-   "avg_px": 0.8624,
-   "upl": 11.415500000000026,
-   "margin": 49.856427118727396
   }
  ],
  "recent_history": [
+  {
+   "symbol": "XRPUSDT",
+   "inst_id": "XRP-USDT-SWAP",
+   "realized_pnl": 11.123852368727393,
+   "close_px": 0.8231,
+   "time": "2026-12-04 21:19:10"
+  },
   {
    "symbol": "RIVERUSDT",
    "inst_id": "RIVER-USDT-SWAP",
@@ -168,13 +166,6 @@
    "realized_pnl": -12.53723833507483,
    "close_px": 1854.92,
    "time": "2025-04-01 15:21:28"
-  },
-  {
-   "symbol": "ETHUSDT",
-   "inst_id": "ETH-USDT-SWAP",
-   "realized_pnl": -7.462730908253428,
-   "close_px": 1802.25,
-   "time": "2025-03-31 00:50:18"
   }
  ]
 }
