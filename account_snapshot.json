@@ -1,23 +1,20 @@
 {
- "ts": "2026-12-05 06:47:11",
+ "ts": "2026-12-05 06:52:18",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 301.62267896477005,
-  "available": 262.25312776979206
+  "total": 305.72794796477,
+  "available": 305.72794796477
  },
- "positions": [
+ "positions": [],
+ "recent_history": [
   {
    "symbol": "JUPUSDT",
    "inst_id": "JUP-USDT-SWAP",
-   "direction": "short",
-   "size": 54.0,
-   "avg_px": 0.2299,
-   "upl": 14.471999999999994,
-   "margin": 24.843551194977987
-  }
- ],
- "recent_history": [
+   "realized_pnl": 18.583547194977985,
+   "close_px": 0.1953,
+   "time": "2026-12-05 06:48:30"
+  },
   {
    "symbol": "STRKUSDT",
    "inst_id": "STRK-USDT-SWAP",
@@ -150,13 +147,6 @@
    "realized_pnl": 0.63623758,
    "close_px": 0.000826,
    "time": "2026-11-30 22:40:14"
-  },
-  {
-   "symbol": "SOXLUSDT",
-   "inst_id": "SOXL-USDT-SWAP",
-   "realized_pnl": 1.6476237499999997,
-   "close_px": 39.440778816199376,
-   "time": "2026-11-30 22:40:11"
   }
  ]
 }
