@@ -1,19 +1,28 @@
 {
- "ts": "2026-12-04 13:40:00",
+ "ts": "2026-12-04 13:45:31",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 231.2416767287827,
-  "available": 149.80561810378268
+  "total": 231.42278127878268,
+  "available": 149.8431112787827
  },
  "positions": [
+  {
+   "symbol": "RIVERUSDT",
+   "inst_id": "RIVER-USDT-SWAP",
+   "direction": "long",
+   "size": 1585.0,
+   "avg_px": 0.7885,
+   "upl": 0.7608000000000043,
+   "margin": 24.99545
+  },
   {
    "symbol": "XRPUSDT",
    "inst_id": "XRP-USDT-SWAP",
    "direction": "short",
    "size": 2.89,
    "avg_px": 0.8624,
-   "upl": 6.502500000000022,
+   "upl": 6.069000000000005,
    "margin": 49.84672
   }
  ],
