@@ -1,19 +1,28 @@
 {
- "ts": "2026-12-04 11:05:33",
+ "ts": "2026-12-04 11:10:52",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 238.5963308337827,
-  "available": 136.5627508337827
+  "total": 240.02046683378268,
+  "available": 136.63724683378268
  },
  "positions": [
+  {
+   "symbol": "PIEVERSEUSDT",
+   "inst_id": "PIEVERSE-USDT-SWAP",
+   "direction": "long",
+   "size": 9.7,
+   "avg_px": 2.56,
+   "upl": 1.387099999999998,
+   "margin": 49.664
+  },
   {
    "symbol": "XRPUSDT",
    "inst_id": "XRP-USDT-SWAP",
    "direction": "short",
    "size": 2.89,
    "avg_px": 0.8624,
-   "upl": 2.4565000000000183,
+   "upl": 2.485400000000015,
    "margin": 49.84672
   }
  ],
