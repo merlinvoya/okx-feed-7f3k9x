@@ -1,19 +1,28 @@
 {
- "ts": "2026-12-04 16:52:37",
+ "ts": "2026-12-04 16:57:44",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 236.08067015698458,
-  "available": 120.20590052878266
+  "total": 233.65319715698462,
+  "available": 95.31462752878267
  },
  "positions": [
+  {
+   "symbol": "JUPUSDT",
+   "inst_id": "JUP-USDT-SWAP",
+   "direction": "short",
+   "size": 54.0,
+   "avg_px": 0.2299,
+   "upl": 0.1080000000000031,
+   "margin": 24.8292
+  },
   {
    "symbol": "EIGENUSDT",
    "inst_id": "EIGEN-USDT-SWAP",
    "direction": "short",
    "size": 1425.0,
    "avg_px": 0.0877938947368422,
-   "upl": 3.5538000000001277,
+   "upl": 2.698800000000123,
    "margin": 25.005590759474405
   },
   {
@@ -22,7 +31,7 @@
    "direction": "short",
    "size": 2.89,
    "avg_px": 0.8624,
-   "upl": 12.455900000000007,
+   "upl": 10.808600000000029,
    "margin": 49.856427118727396
   }
  ],
