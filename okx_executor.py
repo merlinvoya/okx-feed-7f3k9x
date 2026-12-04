@@ -321,6 +321,18 @@ v2.0.29（2026-12-03，远程开关 halt/resume——老板令“各个启动器
   - 账户快照顶层加 halted 字段，主代理读快照即可确认开关状态
   - 与 STOP 文件的区别：STOP 是本机急停（撤单＋退出进程，重启须跑
     start_termux.sh）；halt 是远程软开关（不退出进程、可远程 resume）
+
+v2.0.30（2026-12-04，commands 改 ntfy 送达即执行——老板令全走 ntfy 减审批卡）：
+  - _sync_commands 新增本地落盘处理口 _process_local_commands：GitHub
+    序号落后于 ntfy 已落盘序号（或 GitHub 双源拉不到/缺序号）时，不再
+    整轮跳过，改读本地 commands.json 按 handled_commands 去重执行——
+    close/cancel/halt 指令 ntfy 送达后下一 tick 即执行，不再等主代理
+    推 GitHub 同序号触发（旧口径下平仓要等审批卡放行 GitHub 推送，
+    急跌时平仓被卡等十几分钟的风险大于双源确认的收益）
+  - 安全口径不变：ntfy 载荷 HMAC 验签＋序号闸单调递增＋handled_commands
+    id 去重＋dry_run/recovered_corrupt 拦截全保留；GitHub 通道降为备份
+    （同序号到达时 _process_commands 去重、不会重复执行）
+  - orders 本就 ntfy 送达即下单（落盘后 tick 既有路径处理），本版不动
 """
 
 import base64
@@ -340,7 +352,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.29"
+VERSION = "2.0.30"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1693,16 +1705,22 @@ class Executor:
         seq, txt = self._fetch_commands_pair()
         if txt is None:
             self._log_throttled("cmdfeed", "平仓指令同步失败：两个源都拉不到 commands.json（不影响在跑的单）", minutes=30)
+            self._process_local_commands()
             return
         state_seq = self.state.get("commands_seq")
         if seq is not None and state_seq is not None and seq < state_seq:
+            # v2.0.30：GitHub 序号落后于本地已同步序号，多为 ntfy 已先行
+            # 落盘——本地 commands.json 才是最新指令集，改走本地处理口
+            # （ntfy 送达即执行，不再等 GitHub 同序号触发）
             self._log_throttled("cmdstale",
-                                f"指令源数据过期（序号 {seq} < 已同步 {state_seq}），已忽略本轮",
+                                f"指令源序号 {seq} 落后于本地已同步 {state_seq}，改处理本地 commands.json",
                                 minutes=30)
+            self._process_local_commands()
             return
         if seq is None and state_seq is not None:
             self._log_throttled("cmdnoseq",
-                                "指令源缺序号，无法验新鲜，已忽略本轮", minutes=30)
+                                "指令源缺序号，无法验新鲜，改处理本地 commands.json", minutes=30)
+            self._process_local_commands()
             return
         try:
             data = json.loads(txt)
@@ -1725,6 +1743,25 @@ class Executor:
             self.state["commands_seq"] = seq
             save_json(STATE_PATH, self.state)
         self._process_commands(data)
+
+    def _process_local_commands(self):
+        """v2.0.30：处理已落盘的本地 commands.json（ntfy 快车道落盘口）。
+        只读本地文件、解析为数组后交 _process_commands 按 handled_commands
+        去重执行（dry_run/recovered_corrupt 拦截在 _process_commands 内，
+        与 GitHub 路径同口径）；文件不存在/格式不对只记日志、不抛。
+        GitHub 通道同序号随后到达时 _process_commands 去重，不重复执行。"""
+        try:
+            if not os.path.exists(COMMANDS_PATH):
+                return
+            with open(COMMANDS_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, list):
+                raise ValueError("commands.json 不是数组")
+        except Exception as e:
+            self._log_throttled("cmdlocalfmt", f"本地 commands.json 格式不对，已忽略：{e}", minutes=30)
+            return
+        if data:
+            self._process_commands(data)
 
     # ---- v2.0.23 ntfy 推送通道（快车道；GitHub 轮询保留作备份＋自更新） ----
     def _resolve_ntfy_secret(self):
@@ -1828,9 +1865,10 @@ class Executor:
         未启用按无序号接受（同 GitHub 侧旧格式兼容口径）。
         orders 只落 ORDERS_PATH（下单仍走 tick 既有路径，本方法不下单）；
         commands 只落 COMMANDS_PATH 与序号，绝不在订阅线程里执行平仓——
-        执行由主循环 _sync_commands 的既有路径完成：发布端两条通道同发
-        同一份指令、同序号，GitHub 侧同步到时按 handled_commands 去重
-        执行（ntfy 先到只负责让文件与序号提前到位，不改变执行归属）。
+        执行由主循环完成：v2.0.30 起 _sync_commands 在 GitHub 序号落后
+        于本地已同步序号时改读本地落盘文件按 handled_commands 去重执行
+        （ntfy 送达即执行，不再等 GitHub 同序号触发；GitHub 同步到同一
+        份指令时去重、不重复执行）。
         dry_run 只记日志、不落文件、不动 state。落盘 tmp 名带 .ntfy
         后缀，与主线程 _sync_feed 的 .tmp 错开，防两线程并发写坏文件。"""
         state_key = "feed_seq" if kind == "orders" else "commands_seq"
@@ -3396,6 +3434,32 @@ def _selftest_inner():
             assert "CLOSE-B" not in eC5.state["handled_commands"], "无序号指令在启用序号后应被忽略"
     finally:
         globals()["COMMANDS_PATH"] = _saved_cp
+
+    # ================= v2.0.30 commands ntfy 送达即执行 =================
+    # GitHub 序号落后于本地已同步序号（ntfy 已先行落盘）时，
+    # _sync_commands 改处理本地 commands.json：本地新指令照常执行、
+    # GitHub 侧的旧序号指令不被执行、close-position 恰好发一次
+    _saved_cp2 = globals()["COMMANDS_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td:
+            _cp = os.path.join(_td, "commands.json")
+            globals()["COMMANDS_PATH"] = _cp
+            _cmdL = json.dumps([{"id": "CLOSE-L1", "action": "close", "symbol": "PIEVERSEUSDT"}])
+            with open(_cp, "w", encoding="utf-8") as f:
+                f.write(_cmdL)
+            calls.clear()
+            eC6 = fresh_exec(FakeCmd(cfg, positions=_pos_pv))
+            eC6.state["commands_seq"] = 7
+            _cmap = {"commands.json": _cmdA, "commands_seq.txt": "5"}
+            eC6._fetch_url = lambda url: next((v for k, v in _cmap.items()
+                                               if url.endswith("/" + k)), None)
+            eC6._sync_commands()
+            assert eC6.state["handled_commands"].get("CLOSE-L1") == "closed_full", \
+                eC6.state.get("handled_commands")
+            assert "CLOSE-A" not in eC6.state["handled_commands"], "GitHub 旧序号指令不许被执行"
+            assert len(close_posts()) == 1, close_posts()
+    finally:
+        globals()["COMMANDS_PATH"] = _saved_cp2
 
     # ================= v2.0.27 cancel 撤单指令 =================
     # 假客户端：order_status 报可控 accFillSz、cancel_order 报可控 sCode
