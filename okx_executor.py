@@ -376,7 +376,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.31"
+VERSION = "2.0.32"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1993,6 +1993,17 @@ class Executor:
                 all_closed.append(c)
         all_closed.sort(key=lambda c: int(c[0]))
         last_ts = int(w.get("last_eval_ts") or 0)
+        # v2.0.32：武装时刻下限——只评估武装后收盘的根（根收盘时刻＝
+        # 根 ts＋900000），防新 watch 首轮回看 40 根历史误触发/误作废；
+        # armed_at 由 feed_push 发布 watch 时注入（epoch ms），缺失走旧口径
+        try:
+            _armed_at = int(w.get("armed_at") or 0)
+        except (TypeError, ValueError):
+            _armed_at = 0
+        if _armed_at:
+            _floor_ts = _armed_at - 900000
+            if _floor_ts > last_ts:
+                last_ts = _floor_ts
         start = None
         for i, c in enumerate(all_closed):
             if int(c[0]) > last_ts:
@@ -4201,6 +4212,30 @@ def _selftest_inner():
     _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     assert len(_posts) == 1 and _posts[0][2]["ordType"] == "market", _posts
     assert eW.state["watches"] == [], "触发后 watch 应出局"
+    # v2.0.32 武装时刻下限：触发根收盘时刻早于 armed_at 不许凭旧根开火，
+    # 晚于 armed_at 才照常开火（根 ts 用真实 epoch ms，收盘＝ts＋900000）
+    class FakeWatch2(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "candles" in path:
+                return {"code": "0", "data": [
+                    _wc(1700002700000, 0.295, "10", "0"),
+                    _wc(1700001800000, 0.29, "20"),
+                    _wc(1700000900000, 0.31, "10"),
+                ]}
+            if "market/ticker" in path:
+                return {"code": "0", "data": [{"last": "0.29"}]}
+            return super().request(method, path, body_obj, signed)
+    eW4 = fresh_exec(FakeWatch2(cfg))
+    eW4.state["watches"] = [dict(_w, id="W6", armed_at=1700002700001)]
+    calls.clear()
+    eW4._manage_watches()
+    assert "W6" not in eW4.state.get("watch_done", {}), eW4.state.get("watch_done")
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], calls
+    eW5 = fresh_exec(FakeWatch2(cfg))
+    eW5.state["watches"] = [dict(_w, id="W7", armed_at=1700002699999)]
+    calls.clear()
+    eW5._manage_watches()
+    assert eW5.state["watch_done"].get("W7") == "fired", eW5.state.get("watch_done")
     # 本地对账：新增、撤线摘除、终局防复活；cancel_watch 无 symbol 分流撤线
     _saved_wp = globals()["WATCH_PATH"]
     try:
@@ -4241,7 +4276,7 @@ def _selftest_inner():
     assert "watch_events" in _snap
 
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）全部通过")
 
 
 def snapshot(client):
