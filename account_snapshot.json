@@ -1,12 +1,22 @@
 {
- "ts": "2026-12-05 17:38:56",
+ "ts": "2026-12-05 17:44:19",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 286.39921981477005,
-  "available": 286.39921981477005
+  "total": 286.66766891477005,
+  "available": 236.33400891477004
  },
- "positions": [],
+ "positions": [
+  {
+   "symbol": "SOLUSDT",
+   "inst_id": "SOL-USDT-SWAP",
+   "direction": "short",
+   "size": 4.37,
+   "avg_px": 57.14,
+   "upl": 0.3933000000000149,
+   "margin": 49.94036
+  }
+ ],
  "recent_history": [
   {
    "symbol": "XRPUSDT",
