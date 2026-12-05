@@ -333,6 +333,30 @@ v2.0.30（2026-12-04，commands 改 ntfy 送达即执行——老板令全走 nt
     id 去重＋dry_run/recovered_corrupt 拦截全保留；GitHub 通道降为备份
     （同序号到达时 _process_commands 去重、不会重复执行）
   - orders 本就 ntfy 送达即下单（落盘后 tick 既有路径处理），本版不动
+
+v2.0.31（2026-12-05，机械型武装线本地盯线——决策前移：武装即预批、触发即下）：
+  - 新增 watch 通道：主代理把机械型条件单（触发/作废可由 15m 收盘价与
+    量比完全判定）在武装时过实盘筛预批，翻译为结构化 watch 计划经
+    ntfy watch 通道（kind="watch"，独立序号闸 watch_seq、落盘文件
+    watch.json）喂入；watch 只走 ntfy（时效优先，GitHub 备份通道不承载，
+    在盯覆盖由巡盘读快照 active_watches 核对）。执行器主循环每轮以
+    已收盘 15m K 线逐根评估（作废优先于触发；trigger.vol_ratio_min 为
+    强确认量比门槛——触发根量须 ≥ 此前 8 根已收盘量均值 × 门槛）
+  - 触发即按预批单市价执行（复用 place_plan 全套校验：序关系、余额
+    预检、现价偏离暂缓等）；触发时硬闸复核：halted/recovered_corrupt
+    在位不评估（不推进评估位、恢复后续评）、同 id 已 handled 不重复下、
+    过期/作废出局、可用余额不足目标保证金时按灵活口径下调（下限
+    10U，再不足记 skipped_funds 出局）；place_plan 暂缓类失败
+    （BudgetWait/InsufficientBalance）记 pending_fire，15 分钟内逐轮
+    重试、超时出局记 fire_failed；永久跳过（SkipPlan）记 skipped_plan
+  - 状态：state["watches"] 存活动 watch（last_eval_ts 逐根去重、
+    pending_fire），state["watch_done"] 记终局防落盘文件残留复活，
+    state["watch_events"] 留最近 20 条事件；watch.json 为全量武装集，
+    文件删除即撤线；commands 新增 cancel_watch 指令（{"id",
+    "action": "cancel_watch", "watch_id"}，无 symbol 字段）远程撤线
+  - 账户快照顶层加 active_watches（在盯清单）与 watch_events（最近
+    10 条），主代理据此对账与核覆盖；模糊型线（滞涨、长下影、lower
+    high 等形态判断）不走 watch——由云端钩子进区叫醒主代理裁决
 """
 
 import base64
@@ -352,7 +376,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.30"
+VERSION = "2.0.31"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -378,6 +402,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 ORDERS_PATH = os.path.join(HERE, "orders.json")
 COMMANDS_PATH = os.path.join(HERE, "commands.json")
+WATCH_PATH = os.path.join(HERE, "watch.json")  # v2.0.31：机械型武装线（watch 通道落盘口）
 GH_TOKEN_PATH = os.path.join(HERE, "github_token.txt")
 NTFY_SECRET_PATH = os.path.join(HERE, "ntfy_secret.txt")
 # v2.0.23：ntfy 推送通道（快车道）——主代理加密发布、执行器订阅秒级到达；
@@ -754,6 +779,9 @@ class Executor:
         self.state = load_json(STATE_PATH, {"handled": {}, "placed": [], "day": "", "day_maxloss": 0.0})
         self.state.setdefault("watching", [])
         self.state.setdefault("handled_commands", {})  # v2.0.18：已执行平仓指令 id（防重复平）
+        self.state.setdefault("watches", [])  # v2.0.31：活动 watch 计划（机械型武装线）
+        self.state.setdefault("watch_done", {})  # v2.0.31：watch 终局记录（防落盘文件残留复活）
+        self.state.setdefault("watch_events", [])  # v2.0.31：watch 事件流水（快照上报用）
         self._throttle = {}
         self._last_beat = 0.0
         self._last_sync = 0.0
@@ -1134,6 +1162,8 @@ class Executor:
             if not dry:
                 save_json(STATE_PATH, self.state)
         if not dry:
+            self._process_local_watches()
+            self._manage_watches()
             self.manage_placed()
             self.reconcile_positions()
             self.backfill_breakeven_fields()
@@ -1763,6 +1793,271 @@ class Executor:
         if data:
             self._process_commands(data)
 
+
+    # ---- v2.0.31 watch 通道：机械型武装线本地盯线 ----
+    @staticmethod
+    def _watch_plan_bad(w):
+        """watch 计划结构校验（同 F15 口径）：关键字段缺失/不可解析返回
+        原因字符串，合格返回 None。模糊型线不走 watch、不在此列。"""
+        if not isinstance(w, dict) or not w.get("id"):
+            return "缺 id"
+        if not w.get("symbol") or w.get("direction") not in ("long", "short"):
+            return "缺 symbol 或 direction 非法"
+        trig = w.get("trigger") or {}
+        if trig.get("kind") not in ("close_above", "close_below"):
+            return "trigger.kind 非法（只认 close_above/close_below）"
+        try:
+            float(trig.get("price"))
+        except (TypeError, ValueError):
+            return "trigger.price 不可解析"
+        void = w.get("void")
+        if void is not None:
+            if not isinstance(void, dict) or void.get("kind") not in ("close_above", "close_below"):
+                return "void.kind 非法"
+            try:
+                float(void.get("price"))
+            except (TypeError, ValueError):
+                return "void.price 不可解析"
+        od = w.get("order") or {}
+        for k in ("entry", "stop", "take_profit", "margin_usdt"):
+            try:
+                float(od.get(k))
+            except (TypeError, ValueError):
+                return f"order.{k} 不可解析"
+        return None
+
+    def _process_local_watches(self):
+        """读本地 watch.json（ntfy watch 通道落盘口）与 state["watches"]
+        对账：文件是主代理维护的全量武装集——文件有、state 无且未终局
+        → 新增；两边都有 → 以文件的计划字段为准、保留 state 的运行
+        字段（last_eval_ts/pending_fire/fire_deadline）；state 有、文件
+        无 → 主代理已撤线，摘除。文件不存在/格式不对只记日志、不抛、
+        不动现有 watches。终局 id 记在 watch_done，文件残留同 id 不许
+        复活。对账结果有变化才落盘（本方法只由 tick 在非 dry 时调用；
+        自测调用时 STATE_PATH 已重定向到临时目录）。"""
+        try:
+            if not os.path.exists(WATCH_PATH):
+                return
+            with open(WATCH_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, list):
+                raise ValueError("watch.json 不是数组")
+        except Exception as e:
+            self._log_throttled("watchfmt", f"本地 watch.json 格式不对，已忽略：{e}", minutes=30)
+            return
+        done = self.state.setdefault("watch_done", {})
+        cur = {w.get("id"): w for w in self.state.setdefault("watches", [])
+               if isinstance(w, dict) and w.get("id")}
+        want = {}
+        for w in data:
+            if not isinstance(w, dict) or not w.get("id"):
+                continue
+            if w["id"] in done:
+                continue
+            bad = self._watch_plan_bad(w)
+            if bad:
+                log(f"watch 跳过畸形计划 {w.get('id')}：{bad}")
+                continue
+            want[w["id"]] = w
+        merged = []
+        for wid, w in want.items():
+            old = cur.get(wid)
+            if old is not None:
+                nw = dict(w)
+                for k in ("last_eval_ts", "pending_fire", "fire_deadline"):
+                    if old.get(k) is not None:
+                        nw[k] = old[k]
+                merged.append(nw)
+            else:
+                merged.append(dict(w))
+                log(f"watch 新增武装 {wid}：{w.get('symbol')} {w.get('direction')} "
+                    f"触发 {json.dumps(w.get('trigger'), ensure_ascii=False)}")
+        for wid in cur:
+            if wid not in want:
+                log(f"watch {wid} 已被主代理撤线（watch.json 不再包含），摘除")
+        if merged != self.state.get("watches"):
+            self.state["watches"] = merged
+            save_json(STATE_PATH, self.state)
+
+    def _watch_event(self, w, event, detail=""):
+        ev = {"id": w.get("id"), "event": event, "ts": _bj_now_str(), "detail": detail}
+        evs = self.state.setdefault("watch_events", [])
+        evs.append(ev)
+        del evs[:-20]
+        log(f"watch {w.get('id')} 事件 {event}：{detail}")
+
+    def _watch_finish(self, w, status, detail=""):
+        """watch 出局：记终局＋事件，并从活动列表摘除（落盘由调用方负责）"""
+        self.state.setdefault("watch_done", {})[w["id"]] = status
+        self._watch_event(w, status, detail)
+        self.state["watches"] = [x for x in self.state.get("watches", [])
+                                 if x.get("id") != w["id"]]
+
+    @staticmethod
+    def _eval_watch_candles(w, closed, prev_vols=None):
+        """纯判定：closed 为待评估的已收盘 15m K 线（时间正序，OKX 原始
+        字段数组），prev_vols 为其之前已收盘根的量（供量比垫底）。逐根
+        先判作废、再判触发，返回 (结论, 命中根)，结论 ∈ "void"/
+        "trigger"/None。量比门槛 vol_ratio_min：触发根量须 ≥ 此前 8 根
+        已收盘量均值 × 门槛（无历史量时不拦）；作废不看量比。"""
+        trig = w.get("trigger") or {}
+        void = w.get("void") or {}
+        tp = trig.get("price"); tk = trig.get("kind")
+        vp = void.get("price"); vk = void.get("kind")
+        try:
+            tp = float(tp) if tp is not None else None
+            vp = float(vp) if vp is not None else None
+        except (TypeError, ValueError):
+            return None, None
+        vols = []
+        for v in (prev_vols or []):
+            try:
+                vols.append(float(v))
+            except (TypeError, ValueError):
+                pass
+        for c in closed:
+            try:
+                close = float(c[4]); vol = float(c[5])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if vp is not None and vk in ("close_above", "close_below"):
+                if (vk == "close_above" and close > vp) or (vk == "close_below" and close < vp):
+                    return "void", c
+            if tp is not None and tk in ("close_above", "close_below"):
+                hit = (tk == "close_above" and close > tp) or (tk == "close_below" and close < tp)
+                if hit:
+                    vr = trig.get("vol_ratio_min")
+                    if vr:
+                        prev = vols[-8:]
+                        if prev:
+                            avg = sum(prev) / len(prev)
+                            if avg > 0 and vol < avg * float(vr):
+                                hit = False
+                    if hit:
+                        return "trigger", c
+            vols.append(vol)
+        return None, None
+
+    def _manage_watches(self):
+        """每轮评估活动 watch（见 _manage_one_watch）；halted 在位整段
+        跳过——不推进评估位，resume 后从原根续评。状态有变化才落盘。"""
+        if self.client.dry_run or self.state.get("recovered_corrupt"):
+            return
+        if self.state.get("halted"):
+            self._log_throttled("watchhalt", "已暂停（halt），watch 盯线暂停评估（resume 后续评）", minutes=5)
+            return
+        if not self.state.get("watches"):
+            return
+        before = json.dumps([self.state.get("watches"), self.state.get("watch_done"),
+                             self.state.get("watch_events")], ensure_ascii=False, sort_keys=True)
+        for w in list(self.state.get("watches", [])):
+            try:
+                self._manage_one_watch(w)
+            except Exception as e:
+                self._log_throttled(f"watcherr:{w.get('id')}",
+                                    f"watch {w.get('id')} 评估出错：{e}（下一轮重试）", minutes=5)
+        after = json.dumps([self.state.get("watches"), self.state.get("watch_done"),
+                            self.state.get("watch_events")], ensure_ascii=False, sort_keys=True)
+        if after != before:
+            save_json(STATE_PATH, self.state)
+
+    def _manage_one_watch(self, w):
+        # 过期先判（expires_at 为带时区 ISO；解析不了忽略，同计划口径）
+        exp = w.get("expires_at")
+        if exp:
+            try:
+                exp_dt = datetime.fromisoformat(str(exp))
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.astimezone()
+                if datetime.now(timezone.utc) > exp_dt.astimezone(timezone.utc):
+                    self._watch_finish(w, "expired", f"expires_at={exp}")
+                    return
+            except ValueError:
+                log(f"警告 watch {w.get('id')}：expires_at 格式无法解析（{exp}），忽略过期检查")
+        # pending_fire：上次触发但下单暂缓，15 分钟窗口内逐轮重试
+        if w.get("pending_fire"):
+            if time.time() <= float(w.get("fire_deadline") or 0):
+                self._fire_watch(w)
+            else:
+                self._watch_finish(w, "fire_failed", "触发后下单暂缓超过 15 分钟仍未成功")
+            return
+        inst = to_inst_id(str(w.get("symbol") or ""))
+        rows = self.client.candles_15m(inst, 40)
+        all_closed = []
+        for c in rows:
+            if len(c) > 8 and c[8] == "1":
+                try:
+                    int(c[0])
+                except (TypeError, ValueError):
+                    continue
+                all_closed.append(c)
+        all_closed.sort(key=lambda c: int(c[0]))
+        last_ts = int(w.get("last_eval_ts") or 0)
+        start = None
+        for i, c in enumerate(all_closed):
+            if int(c[0]) > last_ts:
+                start = i
+                break
+        if start is None:
+            return
+        prev_vols = []
+        for c in all_closed[max(0, start - 8):start]:
+            try:
+                prev_vols.append(float(c[5]))
+            except (TypeError, ValueError, IndexError):
+                pass
+        verdict, candle = self._eval_watch_candles(w, all_closed[start:], prev_vols)
+        w["last_eval_ts"] = int(all_closed[-1][0])
+        if verdict == "void":
+            self._watch_finish(w, "void",
+                               f"15m 收盘 {candle[4]} 命中作废 {json.dumps(w.get('void'), ensure_ascii=False)}")
+        elif verdict == "trigger":
+            self._watch_event(w, "triggered",
+                              f"15m 收盘 {candle[4]} 命中触发 {json.dumps(w.get('trigger'), ensure_ascii=False)}")
+            w["pending_fire"] = True
+            w["fire_deadline"] = time.time() + 900
+            self._fire_watch(w)
+
+    def _fire_watch(self, w):
+        """按预批单市价执行（复用 place_plan 全套校验）。成功 → 出局记
+        fired；SkipPlan → 出局记 skipped_plan；暂缓类（BudgetWait/
+        InsufficientBalance）→ 保持 pending_fire 等下一轮（窗口超时由
+        _manage_one_watch 出局）；余额不足目标保证金时先按灵活口径
+        下调（下限 10U，再不足出局记 skipped_funds）。"""
+        wid = w.get("id")
+        od = w.get("order") or {}
+        if wid in self.state.get("handled", {}):
+            self._watch_finish(w, "fired", "同 id 已处理（handled 在位），不重复下")
+            return
+        margin = float(od.get("margin_usdt") or 0)
+        avail = self.client.available_usdt()
+        if avail is not None:
+            buffer_u = max(1.0, margin * 0.04)
+            if avail < margin + buffer_u:
+                margin = math.floor((avail - buffer_u) * 100) / 100.0
+                if margin < 10:
+                    self._watch_finish(w, "skipped_funds",
+                                       f"可用 {avail:.2f}U 不足，下调后保证金 {margin:.2f}U < 10U 下限")
+                    return
+                log(f"watch {wid}：可用 {avail:.2f}U 不足目标保证金，保证金下调为 {margin:.2f}U（灵活口径）")
+        o = {"id": wid, "symbol": w.get("symbol"), "direction": w.get("direction"),
+             "entry": od.get("entry"), "stop": od.get("stop"),
+             "take_profit": od.get("take_profit"), "take_profit2": od.get("take_profit2"),
+             "margin_usdt": margin, "leverage": int(od.get("leverage", 5)),
+             "market": True, "kind": "formal", "via_watch": True}
+        try:
+            placed = self.place_plan(o)
+        except SkipPlan as e:
+            self._watch_finish(w, "skipped_plan", str(e))
+            return
+        except (BudgetWait, InsufficientBalance):
+            log(f"watch {wid} 触发下单暂缓（pending_fire 窗口内逐轮重试）")
+            return
+        if placed:
+            self._watch_finish(w, "fired", f"已按预批单市价执行（保证金 {margin:.2f}U）")
+        else:
+            self._watch_finish(w, "skipped_plan", "place_plan 返回未下单")
+
     # ---- v2.0.23 ntfy 推送通道（快车道；GitHub 轮询保留作备份＋自更新） ----
     def _resolve_ntfy_secret(self):
         """推送通道主密钥来源（与 _resolve_github_token 同构）：
@@ -1853,7 +2148,7 @@ class Executor:
         except Exception:
             self._log_throttled("ntfyfmt", "ntfy 消息明文格式不对，已丢弃", minutes=30)
             return
-        if kind not in ("orders", "commands") or not isinstance(data, list):
+        if kind not in ("orders", "commands", "watch") or not isinstance(data, list):
             self._log_throttled("ntfyfmt", f"ntfy 消息 kind/data 不合法（kind={kind!r}），已丢弃", minutes=30)
             return
         self._ntfy_apply(kind, seq, data)
@@ -1871,9 +2166,10 @@ class Executor:
         份指令时去重、不重复执行）。
         dry_run 只记日志、不落文件、不动 state。落盘 tmp 名带 .ntfy
         后缀，与主线程 _sync_feed 的 .tmp 错开，防两线程并发写坏文件。"""
-        state_key = "feed_seq" if kind == "orders" else "commands_seq"
-        path = ORDERS_PATH if kind == "orders" else COMMANDS_PATH
-        label = "orders.json" if kind == "orders" else "commands.json"
+        _routes = {"orders": ("feed_seq", ORDERS_PATH, "orders.json"),
+                   "commands": ("commands_seq", COMMANDS_PATH, "commands.json"),
+                   "watch": ("watch_seq", WATCH_PATH, "watch.json")}  # v2.0.31
+        state_key, path, label = _routes[kind]
         state_seq = self.state.get(state_key)
         seq_ok = isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0
         if seq_ok and state_seq is not None and seq < state_seq:
@@ -2010,10 +2306,22 @@ class Executor:
                 "close_px": _num(h.get("closeAvgPx")),
                 "time": t,
             })
+        # v2.0.31：顶层带活动 watch 清单与最近事件，主代理据此对账核覆盖
+        active_watches = []
+        for w in self.state.get("watches", []):
+            trig = w.get("trigger") or {}
+            void = w.get("void") or {}
+            active_watches.append({"id": w.get("id"), "symbol": w.get("symbol"),
+                                   "direction": w.get("direction"),
+                                   "trigger_price": trig.get("price"),
+                                   "void_price": void.get("price"),
+                                   "expires_at": w.get("expires_at")})
+        watch_events = list(self.state.get("watch_events", []))[-10:]
         # v2.0.29：顶层带 halted 远程开关状态，主代理读快照即可确认
         return {"ts": _bj_now_str(), "halted": bool(self.state.get("halted")),
                 "balance": balance, "positions": positions,
-                "recent_history": history}
+                "recent_history": history,
+                "active_watches": active_watches, "watch_events": watch_events}
 
     def _gh_http(self, method, url, token, body_obj=None):
         """GitHub API 请求（快照上报专用）：返回 (status, 解析后的 JSON 或
@@ -2110,7 +2418,7 @@ class Executor:
             # v2.0.29：halt/resume 无 symbol 字段，在 id+symbol 校验前
             # 先分流（只要求 id）；其余口径（去重、dry_run 不执行、
             # recovered_corrupt 不执行）与 close/cancel 完全一致
-            if c.get("action") in ("halt", "resume"):
+            if c.get("action") in ("halt", "resume", "cancel_watch"):
                 if not cid:
                     log(f"跳过畸形指令（action={c.get('action')}）：缺 id")
                     continue
@@ -2130,6 +2438,8 @@ class Executor:
                     note = self._exec_halt_command(c)
                 elif c.get("action") == "resume":
                     note = self._exec_resume_command(c)
+                elif c.get("action") == "cancel_watch":
+                    note = self._exec_cancel_watch_command(c)
                 elif c.get("action") == "cancel":
                     note = self._exec_cancel_command(c)
                 else:
@@ -2202,6 +2512,23 @@ class Executor:
                 f"（fraction={frac}）ordId={d['ordId']}")
             return "closed_partial"
         raise RuntimeError(f"部分平下单被拒：{json.dumps(r, ensure_ascii=False)[:200]}")
+
+    def _exec_cancel_watch_command(self, c):
+        """远程撤线（v2.0.31）：{"id", "action": "cancel_watch",
+        "watch_id"}——把该 watch 从活动列表摘除并记终局 canceled
+        （watch_done 在位，落盘文件残留同 id 不复活）；不在活动列表
+        返回 skipped_no_watch（幂等）。状态落盘沿用 _process_commands
+        的既有 save 时机，本方法不另存。"""
+        wid = c.get("watch_id")
+        if not wid:
+            log(f"跳过撤线指令 {c.get('id')}：缺 watch_id，标记已处理")
+            return "skipped_no_watch_id"
+        for w in list(self.state.get("watches", [])):
+            if w.get("id") == wid:
+                self._watch_finish(w, "canceled", f"远程撤线指令 {c.get('id')}")
+                return "watch_canceled"
+        log(f"撤线指令 {c.get('id')}：watch {wid} 不在活动列表，跳过（标记已处理）")
+        return "skipped_no_watch"
 
     def _exec_cancel_command(self, c):
         """执行一条撤单指令（v2.0.27），返回 handled 备注。抛异常 = 本轮
@@ -3829,7 +4156,92 @@ def _selftest_inner():
     eH3.state["halted"] = True
     assert eH3._collect_snapshot().get("halted") is True
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）全部通过")
+    # ================= v2.0.31 watch 机械型武装线 =================
+    def _wc(ts, close, vol="10", confirm="1"):
+        return [str(ts), str(close), str(close), str(close), str(close),
+                str(vol), "0", "0", confirm]
+    _w = {"id": "W0", "symbol": "NESUSDT", "direction": "short",
+          "trigger": {"kind": "close_below", "price": 0.30},
+          "void": {"kind": "close_above", "price": 0.32},
+          "order": {"entry": 0.30, "stop": 0.32, "take_profit": 0.26,
+                    "take_profit2": 0.24, "margin_usdt": 25, "leverage": 5}}
+    # 纯判定：收盘跌破触发线 → trigger；作废根在前 → void 优先；
+    # 量比门槛未达不触发、达标才触发
+    _v, _c = Executor._eval_watch_candles(_w, [_wc(1, 0.31), _wc(2, 0.29)])
+    assert _v == "trigger" and _c[4] == "0.29", (_v, _c)
+    _v, _c = Executor._eval_watch_candles(_w, [_wc(1, 0.33), _wc(2, 0.29)])
+    assert _v == "void", _v
+    _wv = dict(_w, trigger={"kind": "close_below", "price": 0.30, "vol_ratio_min": 1.5})
+    _v, _c = Executor._eval_watch_candles(_wv, [_wc(1, 0.31, "10"), _wc(2, 0.29, "10")])
+    assert _v is None, _v
+    _v, _c = Executor._eval_watch_candles(_wv, [_wc(1, 0.31, "10"), _wc(2, 0.29, "20")])
+    assert _v == "trigger", _v
+    # 结构校验：合格放行、trigger.kind 非法拦下
+    assert Executor._watch_plan_bad(_w) is None
+    assert Executor._watch_plan_bad(dict(_w, trigger={"kind": "touch", "price": 0.3})) is not None
+
+    class FakeWatch(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "candles" in path:
+                # 最新在前：一根在途根 + 两根已收盘（触发根收 0.29 < 0.30、量 20）
+                return {"code": "0", "data": [
+                    _wc(3000, 0.295, "10", "0"),
+                    _wc(2000, 0.29, "20"),
+                    _wc(1000, 0.31, "10"),
+                ]}
+            if "market/ticker" in path:
+                return {"code": "0", "data": [{"last": "0.29"}]}
+            return super().request(method, path, body_obj, signed)
+    eW = fresh_exec(FakeWatch(cfg))
+    eW.state["watches"] = [dict(_w, id="W1")]
+    calls.clear()
+    eW._manage_watches()
+    assert eW.state["watch_done"].get("W1") == "fired", eW.state.get("watch_done")
+    assert eW.state["handled"].get("W1") == "placed", eW.state["handled"]
+    _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    assert len(_posts) == 1 and _posts[0][2]["ordType"] == "market", _posts
+    assert eW.state["watches"] == [], "触发后 watch 应出局"
+    # 本地对账：新增、撤线摘除、终局防复活；cancel_watch 无 symbol 分流撤线
+    _saved_wp = globals()["WATCH_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _tdw:
+            _wp = os.path.join(_tdw, "watch.json")
+            globals()["WATCH_PATH"] = _wp
+            with open(_wp, "w", encoding="utf-8") as f:
+                json.dump([dict(_w, id="W2")], f)
+            eW2 = fresh_exec(Fake(cfg))
+            eW2._process_local_watches()
+            assert [x["id"] for x in eW2.state["watches"]] == ["W2"], eW2.state["watches"]
+            with open(_wp, "w", encoding="utf-8") as f:
+                json.dump([], f)
+            eW2._process_local_watches()
+            assert eW2.state["watches"] == [], eW2.state["watches"]
+            eW2.state["watch_done"]["W3"] = "fired"
+            with open(_wp, "w", encoding="utf-8") as f:
+                json.dump([dict(_w, id="W3")], f)
+            eW2._process_local_watches()
+            assert eW2.state["watches"] == [], "终局 watch 不许被文件残留复活"
+            with open(_wp, "w", encoding="utf-8") as f:
+                json.dump([dict(_w, id="W4")], f)
+            eW2._process_local_watches()
+            assert [x["id"] for x in eW2.state["watches"]] == ["W4"]
+            eW2._process_commands([{"id": "CW-1", "action": "cancel_watch", "watch_id": "W4"}])
+            assert eW2.state["watches"] == [] and eW2.state["watch_done"].get("W4") == "canceled", eW2.state
+            assert eW2.state["handled_commands"].get("CW-1") == "watch_canceled", eW2.state["handled_commands"]
+            eW2._process_commands([{"id": "CW-2", "action": "cancel_watch", "watch_id": "NOPE"}])
+            assert eW2.state["handled_commands"].get("CW-2") == "skipped_no_watch"
+    finally:
+        globals()["WATCH_PATH"] = _saved_wp
+    # 快照带 active_watches 与 watch_events
+    eW3 = fresh_exec(FakeSnap(cfg))
+    eW3.state["watches"] = [dict(_w, id="W5")]
+    _snap = eW3._collect_snapshot()
+    assert _snap["active_watches"] and _snap["active_watches"][0]["id"] == "W5", _snap.get("active_watches")
+    assert _snap["active_watches"][0]["trigger_price"] == 0.30
+    assert "watch_events" in _snap
+
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）全部通过")
 
 
 def snapshot(client):
