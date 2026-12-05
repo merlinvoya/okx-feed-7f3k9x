@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-06 01:22:51",
+ "ts": "2026-12-06 01:28:07",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 240.92427737196223,
-  "available": 111.30728431477003
+  "total": 235.58580462196224,
+  "available": 161.07023570880096
  },
  "positions": [
   {
@@ -13,7 +13,7 @@
    "direction": "short",
    "size": 30.0,
    "avg_px": 0.0413553333333335,
-   "upl": -3.2839999999995024,
+   "upl": -4.183999999999507,
    "margin": 24.8193155
   },
   {
@@ -22,20 +22,18 @@
    "direction": "short",
    "size": 1896.0,
    "avg_px": 0.1317,
-   "upl": 5.688000000000005,
+   "upl": 3.981600000000035,
    "margin": 49.89865341316073
-  },
-  {
-   "symbol": "SOLUSDT",
-   "inst_id": "SOL-USDT-SWAP",
-   "direction": "short",
-   "size": 4.37,
-   "avg_px": 57.14,
-   "upl": 2.7968000000000024,
-   "margin": 49.93152414403094
   }
  ],
  "recent_history": [
+  {
+   "symbol": "SOLUSDT",
+   "inst_id": "SOL-USDT-SWAP",
+   "realized_pnl": -0.3022595059690626,
+   "close_px": 57.15,
+   "time": "2026-12-06 01:24:54"
+  },
   {
    "symbol": "XRPUSDT",
    "inst_id": "XRP-USDT-SWAP",
@@ -168,13 +166,6 @@
    "realized_pnl": -0.2001312500000615,
    "close_px": 0.2368,
    "time": "2026-12-02 19:03:16"
-  },
-  {
-   "symbol": "PIEVERSEUSDT",
-   "inst_id": "PIEVERSE-USDT-SWAP",
-   "realized_pnl": 20.315129053134235,
-   "close_px": 3.1192790697674417,
-   "time": "2026-12-02 14:05:21"
   }
  ],
  "active_watches": [],
