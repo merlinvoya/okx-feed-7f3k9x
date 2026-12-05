@@ -1,12 +1,22 @@
 {
- "ts": "2026-12-05 09:30:54",
+ "ts": "2026-12-05 09:36:16",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 305.72794796477,
-  "available": 305.72794796477
+  "total": 306.19287591477,
+  "available": 255.61415591477004
  },
- "positions": [],
+ "positions": [
+  {
+   "symbol": "XRPUSDT",
+   "inst_id": "XRP-USDT-SWAP",
+   "direction": "short",
+   "size": 3.47,
+   "avg_px": 0.7203,
+   "upl": 0.5552000000000159,
+   "margin": 49.98882
+  }
+ ],
  "recent_history": [
   {
    "symbol": "JUPUSDT",
