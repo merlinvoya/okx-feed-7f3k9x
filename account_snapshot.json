@@ -1,19 +1,28 @@
 {
- "ts": "2026-12-05 18:10:10",
+ "ts": "2026-12-05 18:15:28",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 285.96846891477,
-  "available": 236.33400891477004
+  "total": 286.03321731477007,
+  "available": 186.26851731477004
  },
  "positions": [
+  {
+   "symbol": "CRVUSDT",
+   "inst_id": "CRV-USDT-SWAP",
+   "direction": "short",
+   "size": 1896.0,
+   "avg_px": 0.1317,
+   "upl": 0.1896000000000317,
+   "margin": 49.94064
+  },
   {
    "symbol": "SOLUSDT",
    "inst_id": "SOL-USDT-SWAP",
    "direction": "short",
    "size": 4.37,
    "avg_px": 57.14,
-   "upl": -0.2622000000000099,
+   "upl": -0.3059000000000012,
    "margin": 49.94036
   }
  ],
