@@ -398,6 +398,16 @@ v2.0.35（2026-12-06，用户批准）：
     拦截全部 conditional 计划（标 skipped_policy），该分支永不可达；
     trigger_hit 函数保留（自测直调覆盖其判定逻辑）
 
+v2.0.37（2026-12-06，split_tp 保本已移位仓认领失败修复）：
+  - split_tp 认领旧 OCO 加 algo_id 锚点回退：保本移位后记录 sl_px
+    过期（盘口止损已改到入场价），双价认领对不上时，若记录缓存的
+    algo_id 在盘口且 tpTriggerPx／张数／posSide 与记录一致，即接受
+    为旧 OCO（新三单止损价仍取盘口实际触发价）；任一不符仍拒绝，
+    防认错单。无缓存 algo_id 时仍走原拒绝路径
+  - 保本移位成功后同步更新记录 sl_px 为新止损价，使记录与盘口保持
+    一致，防止今后其他认领路径再因过期价认不上单；_find_sl_algo_split
+    两锚（sl_px／algo_id）在此改动后仍各自正确
+
 v2.0.36（2026-12-06，用户指令——存量仓补二段止盈）：
   - commands 新增 split_tp 指令：把 v2.0.33 上线前的存量仓（双价 OCO
     algo 保护、watching 记录无 split_tp 字段）改造成分段布局——先挂
@@ -430,7 +440,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.36"
+VERSION = "2.0.37"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1798,7 +1808,10 @@ class Executor:
         （即 +1R）时，把附带止损单的触发价原子改到入场价（保本位）。
         移位走 amend-algos 原子修改，不撤单不重挂，全程无“无止损”窗口；
         修改失败（cxlOnFail 默认 false）原止损原样保留，只记节流日志、下一轮重试，
-        绝不抛错打断主循环；成功才置 breakeven_moved（幂等，后续轮次不再重复改）。
+        绝不抛错打断主循环；成功才置 breakeven_moved（幂等，后续轮次不再重复改），
+        并同步更新记录 sl_px 为新止损价（v2.0.37：原 sl_px 是移位前的计划止损，
+        不同步则后续认领路径拿过期价对不上盘口实际止损——split_tp 旧 OCO
+        双价认领即因此失败；_find_sl_algo_split 两锚在此改动后仍各自正确）。
         【决策点已结案（v2.0.25 定案）】移位成功后该仓 risk 记 0：预算口径
         保留 risk=0（止损已在入场价，_budget_used 随之释放该仓占用，预算
         风险≈0，未计滑点/跳空）；记账口径独立——reconcile_positions 了结
@@ -1855,6 +1868,7 @@ class Executor:
                 new_sl = fmt_px(entry, tick_cache[inst])
                 if self.client.amend_algo_sl(inst, algo_id, new_sl):
                     w["breakeven_moved"] = True
+                    w["sl_px"] = new_sl  # v2.0.37：记录止损价同步到盘口实际值（移位后原 sl_px 过期）
                     w["risk"] = 0  # v2.0.25 结案：预算口径保留 risk=0，记账口径独立（见本方法 docstring）
                     changed = True
                     log(f"保本移位 {w['plan_id']}：{inst} {w['direction']} 浮盈达 +1R（现价 {last}），"
@@ -2966,8 +2980,12 @@ class Executor:
         （空单 tp2 < tp1、多单 tp2 > tp1），否则拒绝、零改动。
         无 watching 记录／无仓位／找不到旧 OCO／张数拆不开二段时同样
         拒绝记日志。旧 OCO 认领复用 _find_algo 的 legacy 双价路径
-        （posSide＋张数＋sl_px/tp_px 两价全对）；新三单的止损／TP1 价
-        以旧 OCO 的实际触发价为准（不信任 watching 字段的过期值）。
+        （posSide＋张数＋sl_px/tp_px 两价全对）；v2.0.37 补 algo_id 锚点
+        回退：保本移位后记录 sl_px 过期、双价认领对不上时，若记录缓存的
+        algo_id 在盘口且 tpTriggerPx／张数／posSide 与记录一致，即接受
+        为旧 OCO（其 slTriggerPx 即盘口实际止损价）；无缓存或任一不符
+        仍拒绝。新三单的止损／TP1 价以旧 OCO 的实际触发价为准（不信任
+        watching 字段的过期值）。
         抛异常 = 本轮失败（调用方不标 handled、下轮重试），只用于传输层
         错误等未定结果；API 层拒绝走上述失败备注。"""
         cid = c["id"]
@@ -3010,6 +3028,34 @@ class Executor:
         # 查到列表后 legacy 认领与幂等比对都用同一份，不再重复查询
         algos = self.client.pending_algos(inst)
         old_aid = self._find_algo(w, set(), algos)
+        if not old_aid:
+            # v2.0.37：保本移位后记录 sl_px 过期（盘口止损已改到入场价），
+            # 双价认领对不上——回退到保本移位时缓存的 algo_id 锚点：该 algo
+            # 须在盘口、双价齐全（sl＋tp 触发价皆有）、tpTriggerPx 与记录
+            # tp_px 一致、张数与记录 sz 一致、posSide 一致，才接受为旧 OCO；
+            # 无缓存或任一不符仍拒绝，防认错别仓的单
+            _cached = w.get("algo_id")
+            if _cached:
+                for a in algos:
+                    if a.get("algoId") != _cached:
+                        continue
+                    if a.get("state") not in (None, "", "live"):
+                        break
+                    if not a.get("slTriggerPx") or not a.get("tpTriggerPx"):
+                        break
+                    if a.get("posSide") not in (None, "", w.get("pos_side"), "net"):
+                        break
+                    try:
+                        _sz_ok = abs(float(a.get("sz") or 0) - float(w.get("sz") or 0)) <= 1e-9
+                    except (TypeError, ValueError):
+                        _sz_ok = False
+                    if not _sz_ok:
+                        break
+                    if str(a.get("tpTriggerPx") or "") == str(w.get("tp_px") or ""):
+                        old_aid = _cached
+                        log(f"补二段止盈指令 {cid}：{inst} 双价认领未对上（保本已移位、"
+                            f"记录 sl_px 过期），改用缓存 algo_id {_cached} 锚定旧 OCO")
+                    break
         if not old_aid:
             log(f"补二段止盈指令 {cid}：{inst} 找不到该仓的双价 OCO algo（两价未全对或已不在盘口），"
                 f"跳过（标记已处理）")
@@ -5177,7 +5223,55 @@ def _selftest_inner():
     assert eSPe.state["handled_commands"].get("SP-E") == "skipped_no_position"
     assert [c for c in calls if c[0] == "POST"] == [], "无仓位不许发任何 POST"
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）全部通过")
+    # ================= v2.0.37 保本已移位仓 split_tp 认领 =================
+    # (e) 保本已移位场景：记录 sl_px 仍是原始 0.1394，盘口旧 OCO 止损已改到
+    # 入场价 0.1318（algo_id 已缓存）→ 双价认领对不上时改用 algo_id 锚点，
+    # split 成功且新 SL 取盘口实际价 0.1318（不是记录的 0.1394）
+    _algo_crv_oco_be = [{"algoId": "OCO1", "instId": "CRV-USDT-SWAP", "ordType": "oco",
+                         "state": "live", "posSide": "short", "sz": "1896",
+                         "slTriggerPx": "0.1318", "tpTriggerPx": "0.1135"}]
+    _w_crv_be = dict(_w_crv, algo_id="OCO1", breakeven_moved=True)
+    calls.clear()
+    _fs_f = FakeSplit(cfg, positions=_pos_crv, algos=_algo_crv_oco_be)
+    eSPf = fresh_exec(_fs_f)
+    eSPf.state["watching"] = [dict(_w_crv_be)]
+    eSPf._process_commands([{"id": "SP-F", "action": "split_tp", "symbol": "CRVUSDT", "tp2": 0.1086}])
+    assert eSPf.state["handled_commands"].get("SP-F") == "split_tp_done", eSPf.state["handled_commands"]
+    _apf = _split_bodies(_fs_f)
+    assert len(_apf) == 3, _apf
+    _byf = {}
+    for _b in _apf:
+        if _b.get("slTriggerPx"):
+            _byf["sl"] = _b
+        elif _b.get("tpTriggerPx") == "0.1135":
+            _byf["tp1"] = _b
+        elif _b.get("tpTriggerPx") == "0.1086":
+            _byf["tp2"] = _b
+    assert _byf["sl"]["slTriggerPx"] == "0.1318" and _byf["sl"]["sz"] == "1896", _apf
+    assert _byf["tp1"]["sz"] == "948" and _byf["tp2"]["sz"] == "948", _apf
+    assert _fs_f.cancel_algo_calls == [[{"instId": "CRV-USDT-SWAP", "algoId": "OCO1"}]], \
+        _fs_f.cancel_algo_calls
+    _wf = eSPf.state["watching"][0]
+    assert _wf["split_tp"] is True and _wf["tp1_sz"] == "948" and _wf["tp2_sz"] == "948" \
+        and _wf["tp2_px"] == "0.1086" and _wf["sl_sz"] == "1896", _wf
+    # (e2) 负向对照：同样保本已移位、但无缓存 algo_id → 仍拒绝、零改动、零请求
+    calls.clear()
+    _fs_g = FakeSplit(cfg, positions=_pos_crv, algos=_algo_crv_oco_be)
+    eSPg = fresh_exec(_fs_g)
+    eSPg.state["watching"] = [dict(_w_crv, breakeven_moved=True)]
+    eSPg._process_commands([{"id": "SP-G", "action": "split_tp", "symbol": "CRVUSDT", "tp2": 0.1086}])
+    assert eSPg.state["handled_commands"].get("SP-G") == "skipped_no_legacy_algo", \
+        eSPg.state["handled_commands"]
+    assert _fs_g.algo_posts == [] and _fs_g.cancel_algo_calls == [], "无缓存时不许动盘口"
+    assert "split_tp" not in eSPg.state["watching"][0], eSPg.state["watching"]
+    # (f) 保本移位成功后记录 sl_px 同步为新止损价（入场价 0.3000）
+    calls.clear()
+    eB37 = be_exec(FakeBE(cfg, last="0.33"), [dict(w_long)])
+    eB37.manage_breakeven()
+    assert eB37.state["watching"][0]["breakeven_moved"] is True
+    assert eB37.state["watching"][0]["sl_px"] == "0.3000", eB37.state["watching"]
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）全部通过")
 
 
 def snapshot(client):
