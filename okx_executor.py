@@ -357,6 +357,24 @@ v2.0.31（2026-12-05，机械型武装线本地盯线——决策前移：武装
   - 账户快照顶层加 active_watches（在盯清单）与 watch_events（最近
     10 条），主代理据此对账与核覆盖；模糊型线（滞涨、长下影、lower
     high 等形态判断）不走 watch——由云端钩子进区叫醒主代理裁决
+
+v2.0.32（2026-12-05，watch 武装时刻下限）：
+  - watch 评估加 armed_at 下限：只评估武装时刻之后收盘的 15m 根，
+    防武装前已收盘的旧根被当作触发证据（详见 _manage_one_watch 注释）
+
+v2.0.33（2026-12-06，用户批准——实盘出场改分段止盈，仅实盘执行、试验侧无关）：
+  - place_plan 附带 algo 改三单拆分（只对新计划生效，存量仓及其既有
+    algo 单不动）：止损单覆盖全仓、TP1 单挂总张数 50%、TP2 单挂余仓；
+    张数拆分按 lot 步进向下取整、TP1 不小于 minSz，余仓不足 minSz 时
+    退化为 TP1 全仓（split_tp_sizes）。TP2 价读计划 take_profit2，
+    缺失或序关系不成立时按约 3R 约定值（entry ± 3×|entry−stop|）回退
+  - 保本移位行为不变（达 +1R amend 止损触发价到入场价）：认单改走
+    _find_sl_algo_split 认 SL-only 单（锚：原始止损价 sl_px／移位后
+    缓存的 algo_id）；存量仓仍走原双价认领，一字未动
+  - TP1 部分成交后余仓止损同步：reconcile_positions 检测到分段仓
+    仓位缩量时，amend-algos（newSz）把止损单张数对齐余仓；不依赖
+    交易所自动缩量——若查得止损单已缩到余仓张数，只更新账面 sl_sz
+    不重复 amend（口径见 _sync_split_sl_sz 与自测注）
 """
 
 import base64
@@ -376,7 +394,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.32"
+VERSION = "2.0.33"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -623,6 +641,18 @@ class OkxClient:
         d = (r.get("data") or [{}])[0]
         return r.get("code") == "0" and d.get("sCode") == "0"
 
+    def amend_algo_sz(self, inst_id, algo_id, new_sz):
+        """v2.0.33：修改 algo 单张数（POST /api/v5/trade/amend-algos 的 newSz
+        参数，官方 Amend algo order 支持）。分段止盈仓位部分了结（TP1
+        成交等）后把止损单张数对齐余仓时用；只传 instId＋algoId＋newSz，
+        不动触发价、不传 cxlOnFail（默认 false，失败原单保留）。
+        成功（code=0 且 data[0].sCode=0）返回 True，其余 False"""
+        r = self.request("POST", "/api/v5/trade/amend-algos",
+                         {"instId": inst_id, "algoId": algo_id,
+                          "newSz": new_sz})
+        d = (r.get("data") or [{}])[0]
+        return r.get("code") == "0" and d.get("sCode") == "0"
+
     def close_position(self, inst_id, pos_side=None):
         """市价全平该标的仓位（POST /api/v5/trade/close-position，v2.0.18）：
         mgnMode 用现行 tdMode 口径 isolated；双向持仓模式必须带 posSide 指定
@@ -680,6 +710,29 @@ def fmt_px(value, tick):
     v = round_step(value, tick)
     dec = max(0, -Decimal(str(tick)).as_tuple().exponent)
     return f"{v:.{dec}f}"
+
+
+def split_tp_sizes(total, lot, min_sz):
+    """v2.0.33：分段止盈的张数拆分（纯函数，place_plan 与自测共用）。
+    TP1 取总张数的 50%（按 lot 步进向下取整），且不小于 min_sz；
+    余下为 TP2 余仓。余仓不足 min_sz（总数太小、单张仓、minSz 边界）
+    时退化为 TP1 全仓、TP2＝0。返回 (tp1_sz, tp2_sz)，均为 lot 的
+    整数倍。总张数本身已由调用方按 lot 取整（round_step）。"""
+    if lot <= 0:
+        lot = 1
+    units = int(round(float(total) / lot))
+    if units <= 0:
+        return float(total), 0.0
+    min_units = int(math.ceil(min_sz / lot - 1e-9))
+    if min_units < 1:
+        min_units = 1
+    tp1_units = units // 2
+    if tp1_units < min_units:
+        tp1_units = min_units
+    tp2_units = units - tp1_units
+    if tp2_units < min_units:
+        return units * lot, 0.0
+    return tp1_units * lot, tp2_units * lot
 
 
 def _ver_tuple(v):
@@ -936,8 +989,23 @@ class Executor:
         total_contracts = round_step((notional / ref_entry) / ct_val, lot)
         if total_contracts < min_sz:
             raise SkipPlan(f"名义 {notional}U 折合 {total_contracts} 张 < 最小 {min_sz} 张")
-        # v1.2：不分仓，整单一次下，止盈挂 TP1（与试验结算口径一致），TP2 不用
         tp = float(o["take_profit"])
+        # v2.0.33（2026-12-06 用户批准，仅实盘出场、只对新计划生效）：
+        # 分段止盈——入场仍整单一次下（v1.2 不分仓不变），附带 algo 改
+        # 三单拆分：止损单覆盖全仓、TP1 单挂总张数 50%、TP2 单挂余仓
+        # （拆分与退化口径见 split_tp_sizes）。TP2 价读计划 take_profit2；
+        # 缺失或序关系不成立（多单须 >TP1、空单须 <TP1）时按约 3R 约定值
+        # 回退：entry ± 3×|entry−stop|（与计划生成侧的 TP2 约定值同口径）
+        tp1_sz, tp2_sz = split_tp_sizes(total_contracts, lot, min_sz)
+        tp2 = None
+        try:
+            _t2 = float(o.get("take_profit2"))
+            if (is_long and _t2 > tp) or (not is_long and _t2 < tp):
+                tp2 = _t2
+        except (TypeError, ValueError):
+            tp2 = None
+        if tp2 is None:
+            tp2 = entry + 3.0 * (entry - float(o["stop"]))
         if market:
             ord_type = "market"
         elif limit_mode:
@@ -947,6 +1015,17 @@ class Executor:
             ord_type = "limit" if crossed else "post_only"
         else:
             ord_type = "post_only"
+        # v2.0.33：attachAlgoOrds 三单拆分——每条成交后成为独立 conditional
+        # algo 单：止损单（全仓）、TP1 单（50%）、TP2 单（余仓，退化时不挂）
+        attach = [
+            {"slTriggerPx": fmt_px(float(o["stop"]), tick), "slOrdPx": "-1",
+             "sz": f"{total_contracts:g}"},
+            {"tpTriggerPx": fmt_px(tp, tick), "tpOrdPx": "-1",
+             "sz": f"{tp1_sz:g}"},
+        ]
+        if tp2_sz > 0:
+            attach.append({"tpTriggerPx": fmt_px(tp2, tick), "tpOrdPx": "-1",
+                           "sz": f"{tp2_sz:g}"})
         body = {
             "instId": inst,
             "tdMode": "isolated",
@@ -956,12 +1035,7 @@ class Executor:
             "sz": f"{total_contracts:g}",
             # OKX 的 clOrdId 只许字母数字，连字符会报 51000 Parameter clOrdId error
             "clOrdId": _clordid_for(o["id"]),
-            "attachAlgoOrds": [{
-                "tpTriggerPx": fmt_px(tp, tick),
-                "tpOrdPx": "-1",
-                "slTriggerPx": fmt_px(float(o["stop"]), tick),
-                "slOrdPx": "-1",
-            }],
+            "attachAlgoOrds": attach,
         }
         if not market:
             body["px"] = fmt_px(entry, tick)
@@ -980,6 +1054,11 @@ class Executor:
                 "entry": entry_used, "stop": float(o["stop"]), "take_profit": tp,
                 "direction": o["direction"], "sz": sz_str,
                 "sl_px": fmt_px(float(o["stop"]), tick), "tp_px": fmt_px(tp, tick),
+                # v2.0.33：分段止盈跟踪字段——保本认 SL-only 单（_find_algo
+                # 的 split 路径）与 TP1 部分成交后止损张数同步用；
+                # sl_sz＝止损 algo 当前覆盖张数（初始＝总张数）
+                "split_tp": True, "tp1_sz": f"{tp1_sz:g}", "tp2_sz": f"{tp2_sz:g}",
+                "tp2_px": fmt_px(tp2, tick), "sl_sz": sz_str,
             })
             self.state["handled"][o["id"]] = ("placed_after_trigger"
                                               if o.get("kind") == "conditional" else "placed")
@@ -1023,7 +1102,8 @@ class Executor:
         if r.get("code") == "0" and d.get("ordId"):
             log(f"已下单 {o['id']}：{inst} {o['direction']} "
                 f"{'市价' if market else '限价'} 入场 {ref_entry} "
-                f"止损 {o['stop']} 止盈 {tp} 张数 {total_contracts} ordId={d['ordId']}")
+                f"止损 {o['stop']} 止盈 {tp} 张数 {total_contracts} ordId={d['ordId']}"
+                f"（v2.0.33 分段：TP1 {tp1_sz:g} 张／TP2 {tp2_sz:g} 张 @ {fmt_px(tp2, tick)}）")
             _record_placed(d["ordId"], f"{total_contracts:g}", ref_entry)
             return True
         log(f"下单失败 {o['id']}：{json.dumps(r, ensure_ascii=False)[:300]}")
@@ -1184,7 +1264,9 @@ class Executor:
               "pos_side": p.get("pos_side", "net"), "since": time.time(),
               "risk": risk_override if risk_override is not None else p.get("risk")}
         # v2.0.12：保本移位所需字段随仓位跟踪透传（旧状态没有就不带，移位时自动跳过）
-        for k in ("entry", "stop", "take_profit", "direction", "sz", "sl_px", "tp_px"):
+        # v2.0.33：分段止盈字段（split_tp/tp1_sz/tp2_sz/tp2_px/sl_sz）一并透传
+        for k in ("entry", "stop", "take_profit", "direction", "sz", "sl_px", "tp_px",
+                  "split_tp", "tp1_sz", "tp2_sz", "tp2_px", "sl_sz"):
             if p.get(k) is not None:
                 nw[k] = p[k]
         w.append(nw)
@@ -1296,10 +1378,13 @@ class Executor:
             if _code not in (None, "", "0"):
                 raise RuntimeError(f"仓位查询返回 code={_code}（{r.get('msg') or '无 msg'}）")
             open_pos = set()
+            pos_sz = {}
             for p in r.get("data", []):
                 try:
                     if float(p.get("pos", 0) or 0) != 0:
                         open_pos.add((p["instId"], p.get("posSide", "net")))
+                        # v2.0.33：仓位张数（绝对值）供分段仓止损张数同步比对
+                        pos_sz[(p["instId"], p.get("posSide", "net"))] = abs(float(p.get("pos", 0) or 0))
                 except (TypeError, ValueError):
                     continue
         except Exception as e:
@@ -1312,6 +1397,16 @@ class Executor:
                 keep.append(w)
             else:
                 closing.append(w)
+        # v2.0.33：仍在场的分段止盈仓位若已部分了结（TP1 成交/部分平仓），
+        # 把止损单张数同步为余仓张数（详见 _sync_split_sl_sz 的口径说明）
+        sync_changed = False
+        for w in keep:
+            try:
+                if self._sync_split_sl_sz(w, pos_sz):
+                    sync_changed = True
+            except Exception as e:
+                self._log_throttled(f"slsync:{w.get('plan_id')}",
+                                    f"止损张数同步 {w.get('plan_id')} 出错：{e}（下一轮重试）", minutes=5)
         # 同标的同方向拆单（如 HYPE 与 HYPE-B）在 OKX 端是聚合仓位、只有一笔已实现盈亏：
         # 了结记账按 (inst, pos_side) 分组、每组只计一次，否则同一笔亏损被逐条重复计入、
         # 虚增 day_realized_loss 误拦后续单（v2.0.10 修复）
@@ -1339,9 +1434,64 @@ class Executor:
             else:
                 for w in members:
                     log(f"仓位已了结 {w['plan_id']}（{w['inst']}）：实现盈亏取不到，risk=0 按 0 计，停止跟踪")
-        if len(keep) != len(watching):
+        if len(keep) != len(watching) or sync_changed:
             self.state["watching"] = keep
             save_json(STATE_PATH, self.state)
+
+    def _sync_split_sl_sz(self, w, pos_sz):
+        """v2.0.33：分段止盈仓位部分了结后，止损单张数同步为余仓张数。
+        触发条件：w 带 split_tp 标记、仓位仍在场、且实际仓位张数 <
+        止损单当前覆盖张数（w["sl_sz"]，缺省总张数）。
+        【采用口径（自测同注）】不依赖 OKX 在部分成交后自动缩量：主动
+        amend-algos（newSz）把止损单张数对齐余仓——无论交易所是否已
+        自动缩量，结果都确定。若按原覆盖张数找不到止损单、但按余仓
+        张数能找到（交易所已自动缩量），只更新账面 sl_sz、不重复 amend。
+        两路都找不到止损单 → 节流日志、下轮重试，绝不凭猜测改单。
+        TP2 单张数不做同步：其张数下单时即等于余仓；仓位因手动部分
+        平仓等原因缩得比 TP2 张数还小时，TP2 触发按交易所口径至多
+        平掉剩余仓位，不会超平。返回 True 表示账面 sl_sz 有更新。"""
+        if not w.get("split_tp"):
+            return False
+        cur = pos_sz.get((w["inst"], w.get("pos_side", "net")))
+        if cur is None:
+            cur = pos_sz.get((w["inst"], "net"))
+        if cur is None or cur <= 0:
+            return False
+        try:
+            covered = float(w.get("sl_sz") or w.get("sz") or 0)
+        except (TypeError, ValueError):
+            return False
+        if covered <= 0 or cur >= covered - 1e-9:
+            return False  # 仓位未缩到止损覆盖之下，无需同步
+        try:
+            algos = self.client.pending_algos(w["inst"])
+        except Exception as e:
+            self._log_throttled(f"slsync:{w['plan_id']}",
+                                f"止损张数同步 {w['plan_id']}：查 algo 单失败：{e}", minutes=5)
+            return False
+        aid = self._find_sl_algo_split(w, set(), algos)
+        if aid:
+            if self.client.amend_algo_sz(w["inst"], aid, f"{cur:g}"):
+                w["sl_sz"] = f"{cur:g}"
+                log(f"分段止盈 {w['plan_id']}：仓位已缩至 {cur:g} 张，"
+                    f"止损单张数 {covered:g} → {cur:g}（algoId={aid}）")
+                return True
+            self._log_throttled(f"slsync:{w['plan_id']}",
+                                f"止损张数同步 {w['plan_id']}（{w['inst']}）：amend-algos 改张数未成功，下一轮重试",
+                                minutes=5)
+            return False
+        # 按原覆盖张数没找到 → 探测交易所是否已自动缩量到余仓张数
+        aid2 = self._find_sl_algo_split(w, set(), algos, sz_override=cur)
+        if aid2:
+            w["sl_sz"] = f"{cur:g}"
+            log(f"分段止盈 {w['plan_id']}：止损单已随部分成交自动缩量至 {cur:g} 张，"
+                f"账面 sl_sz 同步（algoId={aid2}，未重复 amend）")
+            return True
+        self._log_throttled(f"slsync:{w['plan_id']}",
+                            f"止损张数同步 {w['plan_id']}（{w['inst']}）：仓位 {cur:g} 张 < 止损覆盖 "
+                            f"{covered:g} 张，但没找到对应的止损单，下一轮重试",
+                            minutes=5)
+        return False
 
     # ---- v2.0.12 保本移位 ----
     def _find_algo(self, w, claimed):
@@ -1356,6 +1506,10 @@ class Executor:
         except Exception as e:
             self._log_throttled(f"bealgo:{w['plan_id']}", f"保本移位 {w['plan_id']}：查 algo 单失败：{e}", minutes=5)
             return None
+        # v2.0.33：分段止盈仓位的止损是独立 SL-only 单（无 tpTriggerPx），
+        # 走专用认领路径；存量仓（无 split_tp 标记）仍走下方双价认领，一字不变
+        if w.get("split_tp"):
+            return self._find_sl_algo_split(w, claimed, algos)
         partial = False
         for a in algos:
             if a.get("state") not in (None, "", "live"):
@@ -1380,6 +1534,44 @@ class Executor:
             self._log_throttled(f"bepartial:{w['plan_id']}",
                                 f"保本移位 {w['plan_id']}（{w['inst']}）：有 algo 单只对上一价（两价未全对），跳过移位防认错单",
                                 minutes=5)
+        return None
+
+    def _find_sl_algo_split(self, w, claimed, algos, sz_override=None):
+        """v2.0.33：分段止盈仓位的止损单认领（SL-only algo）。
+        认领条件（从严，与 _find_algo 同口径防认错单）：待生效、未被认领、
+        posSide 一致、tpTriggerPx 为空（纯止损单）、张数＝目标张数
+        （sz_override 优先，否则取 w 的 sl_sz，缺省回总张数 sz），且满足
+        任一锚：① 止损触发价字符串＝下单时存下的 sl_px（未移保本时）；
+        ② algoId＝manage_breakeven 缓存的 w["algo_id"]（已移保本时止损价
+        已改到入场价、sl_px 不再适用，靠 id 锚）。两锚皆不中返回 None。
+        sz_override 供 reconcile 的止损张数同步探测「交易所已自动缩量」
+        情形（按余仓张数找已缩好的止损单）。"""
+        try:
+            want_sz = float(sz_override if sz_override is not None
+                            else (w.get("sl_sz") or w.get("sz") or 0))
+        except (TypeError, ValueError):
+            return None
+        if want_sz <= 0:
+            return None
+        for a in algos:
+            if a.get("state") not in (None, "", "live"):
+                continue
+            aid = a.get("algoId")
+            if not aid or aid in claimed:
+                continue
+            if a.get("posSide") not in (None, "", w.get("pos_side"), "net"):
+                continue
+            if a.get("tpTriggerPx"):
+                continue  # 只认纯止损单，带止盈价的不是本仓止损单
+            try:
+                if abs(float(a.get("sz") or 0) - want_sz) > 1e-9:
+                    continue
+            except (TypeError, ValueError):
+                continue
+            if w.get("algo_id") and aid == w["algo_id"]:
+                return aid
+            if str(a.get("slTriggerPx") or "") == str(w.get("sl_px") or ""):
+                return aid
         return None
 
     def backfill_breakeven_fields(self):
@@ -2794,7 +2986,17 @@ def _selftest_inner():
     posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     assert len(posts) == 1, f"v1.2 应整单一次下，实际 {len(posts)}"
     b0 = posts[0][2]
-    assert b0["ordType"] == "post_only" and b0["attachAlgoOrds"][0]["slTriggerPx"] == "0.2795", b0
+    # v2.0.33：attach 改三单拆分，止损价断言改为跨条目查（原 [0] 单条目双价
+    # 断言随格式变更适配，断言事实不变：止损价 0.2795 恰挂一条、全仓覆盖）
+    _sl0 = [a for a in b0["attachAlgoOrds"] if a.get("slTriggerPx")]
+    assert b0["ordType"] == "post_only" and len(_sl0) == 1 and _sl0[0]["slTriggerPx"] == "0.2795", b0
+    # v2.0.33 分段结构：总 416 张（名义 125U÷入场 0.30）→ SL 全仓 416／
+    # TP1 208（50%）／TP2 208（余仓，价取计划 take_profit2=0.3615）
+    _tp0 = {a.get("tpTriggerPx"): a for a in b0["attachAlgoOrds"] if a.get("tpTriggerPx")}
+    assert _sl0[0]["sz"] == "416" and _tp0["0.3415"]["sz"] == "208" and _tp0["0.3615"]["sz"] == "208", b0
+    _rec1 = [p for p in ex.state["placed"] if p["plan_id"] == "T1"][0]
+    assert _rec1["split_tp"] is True and _rec1["tp1_sz"] == "208" and _rec1["tp2_sz"] == "208" \
+        and _rec1["tp2_px"] == "0.3615" and _rec1["sl_sz"] == "416", _rec1
     # v2.0.4 市价直下：ordType=market、不带 px、止盈止损仍按计划绝对价挂
     calls.clear()
     mplan = dict(plan, id="T1M", market=True)
@@ -2803,7 +3005,8 @@ def _selftest_inner():
     assert len(mposts) == 1, f"市价应整单一次下，实际 {len(mposts)}"
     mb = mposts[0][2]
     assert mb["ordType"] == "market" and "px" not in mb, mb
-    assert mb["attachAlgoOrds"][0]["tpTriggerPx"] == "0.3415", mb
+    _tp1m = [a for a in mb["attachAlgoOrds"] if a.get("tpTriggerPx") == "0.3415"]
+    assert len(_tp1m) == 1, mb  # v2.0.33：TP1 价断言改为跨条目查（格式变更适配）
     # v2.0.26 双模式：限价挂单（假现价 0.30 在入场 0.28 的等待侧）→
     # post_only 带 px、止盈止损随单挂、placed 带 timeout_hours
     calls.clear()
@@ -2814,7 +3017,8 @@ def _selftest_inner():
     assert len(lposts) == 1, f"限价应整单一次下，实际 {len(lposts)}"
     lb = lposts[0][2]
     assert lb["ordType"] == "post_only" and lb["px"] == "0.2800", lb
-    assert lb["attachAlgoOrds"][0]["slTriggerPx"] == "0.2600", lb
+    _sll = [a for a in lb["attachAlgoOrds"] if a.get("slTriggerPx")]
+    assert len(_sll) == 1 and _sll[0]["slTriggerPx"] == "0.2600", lb  # v2.0.33 格式适配
     lrec = [p for p in ex.state["placed"] if p["plan_id"] == "T1L"]
     assert lrec and lrec[0]["timeout_hours"] == 4, lrec
     # v2.0.26：限价单现价已到/越过入场价（多单入场 0.32、假现价 0.30
@@ -2844,6 +3048,43 @@ def _selftest_inner():
     assert ex._policy_skip(dict(plan, id="P2", market=True)) is None
     assert ex._policy_skip(dict(plan, id="P3", limit=True)) is None
     assert ex._policy_skip(dict(plan, id="P4", limit=True, kind="conditional")) is not None
+    # v2.0.33 分段止盈：split_tp_sizes 纯函数矩阵——偶数/奇数/单张/
+    # minSz 边界/lot 步进
+    assert split_tp_sizes(100, 1, 1) == (50, 50)
+    assert split_tp_sizes(101, 1, 1) == (50, 51), "奇数张：TP1 向下取整、余数归 TP2"
+    assert split_tp_sizes(2, 1, 1) == (1, 1)
+    assert split_tp_sizes(3, 1, 1) == (1, 2)
+    assert split_tp_sizes(1, 1, 1) == (1, 0), "单张退化为 TP1 全仓、无 TP2"
+    assert split_tp_sizes(8, 1, 5) == (8, 0), "余仓 3 < minSz 5 → 退化全仓"
+    assert split_tp_sizes(9, 1, 5) == (9, 0), "TP1 补到 minSz 5 后余仓 4 < 5 → 退化全仓"
+    assert split_tp_sizes(10, 1, 5) == (5, 5), "minSz 边界恰好可拆"
+    _sa, _sb = split_tp_sizes(0.3, 0.1, 0.1)
+    assert abs(_sa - 0.1) < 1e-9 and abs(_sb - 0.2) < 1e-9, "lot=0.1 步进拆分"
+    assert split_tp_sizes(10, 2, 2) == (4, 6), "lot=2 步进拆分"
+    # v2.0.33：缺 take_profit2 → TP2 按约 3R 约定值回退
+    # （entry 0.30、stop 0.2795 → TP2 = 0.30＋3×0.0205 = 0.3615）
+    calls.clear()
+    _p_no2 = dict(plan, id="T1N2")
+    _p_no2.pop("take_profit2", None)
+    assert ex.place_plan(_p_no2), "缺 TP2 计划应照常下单"
+    _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    _tpn = {a.get("tpTriggerPx"): a for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
+    assert "0.3615" in _tpn and _tpn["0.3615"]["sz"] == "208", _posts[0][2]
+    # v2.0.33：take_profit2 序关系不成立（多单 TP2 0.32 < TP1 0.3415）→ 同样回退 3R
+    calls.clear()
+    assert ex.place_plan(dict(plan, id="T1B2", take_profit2=0.32)), "坏 TP2 计划应回退下单"
+    _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    _tpb = {a.get("tpTriggerPx") for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
+    assert _tpb == {"0.3415", "0.3615"}, _posts[0][2]
+    # v2.0.33：单张仓（名义 5U÷入场 5.0＝1 张）→ attach 只剩 SL＋TP1 两单、无 TP2 单
+    calls.clear()
+    assert ex.place_plan(dict(plan, id="T1ONE", entry=5.0, stop=4.8,
+                              take_profit=5.4, take_profit2=5.6, margin_usdt=1)), "单张计划应下单"
+    _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    _att1 = _posts[0][2]["attachAlgoOrds"]
+    assert len(_att1) == 2 and all(a["sz"] == "1" for a in _att1), _att1
+    _rec_one = [p for p in ex.state["placed"] if p["plan_id"] == "T1ONE"][0]
+    assert _rec_one["tp2_sz"] == "0" and _rec_one["sl_sz"] == "1", _rec_one
     cond = dict(plan, id="T2", kind="conditional", direction="short",
                 entry=0.01687, stop=0.01885, take_profit=0.01285, take_profit2=0.01093,
                 trigger_price=0.01687)
@@ -3218,6 +3459,83 @@ def _selftest_inner():
     eB7.breakeven_enabled = False
     eB7.manage_breakeven()
     assert amend_calls() == [] and not eB7.state["watching"][0].get("breakeven_moved")
+    # v2.0.33：分段仓保本移位——认 SL-only 单（tpTriggerPx 为空、sz＝总张数），
+    # amend 只改止损价、不带 newSz；TP 单（带 tpTriggerPx）不被认领
+    algo_split = [
+        {"algoId": "S1", "instId": "NES-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "long", "sz": "416",
+         "slTriggerPx": "0.2795", "tpTriggerPx": ""},
+        {"algoId": "S2", "instId": "NES-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "long", "sz": "208",
+         "slTriggerPx": "", "tpTriggerPx": "0.3415"},
+    ]
+    w_split = {"plan_id": "BE8", "inst": "NES-USDT-SWAP", "pos_side": "long", "risk": 8.0,
+               "entry": 0.30, "stop": 0.2795, "take_profit": 0.3415, "direction": "long",
+               "sz": "416", "sl_px": "0.2795", "tp_px": "0.3415",
+               "split_tp": True, "tp1_sz": "208", "tp2_sz": "208",
+               "tp2_px": "0.3615", "sl_sz": "416"}
+    calls.clear()
+    eB8 = be_exec(FakeBE(cfg, last="0.33", algos=algo_split), [dict(w_split)])
+    eB8.manage_breakeven()
+    ac = amend_calls()
+    assert len(ac) == 1 and ac[0][2]["algoId"] == "S1" and ac[0][2]["newSlTriggerPx"] == "0.3000" \
+        and "newSz" not in ac[0][2], ac
+    assert eB8.state["watching"][0]["breakeven_moved"] is True
+    # SL-only 单张数对不上（sz 999）→ 不认、不 amend、不置位
+    algo_split_bad = [dict(algo_split[0], sz="999"), algo_split[1]]
+    calls.clear()
+    eB9 = be_exec(FakeBE(cfg, last="0.33", algos=algo_split_bad), [dict(w_split)])
+    eB9.manage_breakeven()
+    assert amend_calls() == [] and not eB9.state["watching"][0].get("breakeven_moved")
+    # v2.0.33：TP1 部分成交后止损张数同步（reconcile 见仓位 416→208）。
+    # 【采用口径】不依赖 OKX 自动缩量：主动 amend newSz 对齐余仓；
+    # 若止损单已缩到余仓张数（自动缩量），只更新账面 sl_sz、不重复 amend
+    class FakeSync(Fake):
+        def __init__(self, cfg, positions=None, algos=None):
+            super().__init__(cfg)
+            self._sy_pos = positions
+            self._sy_algos = algos
+        def request(self, method, path, body_obj=None, signed=True):
+            if "account/positions" in path and "positions-history" not in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": self._sy_pos or []}
+            if "orders-algo-pending" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": self._sy_algos or []}
+            if "amend-algos" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"algoId": "S1", "sCode": "0", "sMsg": ""}]}
+            return super().request(method, path, body_obj, signed)
+
+    _pos_half = [{"instId": "NES-USDT-SWAP", "posSide": "long", "pos": "208", "avgPx": "0.30"}]
+    _algo_sl416 = [{"algoId": "S1", "instId": "NES-USDT-SWAP", "ordType": "conditional",
+                    "state": "live", "posSide": "long", "sz": "416",
+                    "slTriggerPx": "0.2795", "tpTriggerPx": ""}]
+    # ① 止损单仍挂 416 → amend newSz=208、账面 sl_sz 更新、仓位保留跟踪；再跑一轮幂等
+    calls.clear()
+    eS1 = fresh_exec(FakeSync(cfg, positions=_pos_half, algos=_algo_sl416))
+    eS1.state["watching"] = [dict(w_split)]
+    eS1.reconcile_positions()
+    _sz_amends = [c for c in amend_calls() if "newSz" in (c[2] or {})]
+    assert len(_sz_amends) == 1 and _sz_amends[0][2]["newSz"] == "208" \
+        and _sz_amends[0][2]["algoId"] == "S1", amend_calls()
+    assert eS1.state["watching"] and eS1.state["watching"][0]["sl_sz"] == "208", eS1.state["watching"]
+    eS1.reconcile_positions()
+    assert len([c for c in amend_calls() if "newSz" in (c[2] or {})]) == 1, "同步后应幂等、不再 amend"
+    # ② 止损单已自动缩到 208 → 零 amend、只更新账面 sl_sz
+    _algo_sl208 = [dict(_algo_sl416[0], sz="208")]
+    calls.clear()
+    eS2 = fresh_exec(FakeSync(cfg, positions=_pos_half, algos=_algo_sl208))
+    eS2.state["watching"] = [dict(w_split)]
+    eS2.reconcile_positions()
+    assert amend_calls() == [], amend_calls()
+    assert eS2.state["watching"][0]["sl_sz"] == "208", eS2.state["watching"]
+    # ③ 存量仓（无 split_tp）同样缩量 → 零 amend、watching 不带 sl_sz（存量行为不变）
+    calls.clear()
+    eS3 = fresh_exec(FakeSync(cfg, positions=_pos_half, algos=_algo_sl416))
+    eS3.state["watching"] = [dict(w_long)]
+    eS3.reconcile_positions()
+    assert amend_calls() == [] and "sl_sz" not in eS3.state["watching"][0], eS3.state["watching"]
     # v2.0.16 保本补录：存量仓缺字段 → 自仓位 avgPx＋待生效 algo 触发价补录；
     # 成对同价双单可补；止损价不唯一拒绝；无 algo 不补；仓位不存在不补；
     # 补录全程绝不发出任何 POST（不下单/不撤单/不 amend）；--once 不补录
@@ -4276,7 +4594,7 @@ def _selftest_inner():
     assert "watch_events" in _snap
 
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 按 3R 约定值回退、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）全部通过")
 
 
 def snapshot(client):
