@@ -397,6 +397,20 @@ v2.0.35（2026-12-06，用户批准）：
   - 死代码清理：删除 tick 内 conditional 触发分支——_policy_skip 已前置
     拦截全部 conditional 计划（标 skipped_policy），该分支永不可达；
     trigger_hit 函数保留（自测直调覆盖其判定逻辑）
+
+v2.0.36（2026-12-06，用户指令——存量仓补二段止盈）：
+  - commands 新增 split_tp 指令：把 v2.0.33 上线前的存量仓（双价 OCO
+    algo 保护、watching 记录无 split_tp 字段）改造成分段布局——先挂
+    SL-only 全仓＋TP1-only 50%＋TP2-only 余仓三张 conditional algo
+    （reduceOnly），再撤旧 OCO，最后给 watching 记录补 split_tp/
+    tp1_sz/tp2_sz/tp2_px/sl_sz 字段，使 _sync_split_sl_sz 与分段保本
+    路径生效；任一挂单被拒立即撤回本轮新挂单回滚、旧 OCO 保留、备注
+    split_tp_failed；撤旧 OCO 失败不更新记录、备注 cancel_old_failed
+    便于换新 id 重发；重入时已存在的目标 algo 跳过挂单；tp2 须在 TP1
+    外侧否则零改动拒绝。存量仓路径与 _sync_split_sl_sz、
+    _find_sl_algo_split 语义一字未动
+  - 快照增强：顶层加 version 字段；每仓加 algos 汇总（待生效 algo 的
+    sl/tp 触发价与张数），供远程核对挂单结构；查 algo 失败不拖垮快照
 """
 
 import base64
@@ -416,7 +430,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.35"
+VERSION = "2.0.36"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -674,6 +688,20 @@ class OkxClient:
                           "newSz": new_sz})
         d = (r.get("data") or [{}])[0]
         return r.get("code") == "0" and d.get("sCode") == "0"
+
+    def place_algo_order(self, body):
+        """v2.0.36：下条件委托 algo 单（POST /api/v5/trade/order-algo，
+        官方文档 Place algo order）。存量仓补二段止盈用：SL-only／TP-only
+        conditional 单（ordType=conditional、reduceOnly=true，触发价类型
+        last、执行价 -1 即市价）。返回响应原样，调用方按 code/sCode 判成功。"""
+        return self.request("POST", "/api/v5/trade/order-algo", body)
+
+    def cancel_algos(self, inst_id, algo_ids):
+        """v2.0.36：按 algoId 列表撤 algo 单（POST /api/v5/trade/cancel-algos，
+        官方文档 Cancel algo order：body 为 [{instId, algoId}, ...]）。
+        返回响应原样，调用方按 code/sCode 判成功。"""
+        return self.request("POST", "/api/v5/trade/cancel-algos",
+                            [{"instId": inst_id, "algoId": aid} for aid in algo_ids])
 
     def close_position(self, inst_id, pos_side=None):
         """市价全平该标的仓位（POST /api/v5/trade/close-position，v2.0.18）：
@@ -1552,15 +1580,17 @@ class Executor:
         return False
 
     # ---- v2.0.12 保本移位 ----
-    def _find_algo(self, w, claimed):
+    def _find_algo(self, w, claimed, algos=None):
         """在 OKX 待生效 algo 单里认领本仓的附带止盈止损单，返回 algoId 或 None。
         按 inst（查询已限定）＋posSide＋张数＋下单时存下的触发价字符串（sl_px/tp_px）匹配；
         claimed 是本轮已被其他仓位认领的 algoId 集合——同标的拆单（如 HYPE/HYPE-B）
         两份 algo 参数完全相同时靠它逐个分配，不会两条仓位抢同一张单。
         认单必须两价（sl＋tp）全对上才算数（主代理审查收紧）：只对上一价一律不认、
-        记节流日志后本轮跳过——防把别仓的 algo 单误认成本仓的、把它的止损改错价。"""
+        记节流日志后本轮跳过——防把别仓的 algo 单误认成本仓的、把它的止损改错价。
+        v2.0.36：algos 可由调用方传入已查到的待生效列表（省一次查询、且调用方
+        能区分“查不到”与“接口失败”），缺省 None 时照旧自行查询，语义不变。"""
         try:
-            algos = self.client.pending_algos(w["inst"])
+            algos = algos if algos is not None else self.client.pending_algos(w["inst"])
         except Exception as e:
             self._log_throttled(f"bealgo:{w['plan_id']}", f"保本移位 {w['plan_id']}：查 algo 单失败：{e}", minutes=5)
             return None
@@ -2578,6 +2608,19 @@ class Executor:
             inst = p.get("instId", "")
             side = p.get("posSide", "net")
             direction = side if side in ("long", "short") else ("long" if pos > 0 else "short")
+            # v2.0.36：每仓附待生效 algo 汇总（sl/tp 触发价与张数），供远程
+            # 核对挂单结构；查 algo 失败不拖垮整份快照（该仓 algos 记空列表）
+            try:
+                _algos = self.client.pending_algos(inst)
+            except Exception:
+                _algos = []
+            _al = []
+            for _a in _algos:
+                if _a.get("posSide") not in (None, "", side, "net"):
+                    continue
+                _al.append({"sl": _num(_a.get("slTriggerPx")),
+                            "tp": _num(_a.get("tpTriggerPx")),
+                            "sz": _num(_a.get("sz"))})
             positions.append({
                 "symbol": inst.replace("-USDT-SWAP", "USDT"),
                 "inst_id": inst,
@@ -2586,6 +2629,7 @@ class Executor:
                 "avg_px": _num(p.get("avgPx")),
                 "upl": _num(p.get("upl")),
                 "margin": _num(p.get("margin")),
+                "algos": _al,
             })
         r = self.client.request("GET", "/api/v5/account/positions-history?instType=SWAP&limit=20")
         if r.get("code") not in (None, "", "0"):
@@ -2618,7 +2662,8 @@ class Executor:
                                    "expires_at": w.get("expires_at")})
         watch_events = list(self.state.get("watch_events", []))[-10:]
         # v2.0.29：顶层带 halted 远程开关状态，主代理读快照即可确认
-        return {"ts": _bj_now_str(), "halted": bool(self.state.get("halted")),
+        # v2.0.36：顶层加 version（执行器版本号），供远程核对自更新是否落地
+        return {"ts": _bj_now_str(), "version": VERSION, "halted": bool(self.state.get("halted")),
                 "balance": balance, "positions": positions,
                 "recent_history": history,
                 "active_watches": active_watches, "watch_events": watch_events}
@@ -2742,6 +2787,8 @@ class Executor:
                     note = self._exec_cancel_watch_command(c)
                 elif c.get("action") == "cancel":
                     note = self._exec_cancel_command(c)
+                elif c.get("action") == "split_tp":
+                    note = self._exec_split_tp_command(c)
                 else:
                     note = self._exec_close_command(c)
             except Exception as e:
@@ -2903,6 +2950,184 @@ class Executor:
         if all_filled:
             return "already_filled"
         return "cancelled_partial_kept" if kept_partial else "cancelled"
+
+    def _exec_split_tp_command(self, c):
+        """执行一条存量仓补二段止盈指令（v2.0.36），返回 handled 备注。
+        指令：{"id", "action": "split_tp", "symbol", "tp2"}——把存量仓
+        的双价 OCO algo（止损＋TP1，全仓）改造成 v2.0.33 分段布局：
+        SL-only 全仓＋TP1-only 50%＋TP2-only 余仓，并给 watching 记录
+        补 split_tp 字段，使 _sync_split_sl_sz 与分段保本路径生效。
+        安全顺序：先挂三张新 algo → 再撤旧 OCO → 最后更新 watching 记录。
+        任一挂单被拒：立即撤掉本轮已挂的新 algo 回滚，旧 OCO 保留、
+        watching 不动，备注 split_tp_failed（已处理、不记成功；主代理
+        换新 id 重发重试）。撤旧 OCO 失败：大声记日志、watching 不更新，
+        备注 cancel_old_failed（便于换新 id 重发：重入时已存在的目标
+        algo 跳过挂单、直接走撤旧＋更新记录）。tp2 必须在 TP1 外侧
+        （空单 tp2 < tp1、多单 tp2 > tp1），否则拒绝、零改动。
+        无 watching 记录／无仓位／找不到旧 OCO／张数拆不开二段时同样
+        拒绝记日志。旧 OCO 认领复用 _find_algo 的 legacy 双价路径
+        （posSide＋张数＋sl_px/tp_px 两价全对）；新三单的止损／TP1 价
+        以旧 OCO 的实际触发价为准（不信任 watching 字段的过期值）。
+        抛异常 = 本轮失败（调用方不标 handled、下轮重试），只用于传输层
+        错误等未定结果；API 层拒绝走上述失败备注。"""
+        cid = c["id"]
+        try:
+            tp2 = float(c.get("tp2"))
+        except (TypeError, ValueError):
+            log(f"跳过补二段止盈指令 {cid}：tp2={c.get('tp2')!r} 非法，标记已处理")
+            return "skipped_bad_tp2"
+        inst = to_inst_id(str(c["symbol"]))
+        rows = self._find_positions(inst)
+        if not rows:
+            log(f"补二段止盈指令 {cid}：{inst} 无持仓，跳过（标记已处理）")
+            return "skipped_no_position"
+        # 同标的双向持仓时只补张数最大的一侧（另一侧须另发指令）
+        p = max(rows, key=lambda x: abs(float(x.get("pos") or 0)))
+        try:
+            total = abs(float(p.get("pos") or 0))
+        except (TypeError, ValueError):
+            total = 0
+        if total <= 0:
+            log(f"补二段止盈指令 {cid}：{inst} 持仓张数为 0，跳过（标记已处理）")
+            return "skipped_no_position"
+        pos_side = p.get("posSide", "net")
+        direction = pos_side if pos_side in ("long", "short") else \
+            ("long" if float(p.get("pos") or 0) > 0 else "short")
+        w = None
+        for x in self.state.get("watching", []):
+            if x.get("inst") != inst:
+                continue
+            if x.get("pos_side") == pos_side or x.get("direction") == direction:
+                w = x
+                break
+        if w is None:
+            log(f"补二段止盈指令 {cid}：{inst} {direction} 无 watching 记录，跳过（标记已处理）")
+            return "skipped_no_watching"
+        if w.get("split_tp"):
+            log(f"补二段止盈指令 {cid}：{inst} 已是分段仓（split_tp 在位），幂等跳过")
+            return "already_split"
+        # 待生效 algo 查一次复用：接口失败抛错（调用方不标 handled、下轮重试），
+        # 查到列表后 legacy 认领与幂等比对都用同一份，不再重复查询
+        algos = self.client.pending_algos(inst)
+        old_aid = self._find_algo(w, set(), algos)
+        if not old_aid:
+            log(f"补二段止盈指令 {cid}：{inst} 找不到该仓的双价 OCO algo（两价未全对或已不在盘口），"
+                f"跳过（标记已处理）")
+            return "skipped_no_legacy_algo"
+        old = None
+        for a in algos:
+            if a.get("algoId") == old_aid:
+                old = a
+                break
+        if old is None:
+            log(f"补二段止盈指令 {cid}：{inst} 旧 OCO algo {old_aid} 不在查询结果中，跳过（标记已处理）")
+            return "skipped_no_legacy_algo"
+        try:
+            sl_px = float(old.get("slTriggerPx") or 0)
+            tp1_px = float(old.get("tpTriggerPx") or 0)
+        except (TypeError, ValueError):
+            sl_px = tp1_px = 0
+        if sl_px <= 0 or tp1_px <= 0:
+            log(f"补二段止盈指令 {cid}：{inst} 旧 OCO 触发价缺失（sl={old.get('slTriggerPx')!r} "
+                f"tp={old.get('tpTriggerPx')!r}），跳过（标记已处理）")
+            return "skipped_bad_legacy_algo"
+        is_long = direction == "long"
+        if is_long and not tp2 > tp1_px:
+            log(f"跳过补二段止盈指令 {cid}：多单 tp2={tp2} 不在 TP1 {tp1_px} 外侧，零改动")
+            return "skipped_bad_tp2"
+        if not is_long and not tp2 < tp1_px:
+            log(f"跳过补二段止盈指令 {cid}：空单 tp2={tp2} 不在 TP1 {tp1_px} 外侧，零改动")
+            return "skipped_bad_tp2"
+        info = self.client.instrument(inst)
+        lot = float(info["lotSz"]); min_sz = float(info["minSz"]); tick = float(info["tickSz"])
+        tp1_sz, tp2_sz = split_tp_sizes(total, lot, min_sz)
+        if tp2_sz <= 0:
+            log(f"跳过补二段止盈指令 {cid}：{inst} {total:g} 张拆不开二段"
+                f"（TP2 余仓不足 minSz {min_sz:g}），零改动")
+            return "skipped_cannot_split"
+        sl_px_str = fmt_px(sl_px, tick)
+        tp1_px_str = fmt_px(tp1_px, tick)
+        tp2_px_str = fmt_px(tp2, tick)
+        # 注意：这是平仓方向（与 place_plan 的入场 side 相反）——多仓平仓卖、空仓平仓买
+        side = "sell" if is_long else "buy"
+
+        def _existing(kind, px_str, sz):
+            """已在盘口的目标 algo（价＋张数一致）：SL-only 认纯止损单、
+            TP-only 认纯止盈单；旧 OCO 双价单天然被排除（两价皆有）。"""
+            for a in algos:
+                if a.get("state") not in (None, "", "live"):
+                    continue
+                if a.get("posSide") not in (None, "", pos_side, "net"):
+                    continue
+                try:
+                    if abs(float(a.get("sz") or 0) - sz) > 1e-9:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                if kind == "sl":
+                    if not a.get("tpTriggerPx") and str(a.get("slTriggerPx") or "") == px_str:
+                        return a.get("algoId")
+                else:
+                    if not a.get("slTriggerPx") and str(a.get("tpTriggerPx") or "") == px_str:
+                        return a.get("algoId")
+            return None
+
+        targets = [
+            ("sl", sl_px_str, total,
+             {"slTriggerPx": sl_px_str, "slOrdPx": "-1", "slTriggerPxType": "last"}),
+            ("tp1", tp1_px_str, tp1_sz,
+             {"tpTriggerPx": tp1_px_str, "tpOrdPx": "-1", "tpTriggerPxType": "last"}),
+            ("tp2", tp2_px_str, tp2_sz,
+             {"tpTriggerPx": tp2_px_str, "tpOrdPx": "-1", "tpTriggerPxType": "last"}),
+        ]
+        placed_ids = {}
+        existing_ids = {}
+        for kind, px_str, sz, trig in targets:
+            aid = _existing(kind, px_str, sz)
+            if aid:
+                existing_ids[kind] = aid
+                continue
+            body = {"instId": inst, "tdMode": "isolated", "side": side,
+                    "posSide": pos_side, "ordType": "conditional",
+                    "sz": f"{sz:g}", "reduceOnly": True}
+            body.update(trig)
+            r = self.client.place_algo_order(body)
+            d = (r.get("data") or [{}])[0] if isinstance(r, dict) else {}
+            if not (isinstance(r, dict) and r.get("code") == "0"
+                    and d.get("sCode") == "0" and d.get("algoId")):
+                # 回滚：撤掉本轮已挂的新 algo，旧 OCO 保留，watching 不动
+                for _aid in placed_ids.values():
+                    try:
+                        self.client.cancel_algos(inst, [_aid])
+                    except Exception as _e:
+                        log(f"补二段止盈 {cid}：回滚撤新 algo {_aid} 失败：{_e}（须人工核查盘口）")
+                log(f"补二段止盈指令 {cid}：挂 {kind} 单被拒"
+                    f"（{json.dumps(r, ensure_ascii=False)[:200]}），已回滚本轮新挂单、"
+                    f"旧 OCO 保留，标记失败")
+                return "split_tp_failed"
+            placed_ids[kind] = d["algoId"]
+            log(f"补二段止盈 {cid}：已挂 {kind} algo（{px_str} × {sz:g} 张，algoId={d['algoId']}）")
+        # 撤旧 OCO：失败不更新 watching（便于换新 id 重发；新三单已在盘口，重入跳过挂单）
+        cr = self.client.cancel_algos(inst, [old_aid])
+        cd = (cr.get("data") or [{}])[0] if isinstance(cr, dict) else {}
+        if not (isinstance(cr, dict) and cr.get("code") == "0" and cd.get("sCode") == "0"):
+            log(f"补二段止盈指令 {cid}：撤旧 OCO algo {old_aid} 未成功"
+                f"（{json.dumps(cr, ensure_ascii=False)[:200]}），watching 记录未更新——"
+                f"换新 id 重发重试（新三单已在盘口，幂等跳过挂单）")
+            return "cancel_old_failed"
+        sl_aid = placed_ids.get("sl") or existing_ids.get("sl")
+        w["split_tp"] = True
+        w["tp1_sz"] = f"{tp1_sz:g}"
+        w["tp2_sz"] = f"{tp2_sz:g}"
+        w["tp2_px"] = tp2_px_str
+        w["sl_sz"] = f"{total:g}"
+        w["sl_px"] = sl_px_str
+        w["tp_px"] = tp1_px_str
+        if sl_aid:
+            w["algo_id"] = sl_aid
+        log(f"补二段止盈 {cid}：{inst} {direction} 已改分段布局（SL {total:g} 张 @ {sl_px_str}／"
+            f"TP1 {tp1_sz:g} 张 @ {tp1_px_str}／TP2 {tp2_sz:g} 张 @ {tp2_px_str}），旧 OCO 已撤")
+        return "split_tp_done"
 
     def _exec_halt_command(self, c):
         """执行一条远程暂停指令（v2.0.29），返回 handled 备注 "halted"。
@@ -4363,6 +4588,11 @@ def _selftest_inner():
                      "avgPx": "2.8801", "upl": "1.23", "margin": "49.52"},
                     {"instId": "NES-USDT-SWAP", "posSide": "net", "pos": "0",
                      "avgPx": "0", "upl": "0", "margin": "0"}]}
+            if "orders-algo-pending" in path:
+                # v2.0.36：快照逐仓 algos 汇总的假数据（PIEVERSE 在场仓的 OCO 单）
+                return {"code": "0", "data": [{"algoId": "A9", "instId": "PIEVERSE-USDT-SWAP",
+                        "ordType": "oco", "state": "live", "posSide": "long", "sz": "8.6",
+                        "slTriggerPx": "2.7", "tpTriggerPx": "3.1"}]}
             return super().request(method, path, body_obj, signed)
 
     def _snap_exec(token, gh):
@@ -4408,6 +4638,10 @@ def _selftest_inner():
         assert len(_snap["positions"]) == 1 and _snap["positions"][0]["symbol"] == "PIEVERSEUSDT" \
             and _snap["positions"][0]["direction"] == "long" \
             and _snap["positions"][0]["size"] == 8.6, _snap["positions"]
+        # v2.0.36：快照顶层 version 与逐仓 algos 汇总（sl/tp 触发价与张数）
+        assert _snap["version"] == VERSION, _snap.get("version")
+        assert _snap["positions"][0]["algos"] == [{"sl": 2.7, "tp": 3.1, "sz": 8.6}], \
+            _snap["positions"]
         assert _snap["recent_history"][0]["realized_pnl"] == 10.4884 \
             and _snap["recent_history"][0]["close_px"] == 42.73, _snap["recent_history"]
         assert "tok-test" not in json.dumps(_snap), "快照内容不许含 token"
@@ -4800,7 +5034,150 @@ def _selftest_inner():
     finally:
         globals()["ORDERS_PATH"], globals()["COMMANDS_PATH"] = _saved_op35, _saved_cp35
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）全部通过")
+    # ================= v2.0.36 存量仓补二段止盈 =================
+    # 假 CRV 存量仓：1896 张空仓、双价 OCO algo（SL 0.1394／TP1 0.1135），
+    # watching 记录无 split_tp；tp2=0.1086 → 应挂 SL 全仓＋TP1 948／TP2 948
+    _pos_crv = [{"instId": "CRV-USDT-SWAP", "posSide": "short", "pos": "-1896", "avgPx": "0.1317"}]
+    _algo_crv_oco = [{"algoId": "OCO1", "instId": "CRV-USDT-SWAP", "ordType": "oco",
+                      "state": "live", "posSide": "short", "sz": "1896",
+                      "slTriggerPx": "0.1394", "tpTriggerPx": "0.1135"}]
+    _w_crv = {"plan_id": "PTL-CRV-1800", "inst": "CRV-USDT-SWAP", "pos_side": "short",
+              "risk": 23.10, "entry": 0.1317, "stop": 0.1394, "take_profit": 0.1135,
+              "direction": "short", "sz": "1896", "sl_px": "0.1394", "tp_px": "0.1135"}
+
+    class FakeSplit(Fake):
+        def __init__(self, cfg, positions=None, algos=None, fail_tp2=False):
+            super().__init__(cfg)
+            self._sp_pos = positions
+            self._sp_algos = list(algos or [])
+            self._fail_tp2 = fail_tp2
+            self.algo_posts = []
+            self.cancel_algo_calls = []
+        def request(self, method, path, body_obj=None, signed=True):
+            if "account/positions" in path and "positions-history" not in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": self._sp_pos or []}
+            if "orders-algo-pending" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": list(self._sp_algos)}
+            if method == "POST" and "trade/order-algo" in path:
+                calls.append((method, path, body_obj))
+                self.algo_posts.append(body_obj)
+                # 失败注入：TP2 下单时被拒（sCode 非 0、无 algoId）
+                if self._fail_tp2 and (body_obj or {}).get("tpTriggerPx") == "0.1086":
+                    return {"code": "0", "data": [{"algoId": "", "sCode": "51000", "sMsg": "Parameter error"}]}
+                _aid = f"AL{len(self.algo_posts)}"
+                # 模拟挂单成功后该 algo 出现在待生效列表（供幂等重发认领）
+                self._sp_algos.append({"algoId": _aid, "instId": (body_obj or {}).get("instId"),
+                        "ordType": "conditional", "state": "live",
+                        "posSide": (body_obj or {}).get("posSide"),
+                        "sz": (body_obj or {}).get("sz"),
+                        "slTriggerPx": (body_obj or {}).get("slTriggerPx", ""),
+                        "tpTriggerPx": (body_obj or {}).get("tpTriggerPx", "")})
+                return {"code": "0", "data": [{"algoId": _aid, "sCode": "0", "sMsg": ""}]}
+            if method == "POST" and "trade/cancel-algos" in path:
+                calls.append((method, path, body_obj))
+                self.cancel_algo_calls.append(body_obj)
+                # 模拟撤单成功：从待生效列表摘除对应 algo
+                _ids = {(x or {}).get("algoId") for x in (body_obj or [])}
+                self._sp_algos = [a for a in self._sp_algos if a.get("algoId") not in _ids]
+                return {"code": "0", "data": [{"algoId": (body_obj or [{}])[0].get("algoId"),
+                        "sCode": "0", "sMsg": ""}]}
+            return super().request(method, path, body_obj, signed)
+
+    def _split_bodies(fs):
+        return fs.algo_posts
+
+    # (a) happy path：三张新 algo 参数（价、张数 1896/948/948、reduceOnly）
+    # 与 watching 记录字段全对，旧 OCO 被撤
+    calls.clear()
+    _fs_a = FakeSplit(cfg, positions=_pos_crv, algos=_algo_crv_oco)
+    eSPa = fresh_exec(_fs_a)
+    eSPa.state["watching"] = [dict(_w_crv)]
+    eSPa._process_commands([{"id": "SP-A", "action": "split_tp", "symbol": "CRVUSDT", "tp2": 0.1086}])
+    assert eSPa.state["handled_commands"].get("SP-A") == "split_tp_done", eSPa.state["handled_commands"]
+    _ap = _split_bodies(_fs_a)
+    assert len(_ap) == 3, _ap
+    _by = {}
+    for _b in _ap:
+        if _b.get("slTriggerPx"):
+            _by["sl"] = _b
+        elif _b.get("tpTriggerPx") == "0.1135":
+            _by["tp1"] = _b
+        elif _b.get("tpTriggerPx") == "0.1086":
+            _by["tp2"] = _b
+    assert _by["sl"]["sz"] == "1896" and _by["tp1"]["sz"] == "948" and _by["tp2"]["sz"] == "948", _ap
+    assert all(_b.get("reduceOnly") is True and _b.get("ordType") == "conditional"
+               and _b.get("posSide") == "short" and _b.get("side") == "buy"
+               and _b.get("tdMode") == "isolated" for _b in _ap), _ap
+    assert _by["sl"]["slTriggerPx"] == "0.1394" and _by["sl"]["slOrdPx"] == "-1", _by["sl"]
+    assert _fs_a.cancel_algo_calls == [[{"instId": "CRV-USDT-SWAP", "algoId": "OCO1"}]], \
+        _fs_a.cancel_algo_calls
+    assert "OCO1" not in {a.get("algoId") for a in _fs_a._sp_algos}, "旧 OCO 应已撤出待生效列表"
+    _w1 = eSPa.state["watching"][0]
+    assert _w1["split_tp"] is True and _w1["tp1_sz"] == "948" and _w1["tp2_sz"] == "948" \
+        and _w1["tp2_px"] == "0.1086" and _w1["sl_sz"] == "1896", _w1
+    assert _w1.get("algo_id") == "AL1", _w1  # 新 SL-only 单的 algoId 存入 watching，供保本移位锚定
+    # (b) 挂单失败回滚：TP2 被拒 → 已挂 SL/TP1 被撤、旧 OCO 保留、watching 不动
+    calls.clear()
+    _fs_b = FakeSplit(cfg, positions=_pos_crv, algos=_algo_crv_oco, fail_tp2=True)
+    eSPb = fresh_exec(_fs_b)
+    eSPb.state["watching"] = [dict(_w_crv)]
+    eSPb._process_commands([{"id": "SP-B", "action": "split_tp", "symbol": "CRVUSDT", "tp2": 0.1086}])
+    assert eSPb.state["handled_commands"].get("SP-B") == "split_tp_failed", eSPb.state["handled_commands"]
+    assert len(_fs_b.algo_posts) == 3, "TP2 被拒前三张都应已发出请求"
+    _rolled = [x.get("algoId") for _c in _fs_b.cancel_algo_calls for x in _c]
+    assert sorted(_rolled) == ["AL1", "AL2"], f"回滚应撤掉已挂的 SL/TP1，实际 {_rolled}"
+    assert "OCO1" in {a.get("algoId") for a in _fs_b._sp_algos}, "旧 OCO 必须保留"
+    assert "split_tp" not in eSPb.state["watching"][0], eSPb.state["watching"]
+    # (c) 幂等重发：三张目标 algo 已在盘口 → 不重复挂单，撤旧成功后记录更新；
+    # 随后同仓再发新 id → 已带 split_tp，幂等跳过
+    _split3 = [
+        {"algoId": "SL9", "instId": "CRV-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "short", "sz": "1896",
+         "slTriggerPx": "0.1394", "tpTriggerPx": ""},
+        {"algoId": "T19", "instId": "CRV-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "short", "sz": "948",
+         "slTriggerPx": "", "tpTriggerPx": "0.1135"},
+        {"algoId": "T29", "instId": "CRV-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "short", "sz": "948",
+         "slTriggerPx": "", "tpTriggerPx": "0.1086"},
+    ]
+    calls.clear()
+    _fs_c = FakeSplit(cfg, positions=_pos_crv, algos=_algo_crv_oco + _split3)
+    eSPc = fresh_exec(_fs_c)
+    eSPc.state["watching"] = [dict(_w_crv)]
+    eSPc._process_commands([{"id": "SP-C", "action": "split_tp", "symbol": "CRVUSDT", "tp2": 0.1086}])
+    assert eSPc.state["handled_commands"].get("SP-C") == "split_tp_done", eSPc.state["handled_commands"]
+    assert _fs_c.algo_posts == [], "目标 algo 已存在时不许重复挂单"
+    assert _fs_c.cancel_algo_calls == [[{"instId": "CRV-USDT-SWAP", "algoId": "OCO1"}]], \
+        _fs_c.cancel_algo_calls
+    assert eSPc.state["watching"][0]["split_tp"] is True, eSPc.state["watching"]
+    calls.clear()
+    eSPc._process_commands([{"id": "SP-C2", "action": "split_tp", "symbol": "CRVUSDT", "tp2": 0.1086}])
+    assert eSPc.state["handled_commands"].get("SP-C2") == "already_split", eSPc.state["handled_commands"]
+    assert _fs_c.algo_posts == [] and _fs_c.cancel_algo_calls == [[{"instId": "CRV-USDT-SWAP", "algoId": "OCO1"}]], \
+        "已分段仓重发不许再动盘口"
+    # (d) tp2 非法（空单 tp2 0.1200 ≥ TP1 0.1135）→ 拒绝、零改动、零请求
+    calls.clear()
+    _fs_d = FakeSplit(cfg, positions=_pos_crv, algos=_algo_crv_oco)
+    eSPd = fresh_exec(_fs_d)
+    eSPd.state["watching"] = [dict(_w_crv)]
+    eSPd._process_commands([{"id": "SP-D", "action": "split_tp", "symbol": "CRVUSDT", "tp2": 0.1200}])
+    assert eSPd.state["handled_commands"].get("SP-D") == "skipped_bad_tp2", eSPd.state["handled_commands"]
+    assert _fs_d.algo_posts == [] and _fs_d.cancel_algo_calls == [], "非法 tp2 不许发任何请求"
+    assert "split_tp" not in eSPd.state["watching"][0] \
+        and {a.get("algoId") for a in _fs_d._sp_algos} == {"OCO1"}, "非法 tp2 必须零改动"
+    # 无仓位／无 watching 记录同样拒绝（各记 handled，不发请求）
+    calls.clear()
+    _fs_e = FakeSplit(cfg, positions=[], algos=[])
+    eSPe = fresh_exec(_fs_e)
+    eSPe.state["watching"] = [dict(_w_crv)]
+    eSPe._process_commands([{"id": "SP-E", "action": "split_tp", "symbol": "CRVUSDT", "tp2": 0.1086}])
+    assert eSPe.state["handled_commands"].get("SP-E") == "skipped_no_position"
+    assert [c for c in calls if c[0] == "POST"] == [], "无仓位不许发任何 POST"
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）全部通过")
 
 
 def snapshot(client):
