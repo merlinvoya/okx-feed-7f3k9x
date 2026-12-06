@@ -382,6 +382,21 @@ v2.0.34（2026-12-06，深挖审计第 6 项，用户裁定修）：
     整组跳过张数同步（防漏同步、防把止损 amend 成聚合张数的超覆盖），
     每组每小时节流记一条日志注明跳过原因与组内单号；单条组同步行为
     与 v2.0.33 一致，保本改价等其余路径不动
+
+v2.0.35（2026-12-06，用户批准）：
+  - TP2 回退序关系修复（place_plan 回退路径）：计划缺 TP2 或 TP2 非法时，
+    回退 TP2 取「3R 处价格」与「TP1 再向外推 1R 处价格」两者中离入场价
+    更远的一个，保证回退 TP2 恒在 TP1 外侧（旧口径只取 3R，TP1 的 R＞3
+    时回退 TP2 反落到 TP1 内侧）；回退值仍不在 TP1 外侧（数据异常）时
+    退化为不挂 TP2、TP1 全仓出场。存量仓 attach/止损同步路径与 v2.0.34
+    并发守卫不动
+  - 序号闸收紧：seq 等于已处理值时，仅当内容 sha256 与上次落盘内容完全
+    一致才幂等接受（靠既有 handled 去重不重复执行），内容不同整对拒绝
+    并记日志；seq 小于已处理值拒绝、大于正常接受（均保持）。ntfy 三通道
+    共用 _ntfy_apply 一处改，GitHub 侧 _sync_feed/_sync_commands 各一处
+  - 死代码清理：删除 tick 内 conditional 触发分支——_policy_skip 已前置
+    拦截全部 conditional 计划（标 skipped_policy），该分支永不可达；
+    trigger_hit 函数保留（自测直调覆盖其判定逻辑）
 """
 
 import base64
@@ -401,7 +416,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.34"
+VERSION = "2.0.35"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -768,6 +783,13 @@ def _parse_feed_seq(txt):
         return None, None
 
 
+def _content_sha256(txt):
+    """v2.0.35：序号同值幂等判定用内容哈希——对 strip 后的文本取 sha256
+    （与各通道落盘/比对的 strip 口径一致）；同序号重送时，新内容哈希与
+    上次落盘内容哈希完全一致才算同一份内容"""
+    return hashlib.sha256((txt or "").strip().encode("utf-8")).hexdigest()
+
+
 def _ntfy_topic(master):
     """ntfy 主题名：由主密钥派生——主题名公开也解不开密文（v2.0.23）"""
     return "okxfd-" + hashlib.sha256(master).hexdigest()[:24]
@@ -1001,8 +1023,8 @@ class Executor:
         # 分段止盈——入场仍整单一次下（v1.2 不分仓不变），附带 algo 改
         # 三单拆分：止损单覆盖全仓、TP1 单挂总张数 50%、TP2 单挂余仓
         # （拆分与退化口径见 split_tp_sizes）。TP2 价读计划 take_profit2；
-        # 缺失或序关系不成立（多单须 >TP1、空单须 <TP1）时按约 3R 约定值
-        # 回退：entry ± 3×|entry−stop|（与计划生成侧的 TP2 约定值同口径）
+        # 缺失或序关系不成立（多单须 >TP1、空单须 <TP1）时走 v2.0.35
+        # 回退口径（见下方回退分支注释）
         tp1_sz, tp2_sz = split_tp_sizes(total_contracts, lot, min_sz)
         tp2 = None
         try:
@@ -1012,7 +1034,20 @@ class Executor:
         except (TypeError, ValueError):
             tp2 = None
         if tp2 is None:
-            tp2 = entry + 3.0 * (entry - float(o["stop"]))
+            # v2.0.35 回退序关系修复：回退 TP2 取「3R 处价格」与「TP1 再向
+            # 外推 1R 处价格」两者中离入场价更远的一个，保证回退 TP2 恒在
+            # TP1 外侧（旧口径只取 3R：TP1 的 R＞3 时回退 TP2 反落到 TP1
+            # 内侧、序关系破裂）。两候选按方向同侧生成（多单在入场上方、
+            # 空单在入场下方），按与入场价的距离取远者，多空同口径。
+            # 若回退值仍不在 TP1 外侧（数据异常）→ 退化为不挂 TP2、
+            # TP1 全仓出场（tp2 仅留 TP1 价作记录占位，tp2_sz=0 不挂单）。
+            _r = abs(entry - float(o["stop"]))
+            _sgn = 1.0 if is_long else -1.0
+            tp2 = max((entry + _sgn * 3.0 * _r, tp + _sgn * 1.0 * _r),
+                      key=lambda p: abs(p - entry))
+            if (is_long and not tp2 > tp) or (not is_long and not tp2 < tp):
+                tp1_sz, tp2_sz = float(total_contracts), 0.0
+                tp2 = tp
         if market:
             ord_type = "market"
         elif limit_mode:
@@ -1221,18 +1256,14 @@ class Executor:
                 except ValueError:
                     log(f"警告 {oid}：expires_at 格式无法解析（{exp}），忽略过期检查")
             try:
-                if o.get("kind") == "conditional":
-                    # 未上架的标的条件单永远等不到触发（K 线接口无数据），先拦下免得白等
-                    self.client.instrument(to_inst_id(o["symbol"]))
-                    if self.trigger_hit(o):
-                        if self.place_plan(o):
-                            self.state["handled"][oid] = "placed_after_trigger"
-                    # 未触发：保持等待，下一轮再看
+                # v2.0.35 死代码清理：原 conditional 触发分支已删除——
+                # _policy_skip 在上方已前置拦截全部 conditional 计划
+                # （标 skipped_policy 并 continue），该分支永不可达；
+                # trigger_hit 函数保留（自测直调覆盖其判定逻辑）
+                if self.place_plan(o):
+                    self.state["handled"][oid] = "placed"
                 else:
-                    if self.place_plan(o):
-                        self.state["handled"][oid] = "placed"
-                    else:
-                        self.state["handled"][oid] = "skipped"
+                    self.state["handled"][oid] = "skipped"
             except InstrumentMissing as e:
                 log(f"跳过 {oid}：OKX 未上架 {e}，该单实盘下不了（只记实验账）")
                 self.state["handled"][oid] = "skipped_no_instrument"
@@ -1887,6 +1918,16 @@ class Executor:
             self._log_throttled("feed", "喂单同步失败：两个源都拉不到 orders.json（不影响在跑的单）", minutes=30)
         else:
             state_seq = self.state.get("feed_seq")
+            # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与
+            # 上次落盘内容完全一致才幂等接受；内容不同整对拒绝（走下方
+            # eseq 分支整轮忽略数据部分，指令同步与版本检查照常进行）
+            _feed_eseq_reject = False
+            if seq is not None and state_seq is not None and seq == state_seq:
+                _cur_feed = ""
+                if os.path.exists(ORDERS_PATH):
+                    with open(ORDERS_PATH, "r", encoding="utf-8") as f:
+                        _cur_feed = f.read()
+                _feed_eseq_reject = _content_sha256(txt) != _content_sha256(_cur_feed)
             if seq is not None and state_seq is not None and seq < state_seq:
                 # 序号回退 = 拿到的是缓存里的旧喂单（可能含已清掉的计划），整轮忽略
                 self._log_throttled("feedstale",
@@ -1896,6 +1937,11 @@ class Executor:
                 # 已启用序号后又碰到无序号的源：无法验新鲜，宁可跳过本轮
                 self._log_throttled("feednoseq",
                                     "喂单源缺序号，无法验新鲜，已忽略本轮", minutes=30)
+            elif _feed_eseq_reject:
+                # v2.0.35：同序号异内容——整对拒绝，不覆盖落盘、不推进序号
+                self._log_throttled("feedeseq",
+                                    f"喂单同序号 {seq} 内容与上次落盘不一致，整对拒绝",
+                                    minutes=30)
             else:
                 try:
                     data = json.loads(txt)
@@ -1971,6 +2017,19 @@ class Executor:
                                 "指令源缺序号，无法验新鲜，改处理本地 commands.json", minutes=30)
             self._process_local_commands()
             return
+        # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与上次
+        # 落盘内容完全一致才幂等接受（下方 _process_commands 靠
+        # handled_commands 去重、不重复执行）；内容不同整对拒绝并记日志
+        if seq is not None and state_seq is not None and seq == state_seq:
+            _cur_cmd = ""
+            if os.path.exists(COMMANDS_PATH):
+                with open(COMMANDS_PATH, "r", encoding="utf-8") as f:
+                    _cur_cmd = f.read()
+            if _content_sha256(txt) != _content_sha256(_cur_cmd):
+                self._log_throttled("cmdeseq",
+                                    f"指令同序号 {seq} 内容与上次落盘不一致，整对拒绝",
+                                    minutes=30)
+                return
         try:
             data = json.loads(txt)
             if not isinstance(data, list):
@@ -2386,7 +2445,8 @@ class Executor:
     def _ntfy_apply(self, kind, seq, data):
         """序号闸＋落盘（与 _sync_feed/_sync_commands 同口径）：
         seq 为合法整数时——小于已同步序号整条忽略，通过后落盘并推进
-        state 序号；seq 缺失/异常时——state 已启用序号则整条丢弃，
+        state 序号；等于已同步序号时仅当内容 sha256 与上次落盘完全
+        一致才幂等接受、内容不同整条拒绝（v2.0.35）；seq 缺失/异常时——state 已启用序号则整条丢弃，
         未启用按无序号接受（同 GitHub 侧旧格式兼容口径）。
         orders 只落 ORDERS_PATH（下单仍走 tick 既有路径，本方法不下单）；
         commands 只落 COMMANDS_PATH 与序号，绝不在订阅线程里执行平仓——
@@ -2424,6 +2484,16 @@ class Executor:
             if os.path.exists(path):
                 with open(path, "r", encoding="utf-8") as f:
                     cur = f.read()
+            # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与
+            # 上次落盘内容完全一致才幂等接受（下方落盘比对无变化、执行靠
+            # handled 去重不重复发生）；内容不同整条拒绝并记日志。
+            # orders/commands/watch 三通道共用本函数，此处一改三通道同口径
+            if seq_ok and state_seq is not None and seq == state_seq \
+                    and _content_sha256(txt) != _content_sha256(cur):
+                self._log_throttled(f"ntfyeseq:{kind}",
+                                    f"ntfy {label} 同序号 {seq} 内容与上次落盘不一致，整条拒绝",
+                                    minutes=30)
+                return
             if txt.strip() != cur.strip():
                 tmp = path + ".ntfy.tmp"
                 with open(tmp, "w", encoding="utf-8") as f:
@@ -3088,21 +3158,22 @@ def _selftest_inner():
     _sa, _sb = split_tp_sizes(0.3, 0.1, 0.1)
     assert abs(_sa - 0.1) < 1e-9 and abs(_sb - 0.2) < 1e-9, "lot=0.1 步进拆分"
     assert split_tp_sizes(10, 2, 2) == (4, 6), "lot=2 步进拆分"
-    # v2.0.33：缺 take_profit2 → TP2 按约 3R 约定值回退
-    # （entry 0.30、stop 0.2795 → TP2 = 0.30＋3×0.0205 = 0.3615）
+    # v2.0.33 缺 TP2 回退用例，期望值按 v2.0.35 新口径更新：回退 TP2 取
+    # 「3R 处」与「TP1 外推 1R 处」的远者——entry 0.30、stop 0.2795
+    # （R=0.0205）、TP1 0.3415：3R 处＝0.3615、TP1＋1R＝0.3620，后者更远
     calls.clear()
     _p_no2 = dict(plan, id="T1N2")
     _p_no2.pop("take_profit2", None)
     assert ex.place_plan(_p_no2), "缺 TP2 计划应照常下单"
     _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     _tpn = {a.get("tpTriggerPx"): a for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert "0.3615" in _tpn and _tpn["0.3615"]["sz"] == "208", _posts[0][2]
-    # v2.0.33：take_profit2 序关系不成立（多单 TP2 0.32 < TP1 0.3415）→ 同样回退 3R
+    assert "0.3620" in _tpn and _tpn["0.3620"]["sz"] == "208", _posts[0][2]
+    # take_profit2 序关系不成立（多单 TP2 0.32 < TP1 0.3415）→ 同样走新回退
     calls.clear()
     assert ex.place_plan(dict(plan, id="T1B2", take_profit2=0.32)), "坏 TP2 计划应回退下单"
     _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     _tpb = {a.get("tpTriggerPx") for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert _tpb == {"0.3415", "0.3615"}, _posts[0][2]
+    assert _tpb == {"0.3415", "0.3620"}, _posts[0][2]
     # v2.0.33：单张仓（名义 5U÷入场 5.0＝1 张）→ attach 只剩 SL＋TP1 两单、无 TP2 单
     calls.clear()
     assert ex.place_plan(dict(plan, id="T1ONE", entry=5.0, stop=4.8,
@@ -4660,7 +4731,76 @@ def _selftest_inner():
     assert "watch_events" in _snap
 
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 按 3R 约定值回退、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）全部通过")
+    # ================= v2.0.35 TP2 回退序关系＋序号闸收紧 =================
+    # 场景①：TP1 的 R＞3 且计划缺 TP2 → 回退 TP2 必须落在 TP1 外侧
+    # （多：entry 0.30/stop 0.2795，R=0.0205；TP1=0.3820 在 4R 处；
+    # 旧 3R 回退 0.3615 落在 TP1 内侧，新口径取 TP1 外推 1R＝0.4025）
+    calls.clear()
+    _p_r4 = dict(plan, id="T1R4", take_profit=0.3820)
+    _p_r4.pop("take_profit2", None)
+    assert ex.place_plan(_p_r4), "TP1 为 4R、缺 TP2 的计划应照常下单"
+    _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    _tpr4 = {a.get("tpTriggerPx"): a for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
+    assert "0.4025" in _tpr4 and _tpr4["0.4025"]["sz"] == "208", _posts[0][2]
+    assert "0.3615" not in _tpr4, "旧 3R 回退值落在 TP1 内侧，不许再出现"
+    # 场景①空单镜像：entry 0.30/stop 0.3205（R=0.0205）、TP1=0.2180（4R 处）
+    # → 回退取 TP1 外推 1R＝0.1975（3R 处 0.2385 在 TP1 内侧）
+    calls.clear()
+    _p_r4s = dict(plan, id="T1R4S", direction="short", entry=0.30, stop=0.3205,
+                  take_profit=0.2180)
+    _p_r4s.pop("take_profit2", None)
+    assert ex.place_plan(_p_r4s), "空单 TP1 为 4R、缺 TP2 的计划应照常下单"
+    _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    _tpr4s = {a.get("tpTriggerPx") for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
+    assert _tpr4s == {"0.2180", "0.1975"}, _posts[0][2]
+    # 场景②③：同序号同内容幂等接受不重复执行／同序号异内容整对拒绝
+    # （走三通道共用的 _ntfy_apply 落盘口，再经本地处理口验证执行去重）
+    _saved_op35, _saved_cp35 = globals()["ORDERS_PATH"], globals()["COMMANDS_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td:
+            globals()["ORDERS_PATH"] = os.path.join(_td, "orders.json")
+            globals()["COMMANDS_PATH"] = os.path.join(_td, "commands.json")
+            eQ = fresh_exec(FakeCmd(cfg, positions=_pos_pv))
+            _cmdS = [{"id": "CLOSE-S1", "action": "close", "symbol": "PIEVERSEUSDT", "fraction": 1.0}]
+            eQ._ntfy_apply("commands", 3, _cmdS)
+            assert eQ.state["commands_seq"] == 3
+            assert json.loads(open(globals()["COMMANDS_PATH"], encoding="utf-8").read()) == _cmdS
+            calls.clear()
+            eQ._process_local_commands()
+            assert eQ.state["handled_commands"].get("CLOSE-S1") == "closed_full"
+            assert len(close_posts()) == 1, close_posts()
+            # ②同序号同内容重送：幂等接受——落盘不变、序号不动，
+            # 再走本地处理口也不重复执行（handled 去重）
+            eQ._ntfy_apply("commands", 3, [dict(_cmdS[0])])
+            assert json.loads(open(globals()["COMMANDS_PATH"], encoding="utf-8").read()) == _cmdS, \
+                "同序号同内容重送后落盘内容不许变"
+            assert eQ.state["commands_seq"] == 3
+            eQ._process_local_commands()
+            assert len(close_posts()) == 1, "同序号同内容重送不许重复执行"
+            # ③同序号异内容：整对拒绝——落盘不变、新指令不被执行
+            _cmdDiff = [{"id": "CLOSE-S2", "action": "close", "symbol": "PIEVERSEUSDT", "fraction": 1.0}]
+            eQ._ntfy_apply("commands", 3, _cmdDiff)
+            assert json.loads(open(globals()["COMMANDS_PATH"], encoding="utf-8").read()) == _cmdS, \
+                "同序号异内容应整对拒绝、落盘保持旧内容"
+            assert eQ.state["commands_seq"] == 3
+            eQ._process_local_commands()
+            assert "CLOSE-S2" not in eQ.state["handled_commands"], "被拒绝的新指令不许被执行"
+            assert len(close_posts()) == 1, close_posts()
+            # orders 通道同口径：seq 9 落盘后，同序号同内容幂等接受、
+            # 同序号异内容整对拒绝
+            _ordS = [{"id": "SEQ-O1"}]
+            eQ._ntfy_apply("orders", 9, _ordS)
+            assert eQ.state["feed_seq"] == 9
+            eQ._ntfy_apply("orders", 9, [dict(_ordS[0])])
+            assert json.loads(open(globals()["ORDERS_PATH"], encoding="utf-8").read()) == _ordS
+            assert eQ.state["feed_seq"] == 9
+            eQ._ntfy_apply("orders", 9, [{"id": "SEQ-O2"}])
+            assert json.loads(open(globals()["ORDERS_PATH"], encoding="utf-8").read()) == _ordS, \
+                "orders 同序号异内容应整对拒绝"
+    finally:
+        globals()["ORDERS_PATH"], globals()["COMMANDS_PATH"] = _saved_op35, _saved_cp35
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）全部通过")
 
 
 def snapshot(client):
