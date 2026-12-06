@@ -375,6 +375,13 @@ v2.0.33（2026-12-06，用户批准——实盘出场改分段止盈，仅实盘
     仓位缩量时，amend-algos（newSz）把止损单张数对齐余仓；不依赖
     交易所自动缩量——若查得止损单已缩到余仓张数，只更新账面 sl_sz
     不重复 amend（口径见 _sync_split_sl_sz 与自测注）
+
+v2.0.34（2026-12-06，深挖审计第 6 项，用户裁定修）：
+  - 分段止损张数同步加同标的同向并发守卫：同 (inst, posSide) 有 >1 条
+    分段仓在场时，OKX 仓位是聚合值、无法归属单条记录，reconcile 本轮
+    整组跳过张数同步（防漏同步、防把止损 amend 成聚合张数的超覆盖），
+    每组每小时节流记一条日志注明跳过原因与组内单号；单条组同步行为
+    与 v2.0.33 一致，保本改价等其余路径不动
 """
 
 import base64
@@ -394,7 +401,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.33"
+VERSION = "2.0.34"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1399,8 +1406,28 @@ class Executor:
                 closing.append(w)
         # v2.0.33：仍在场的分段止盈仓位若已部分了结（TP1 成交/部分平仓），
         # 把止损单张数同步为余仓张数（详见 _sync_split_sl_sz 的口径说明）
+        # v2.0.34 守卫：同 (inst, pos_side) 有 >1 条分段仓时，OKX 仓位是
+        # 聚合值、pos_sz 无法归属单条记录——拿聚合值比单条 sl_sz 会漏同步
+        # 或把止损 amend 成聚合张数（超覆盖）。该组本轮全部跳过张数同步
+        # 并节流记一条日志；单条组照常同步，保本改价等其余路径不受影响。
+        split_groups = {}
+        for w in keep:
+            if w.get("split_tp"):
+                split_groups.setdefault((w["inst"], w.get("pos_side", "net")), []).append(w)
+        sync_skip = set()
+        for (g_inst, g_side), g_members in split_groups.items():
+            if len(g_members) > 1:
+                sync_skip.update(id(m) for m in g_members)
+                g_ids = "/".join(str(m.get("plan_id", "?")) for m in g_members)
+                self._log_throttled(
+                    f"slsyncgrp:{g_inst}:{g_side}",
+                    f"分段止损张数同步跳过：{g_inst}（{g_side}）同标的同向有 "
+                    f"{len(g_members)} 条分段仓在场（{g_ids}），OKX 仓位为聚合值、"
+                    f"无法归属单条记录，本轮不做张数同步", minutes=60)
         sync_changed = False
         for w in keep:
+            if id(w) in sync_skip:
+                continue
             try:
                 if self._sync_split_sl_sz(w, pos_sz):
                     sync_changed = True
@@ -3536,6 +3563,45 @@ def _selftest_inner():
     eS3.state["watching"] = [dict(w_long)]
     eS3.reconcile_positions()
     assert amend_calls() == [] and "sl_sz" not in eS3.state["watching"][0], eS3.state["watching"]
+    # v2.0.34：同标的同向两条分段仓并发守卫——两单合计 616 张、第一单
+    # TP1 成交 208 后 OKX 只给聚合仓位 408，无法归属单条记录：整组跳过
+    # 张数同步（零张数 amend、两条 sl_sz 均不变、仓位保留跟踪）
+    w_split2 = dict(w_split, plan_id="BE8B", sz="200", sl_sz="200",
+                    tp1_sz="100", tp2_sz="100", sl_px="0.2850")
+    _pos_agg = [{"instId": "NES-USDT-SWAP", "posSide": "long", "pos": "408", "avgPx": "0.30"}]
+    calls.clear()
+    eS4 = fresh_exec(FakeSync(cfg, positions=_pos_agg, algos=_algo_sl416))
+    eS4.state["watching"] = [dict(w_split), dict(w_split2)]
+    eS4.reconcile_positions()
+    assert [c for c in amend_calls() if "newSz" in (c[2] or {})] == [], amend_calls()
+    _s4 = {w["plan_id"]: w for w in eS4.state["watching"]}
+    assert len(_s4) == 2 and _s4["BE8"]["sl_sz"] == "416" and _s4["BE8B"]["sl_sz"] == "200", _s4
+    # v2.0.34：单条分段仓（无并发组）→ 同步行为与 v2.0.33 一致（amend 对齐余仓）
+    calls.clear()
+    eS5 = fresh_exec(FakeSync(cfg, positions=_pos_half, algos=_algo_sl416))
+    eS5.state["watching"] = [dict(w_split)]
+    eS5.reconcile_positions()
+    _sz5 = [c for c in amend_calls() if "newSz" in (c[2] or {})]
+    assert len(_sz5) == 1 and _sz5[0][2]["newSz"] == "208", amend_calls()
+    assert eS5.state["watching"][0]["sl_sz"] == "208", eS5.state["watching"]
+    # v2.0.34：两条分段仓分属不同 inst → 不成组、各自正常同步
+    w_mu_split = {"plan_id": "MU1", "inst": "MU-USDT-SWAP", "pos_side": "long", "risk": 5.0,
+                  "entry": 700.0, "stop": 672.0, "take_profit": 750.0, "direction": "long",
+                  "sz": "100", "sl_px": "672", "tp_px": "750",
+                  "split_tp": True, "tp1_sz": "50", "tp2_sz": "50",
+                  "tp2_px": "784", "sl_sz": "100"}
+    _algo_mu_sl = [{"algoId": "M1", "instId": "MU-USDT-SWAP", "ordType": "conditional",
+                    "state": "live", "posSide": "long", "sz": "100",
+                    "slTriggerPx": "672", "tpTriggerPx": ""}]
+    _pos_two_inst = _pos_half + [{"instId": "MU-USDT-SWAP", "posSide": "long", "pos": "50", "avgPx": "700"}]
+    calls.clear()
+    eS6 = fresh_exec(FakeSync(cfg, positions=_pos_two_inst, algos=_algo_sl416 + _algo_mu_sl))
+    eS6.state["watching"] = [dict(w_split), dict(w_mu_split)]
+    eS6.reconcile_positions()
+    _sz6 = sorted((c[2].get("algoId"), c[2].get("newSz")) for c in amend_calls() if "newSz" in (c[2] or {}))
+    assert _sz6 == [("M1", "50"), ("S1", "208")], amend_calls()
+    _s6 = {w["plan_id"]: w for w in eS6.state["watching"]}
+    assert _s6["BE8"]["sl_sz"] == "208" and _s6["MU1"]["sl_sz"] == "50", _s6
     # v2.0.16 保本补录：存量仓缺字段 → 自仓位 avgPx＋待生效 algo 触发价补录；
     # 成对同价双单可补；止损价不唯一拒绝；无 algo 不补；仓位不存在不补；
     # 补录全程绝不发出任何 POST（不下单/不撤单/不 amend）；--once 不补录
