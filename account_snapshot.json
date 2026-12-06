@@ -1,67 +1,28 @@
 {
- "ts": "2026-12-06 20:32:25",
+ "ts": "2026-12-06 20:37:42",
  "version": "2.0.37",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 223.9986443913682,
-  "available": 130.93149470880147
+  "total": 219.6756536913682,
+  "available": 219.6756536913682
  },
- "positions": [
-  {
-   "symbol": "ZECUSDT",
-   "inst_id": "ZEC-USDT-SWAP",
-   "direction": "short",
-   "size": 30.0,
-   "avg_px": 808.35,
-   "upl": -7.142999999999984,
-   "margin": 48.5255619,
-   "algos": [
-    {
-     "sl": 838.0,
-     "tp": null,
-     "sz": 30.0
-    },
-    {
-     "sl": null,
-     "tp": 690.0,
-     "sz": 15.0
-    },
-    {
-     "sl": null,
-     "tp": 727.0,
-     "sz": 15.0
-    }
-   ]
-  },
+ "positions": [],
+ "recent_history": [
   {
    "symbol": "CRVUSDT",
    "inst_id": "CRV-USDT-SWAP",
-   "direction": "short",
-   "size": 1896.0,
-   "avg_px": 0.1317,
-   "upl": 2.085600000000033,
-   "margin": 49.84258778256674,
-   "algos": [
-    {
-     "sl": null,
-     "tp": 0.1086,
-     "sz": 948.0
-    },
-    {
-     "sl": null,
-     "tp": 0.1135,
-     "sz": 948.0
-    },
-    {
-     "sl": 0.1318,
-     "tp": null,
-     "sz": 1896.0
-    }
-   ]
-  }
- ],
- "recent_history": [
+   "realized_pnl": -0.7271450174332597,
+   "close_px": 0.1319,
+   "time": "2026-12-06 20:33:20"
+  },
+  {
+   "symbol": "ZECUSDT",
+   "inst_id": "ZEC-USDT-SWAP",
+   "realized_pnl": -9.2164401,
+   "close_px": 838.33,
+   "time": "2026-12-06 20:33:01"
+  },
   {
    "symbol": "SKYUSDT",
    "inst_id": "SKY-USDT-SWAP",
@@ -187,20 +148,6 @@
    "realized_pnl": -13.137295544669168,
    "close_px": 65.693,
    "time": "2026-12-03 05:33:19"
-  },
-  {
-   "symbol": "NVDAUSDT",
-   "inst_id": "NVDA-USDT-SWAP",
-   "realized_pnl": -12.257307647985815,
-   "close_px": 150.62,
-   "time": "2026-12-02 23:01:06"
-  },
-  {
-   "symbol": "RIVERUSDT",
-   "inst_id": "RIVER-USDT-SWAP",
-   "realized_pnl": 14.391480272499999,
-   "close_px": 0.7747,
-   "time": "2026-12-02 22:00:41"
   }
  ],
  "active_watches": [],
