@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-07 11:25:24",
+ "ts": "2026-12-07 11:30:40",
  "version": "2.0.38",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 227.60602059127893,
+  "total": 230.53912059127893,
   "available": 69.94378059136821
  },
  "positions": [
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": 0.8000199999999925,
+   "upl": 0.8886800000000076,
    "margin": 24.57,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "long",
    "size": 593.0,
    "avg_px": 0.0004215946037101,
-   "upl": 2.7902999999107085,
+   "upl": 5.99249999991069,
    "margin": 50.00112,
    "algos": [
     {
@@ -66,7 +66,7 @@
    "direction": "long",
    "size": 5.1,
    "avg_px": 0.04899,
-   "upl": 2.2949999999999946,
+   "upl": 2.0400000000000227,
    "margin": 49.9698,
    "algos": [
     {
@@ -92,7 +92,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 2.3917000000000033,
+   "upl": 2.2399000000000044,
    "margin": 24.85432,
    "algos": [
     {
@@ -255,15 +255,13 @@
    "time": "2026-12-03 05:33:19"
   }
  ],
- "active_watches": [
+ "active_watches": [],
+ "watch_events": [
   {
    "id": "AUDIT-WATCH-1207",
-   "symbol": "BTCUSDT",
-   "direction": "short",
-   "trigger_price": 1000,
-   "void_price": null,
-   "expires_at": null
+   "event": "canceled",
+   "ts": "2026-12-07 11:25:52",
+   "detail": "远程撤线指令 AUDIT-CANCELWATCH-1207"
   }
- ],
- "watch_events": []
+ ]
 }
