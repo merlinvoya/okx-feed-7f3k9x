@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-07 11:20:23",
+ "ts": "2026-12-07 11:25:24",
  "version": "2.0.38",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 229.95168059127892,
+  "total": 227.60602059127893,
   "available": 69.94378059136821
  },
  "positions": [
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": 0.4123599999999962,
+   "upl": 0.8000199999999925,
    "margin": 24.57,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "long",
    "size": 593.0,
    "avg_px": 0.0004215946037101,
-   "upl": 4.094899999910708,
+   "upl": 2.7902999999107085,
    "margin": 50.00112,
    "algos": [
     {
@@ -66,7 +66,7 @@
    "direction": "long",
    "size": 5.1,
    "avg_px": 0.04899,
-   "upl": 3.162000000000013,
+   "upl": 2.2949999999999946,
    "margin": 49.9698,
    "algos": [
     {
@@ -92,7 +92,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 3.0058000000000136,
+   "upl": 2.3917000000000033,
    "margin": 24.85432,
    "algos": [
     {
@@ -255,6 +255,15 @@
    "time": "2026-12-03 05:33:19"
   }
  ],
- "active_watches": [],
+ "active_watches": [
+  {
+   "id": "AUDIT-WATCH-1207",
+   "symbol": "BTCUSDT",
+   "direction": "short",
+   "trigger_price": 1000,
+   "void_price": null,
+   "expires_at": null
+  }
+ ],
  "watch_events": []
 }
