@@ -408,6 +408,19 @@ v2.0.37（2026-12-06，split_tp 保本已移位仓认领失败修复）：
     一致，防止今后其他认领路径再因过期价认不上单；_find_sl_algo_split
     两锚（sl_px／algo_id）在此改动后仍各自正确
 
+v2.0.38（2026-12-07，审计确认的可靠性漏洞修复）：
+  - ntfy 订阅重连带 since 回放：旧版重连 URL 无 since 参数，断线窗口
+    内发布的增量 commands（close/cancel 等）会被静默丢失，只能靠快照
+    对账事后发现再重发兜底。现每次连接（含重连）按最后成功消费的
+    消息 id 拼 ?since=<id>（锚点双写内存与 state["ntfy_last_msg_id"]、
+    进程重启不丢），服务端在同一条连接上先回放锚点之后的缓存消息
+    再续推实时消息，断线窗口内的消息自动补投
+  - 锚点只在消息被 _ntfy_handle_message 处理完毕（落盘／幂等接受／
+    序号闸丢弃均算处理完毕）后才推进，永不越过未处理消息；补投消息
+    仍走 _ntfy_apply 序号闸（回退忽略、同序号同内容幂等接受、异内容
+    拒绝）与主循环 handled_commands 去重，不会重复下单/重复执行
+    指令。无锚点（首次运行）行为与旧版一致；交易语义一字未动
+
 v2.0.36（2026-12-06，用户指令——存量仓补二段止盈）：
   - commands 新增 split_tp 指令：把 v2.0.33 上线前的存量仓（双价 OCO
     algo 保护、watching 记录无 split_tp 字段）改造成分段布局——先挂
@@ -437,10 +450,11 @@ import threading
 import time
 import urllib.request
 import urllib.error
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.37"
+VERSION = "2.0.38"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -908,6 +922,7 @@ class Executor:
         self._last_snapshot = 0.0  # v2.0.19：快照上报节流（内存时间戳，重启后首轮可立即报）
         self._ntfy_thread = None  # v2.0.23：ntfy 订阅线程（无密钥时不启、恒为 None）
         self._ntfy_lock = threading.Lock()  # v2.0.23：订阅线程落盘/state 推进的串行锁
+        self._ntfy_last_id = self.state.get("ntfy_last_msg_id")  # v2.0.38：ntfy since 回放锚点（最后成功消费的消息 id，持久化在 state）
         self._no_exec = False  # 自测时置 True：自更新只校验换文件、不真的重启进程
         self.breakeven_enabled = True  # v2.0.12：保本移位开关；--once 模式由 main() 关掉
         self._roll_day()
@@ -2426,14 +2441,28 @@ class Executor:
         log(f"ntfy 推送通道已开启：订阅主题 {_ntfy_topic(master)}（密文，GitHub 轮询作备份）")
         return True
 
+    def _ntfy_url(self, master):
+        """订阅 URL（v2.0.38）：无回放锚点（首次运行）时与旧版一致；
+        有锚点时带 ?since=<消息 id>，请服务端在同一条连接上先回放
+        锚点之后的缓存消息、再续推实时消息，补上断线窗口。锚点取
+        内存 _ntfy_last_id，缺失时回退 state 持久值（__init__ 已回填
+        内存，此处再兜一层，防实例未走 __init__ 的构造路径）"""
+        url = f"{NTFY_BASE}/{_ntfy_topic(master)}/json"
+        since = getattr(self, "_ntfy_last_id", None) or self.state.get("ntfy_last_msg_id")
+        if since:
+            url += "?since=" + urllib.parse.quote(str(since), safe="")
+        return url
+
     def _ntfy_loop(self):
         """订阅主循环：流断/超时 → 节流记日志、5 秒后重连。ntfy 服务端
-        周期发 keep-alive 行保活，urlopen 120 秒超时只在流真死时触发"""
+        周期发 keep-alive 行保活，urlopen 120 秒超时只在流真死时触发。
+        v2.0.38：每次连接（含重连）都经 _ntfy_url 现拼 URL 带 since
+        回放锚点，断线窗口内发布的消息在重连后被补投；补投消息仍过
+        _ntfy_apply 序号闸与 handled 去重，不会重复执行"""
         master = self._resolve_ntfy_secret()
-        url = f"{NTFY_BASE}/{_ntfy_topic(master)}/json"
         while True:
             try:
-                resp = self._ntfy_open(url)
+                resp = self._ntfy_open(self._ntfy_url(master))
                 try:
                     self._ntfy_consume(resp)
                 finally:
@@ -2460,8 +2489,45 @@ class Executor:
                 msg = ev.get("message")
                 if isinstance(msg, str) and msg.strip():
                     self._ntfy_handle_message(msg)
+                    # v2.0.38：处理完毕才推进回放锚点——_ntfy_handle_message
+                    # 内部全路径吞异常，返回即处理完毕（落盘/幂等接受/
+                    # 序号闸丢弃都算）；锚点永不越过未处理消息，锚点滞后
+                    # 只会换来补投重发、由序号闸与 handled 去重吸收
+                    mid = ev.get("id")
+                    if isinstance(mid, str) and mid:
+                        self._ntfy_note_msg_id(mid)
             except Exception as e:
                 self._log_throttled("ntfyline", f"ntfy 订阅行处理出错（已跳过）：{e}", minutes=30)
+
+    def _ntfy_note_msg_id(self, mid):
+        """v2.0.38：推进 ntfy since 回放锚点——内存 _ntfy_last_id 与
+        state["ntfy_last_msg_id"] 双写（state 落盘使进程重启/自更新
+        execv 后锚点不丢、重连仍可回放断线窗口）。dry_run 只推内存
+        锚点、不动 state 文件（演练口径同 _ntfy_apply）。落盘在
+        _ntfy_lock 内、用 .ntfy.tmp 与主线程 save_json 的 .tmp 错开，
+        与 _ntfy_apply 的 state 推进串行（本方法在 _ntfy_handle_message
+        返回后才被调用、锁已释放，不存在嵌套持锁）；写失败只记节流
+        日志——内存锚点已推进，本进程内重连仍可回放，最坏退化为
+        旧版行为，绝不因锚点落盘失败打断订阅流"""
+        self._ntfy_last_id = mid
+        if self.client.dry_run:
+            return
+        if self.state.get("ntfy_last_msg_id") == mid:
+            return
+        self.state["ntfy_last_msg_id"] = mid
+        lock = getattr(self, "_ntfy_lock", None)
+        if lock is None:
+            lock = self._ntfy_lock = threading.Lock()
+        try:
+            with lock:
+                tmp = STATE_PATH + ".ntfy.tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(self.state, f, ensure_ascii=False, indent=1)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, STATE_PATH)
+        except Exception as e:
+            self._log_throttled("ntfyanchor", f"ntfy 回放锚点落盘失败（内存锚点已推进）：{e}", minutes=30)
 
     def _ntfy_handle_message(self, msg_text):
         """单条推送消息：解密验签 → 解析明文 JSON → 按 kind 路由落盘。
