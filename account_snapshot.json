@@ -1,13 +1,66 @@
 {
- "ts": "2026-12-07 08:54:03",
+ "ts": "2026-12-07 08:59:13",
  "version": "2.0.37",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 219.6756536913682,
-  "available": 219.6756536913682
+  "total": 218.99369339136823,
+  "available": 119.6101938913682
  },
- "positions": [],
+ "positions": [
+  {
+   "symbol": "DOGEUSDT",
+   "inst_id": "DOGE-USDT-SWAP",
+   "direction": "long",
+   "size": 5.1,
+   "avg_px": 0.04899,
+   "upl": -0.3059999999999875,
+   "margin": 49.9698,
+   "algos": [
+    {
+     "sl": 0.0467,
+     "tp": null,
+     "sz": 5.1
+    },
+    {
+     "sl": null,
+     "tp": 0.0552,
+     "sz": 2.55
+    },
+    {
+     "sl": null,
+     "tp": 0.0575,
+     "sz": 2.55
+    }
+   ]
+  },
+  {
+   "symbol": "BCHUSDT",
+   "inst_id": "BCH-USDT-SWAP",
+   "direction": "long",
+   "size": 6.9,
+   "avg_px": 180.10376811594202,
+   "upl": -0.1888999999999834,
+   "margin": 24.85432,
+   "algos": [
+    {
+     "sl": 171.8,
+     "tp": null,
+     "sz": 6.9
+    },
+    {
+     "sl": null,
+     "tp": 195.0,
+     "sz": 3.4
+    },
+    {
+     "sl": null,
+     "tp": 204.6,
+     "sz": 3.5
+    }
+   ]
+  }
+ ],
  "recent_history": [
   {
    "symbol": "CRVUSDT",
