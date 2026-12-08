@@ -454,7 +454,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.39"
+VERSION = "2.0.40"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -2085,7 +2085,10 @@ class Executor:
             return
         # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与上次
         # 落盘内容完全一致才幂等接受（下方 _process_commands 靠
-        # handled_commands 去重、不重复执行）；内容不同整对拒绝并记日志
+        # handled_commands 去重、不重复执行）；内容不同不采用远端这份——
+        # v2.0.40 口径对齐：与其余分支（序号回退/无序号）同口径，记冲突
+        # 日志后回退处理本地落盘 commands（ntfy 已送达并落盘的那份为准），
+        # 不再直接 return 搁置（防 ntfy 已送达的平仓指令被无限期搁置）
         if seq is not None and state_seq is not None and seq == state_seq:
             _cur_cmd = ""
             if os.path.exists(COMMANDS_PATH):
@@ -2093,8 +2096,9 @@ class Executor:
                     _cur_cmd = f.read()
             if _content_sha256(txt) != _content_sha256(_cur_cmd):
                 self._log_throttled("cmdeseq",
-                                    f"指令同序号 {seq} 内容与上次落盘不一致，整对拒绝",
+                                    f"指令同序号 {seq} 内容与上次落盘不一致，不采用远端这份，改处理本地 commands.json",
                                     minutes=30)
+                self._process_local_commands()
                 return
         try:
             data = json.loads(txt)
