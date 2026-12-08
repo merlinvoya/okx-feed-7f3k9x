@@ -1,1 +1,15 @@
-[]
+[
+  {
+    "id": "R25-US-NEAR",
+    "kind": "formal",
+    "symbol": "NEARUSDT",
+    "direction": "long",
+    "entry": 2.93,
+    "stop": 2.79,
+    "take_profit": 3.21,
+    "take_profit2": 3.35,
+    "leverage": 5,
+    "margin_usdt": 37,
+    "limit": true
+  }
+]
