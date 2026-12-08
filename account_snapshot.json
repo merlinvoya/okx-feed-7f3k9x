@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-08 23:25:01",
+ "ts": "2026-12-08 23:29:53",
  "version": "2.0.42",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 230.32848714058267,
+  "total": 231.38338714058264,
   "available": 51.94593782115452
  },
  "positions": [
@@ -14,7 +14,7 @@
    "direction": "long",
    "size": 6.1,
    "avg_px": 2.93,
-   "upl": -1.586000000000015,
+   "upl": -1.1590000000000078,
    "margin": 35.746,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "long",
    "size": 3.5,
    "avg_px": 35.63,
-   "upl": -1.889999999999997,
+   "upl": -1.820000000000011,
    "margin": 24.937755865689844,
    "algos": [
     {
@@ -66,7 +66,7 @@
    "direction": "short",
    "size": 113.0,
    "avg_px": 0.1098329203539824,
-   "upl": 8.930300000000104,
+   "upl": 9.472700000000113,
    "margin": 24.799203075247522,
    "algos": [
     {
@@ -92,7 +92,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 8.742400000000004,
+   "upl": 8.819199999999995,
    "margin": 24.9902448,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": 1.4255800000000076,
+   "upl": 1.452359999999996,
    "margin": 24.55659866096339,
    "algos": [
     {
@@ -144,7 +144,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 2.7919000000000125,
+   "upl": 2.750500000000011,
    "margin": 24.929306917527263,
    "algos": [
     {
@@ -317,9 +317,18 @@
   }
  ],
  "applied_seqs": {
-  "feed": 63,
+  "feed": 64,
   "commands": 15,
   "watch": 3
  },
- "waiting_plans": []
+ "waiting_plans": [
+  {
+   "id": "R25-US-AAVE",
+   "symbol": "AAVEUSDT",
+   "direction": "long",
+   "entry": 90.5,
+   "margin_usdt": 49.0,
+   "required_available": 50.96
+  }
+ ]
 }
