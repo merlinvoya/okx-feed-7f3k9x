@@ -1,20 +1,46 @@
 {
- "ts": "2026-12-08 22:41:48",
- "version": "2.0.40",
+ "ts": "2026-12-08 22:46:48",
+ "version": "2.0.41",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 234.9505294405827,
-  "available": 2.0897064289605547
+  "total": 234.9431834405827,
+  "available": 2.1433254289605554
  },
  "positions": [
+  {
+   "symbol": "NEARUSDT",
+   "inst_id": "NEAR-USDT-SWAP",
+   "direction": "long",
+   "size": 6.1,
+   "avg_px": 2.93,
+   "upl": 0.0,
+   "margin": 35.746,
+   "algos": [
+    {
+     "sl": 2.79,
+     "tp": null,
+     "sz": 6.1
+    },
+    {
+     "sl": null,
+     "tp": 3.35,
+     "sz": 3.1
+    },
+    {
+     "sl": null,
+     "tp": 3.21,
+     "sz": 3.0
+    }
+   ]
+  },
   {
    "symbol": "LTCUSDT",
    "inst_id": "LTC-USDT-SWAP",
    "direction": "long",
    "size": 3.5,
    "avg_px": 35.63,
-   "upl": -0.595000000000006,
+   "upl": -0.980000000000004,
    "margin": 24.937755865689844,
    "algos": [
     {
@@ -40,7 +66,7 @@
    "direction": "short",
    "size": 113.0,
    "avg_px": 0.1098329203539824,
-   "upl": 7.427400000000106,
+   "upl": 7.82290000000011,
    "margin": 24.799203075247522,
    "algos": [
     {
@@ -66,7 +92,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 8.102400000000003,
+   "upl": 8.524799999999999,
    "margin": 24.9902448,
    "algos": [
     {
@@ -92,7 +118,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": 0.3907800000000076,
+   "upl": 0.9120800000000077,
    "margin": 24.55659866096339,
    "algos": [
     {
@@ -118,7 +144,7 @@
    "direction": "long",
    "size": 593.0,
    "avg_px": 0.0004215946037101,
-   "upl": 3.7983999999107008,
+   "upl": 3.0274999999107144,
    "margin": 50.22046869228327,
    "algos": [
     {
@@ -144,7 +170,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 3.4888000000000057,
+   "upl": 3.2059000000000086,
    "margin": 24.929306917527263,
    "algos": [
     {
@@ -315,5 +341,11 @@
    "ts": "2026-12-07 11:25:52",
    "detail": "远程撤线指令 AUDIT-CANCELWATCH-1207"
   }
- ]
+ ],
+ "applied_seqs": {
+  "feed": 62,
+  "commands": 15,
+  "watch": 3
+ },
+ "waiting_plans": []
 }
