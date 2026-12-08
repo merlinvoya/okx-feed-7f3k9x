@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-08 10:00:14",
+ "ts": "2026-12-08 10:05:44",
  "version": "2.0.40",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 220.1900497910059,
-  "available": 3.5090840913682073
+  "total": 220.0159762910059,
+  "available": 49.19248102896056
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "long",
    "size": 1.3,
    "avg_px": 52.0,
-   "upl": -0.4420000000000044,
+   "upl": -0.5589999999999996,
    "margin": 13.52,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 5.715199999999996,
+   "upl": 5.439999999999998,
    "margin": 24.97219168,
    "algos": [
     {
@@ -66,7 +66,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": 0.9986599999999963,
+   "upl": 0.8047000000000001,
    "margin": 24.558278543002388,
    "algos": [
     {
@@ -92,7 +92,7 @@
    "direction": "long",
    "size": 593.0,
    "avg_px": 0.0004215946037101,
-   "upl": -3.614100000089287,
+   "upl": -3.732700000089289,
    "margin": 50.17719824186992,
    "algos": [
     {
@@ -113,38 +113,12 @@
    ]
   },
   {
-   "symbol": "DOGEUSDT",
-   "inst_id": "DOGE-USDT-SWAP",
-   "direction": "long",
-   "size": 5.1,
-   "avg_px": 0.04899,
-   "upl": -4.691999999999986,
-   "margin": 49.98823043759234,
-   "algos": [
-    {
-     "sl": 0.0467,
-     "tp": null,
-     "sz": 5.1
-    },
-    {
-     "sl": null,
-     "tp": 0.0552,
-     "sz": 2.55
-    },
-    {
-     "sl": null,
-     "tp": 0.0575,
-     "sz": 2.55
-    }
-   ]
-  },
-  {
    "symbol": "BCHUSDT",
    "inst_id": "BCH-USDT-SWAP",
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 2.750500000000011,
+   "upl": 2.784999999999999,
    "margin": 24.917110297262298,
    "algos": [
     {
@@ -166,6 +140,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "DOGEUSDT",
+   "inst_id": "DOGE-USDT-SWAP",
+   "realized_pnl": -4.4113275624076556,
+   "close_px": 0.04817,
+   "time": "2026-12-08 10:02:43"
+  },
   {
    "symbol": "CRVUSDT",
    "inst_id": "CRV-USDT-SWAP",
@@ -298,13 +279,6 @@
    "realized_pnl": -12.047855434825072,
    "close_px": 69.91,
    "time": "2026-12-03 13:17:39"
-  },
-  {
-   "symbol": "HYPEUSDT",
-   "inst_id": "HYPE-USDT-SWAP",
-   "realized_pnl": -13.137295544669168,
-   "close_px": 65.693,
-   "time": "2026-12-03 05:33:19"
   }
  ],
  "active_watches": [],
