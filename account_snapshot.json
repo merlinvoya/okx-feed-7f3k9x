@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-09 07:54:08",
+ "ts": "2026-12-09 07:59:11",
  "version": "2.0.42",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 229.1699849426131,
-  "available": 38.19594682115452
+  "total": 228.8267655426131,
+  "available": 77.15968841290851
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "long",
    "size": 27.0,
    "avg_px": 90.5,
-   "upl": -5.130000000000016,
+   "upl": -5.184000000000005,
    "margin": 48.87,
    "algos": [
     {
@@ -61,38 +61,12 @@
    ]
   },
   {
-   "symbol": "ALGOUSDT",
-   "inst_id": "ALGO-USDT-SWAP",
-   "direction": "short",
-   "size": 113.0,
-   "avg_px": 0.1098329203539824,
-   "upl": 14.343000000000107,
-   "margin": 24.78628099175387,
-   "algos": [
-    {
-     "sl": 0.1154,
-     "tp": null,
-     "sz": 113.0
-    },
-    {
-     "sl": null,
-     "tp": 0.0931,
-     "sz": 56.0
-    },
-    {
-     "sl": null,
-     "tp": 0.0881,
-     "sz": 57.0
-    }
-   ]
-  },
-  {
    "symbol": "LITUSDT",
    "inst_id": "LIT-USDT-SWAP",
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 6.1503999999999905,
+   "upl": 6.176000000000002,
    "margin": 25.002036327322593,
    "algos": [
     {
@@ -118,7 +92,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": 0.0975,
+   "upl": -0.0741,
    "margin": 24.55727268841213,
    "algos": [
     {
@@ -144,7 +118,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 4.841200000000011,
+   "upl": 4.8757,
    "margin": 24.946857631363333,
    "algos": [
     {
@@ -166,6 +140,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "ALGOUSDT",
+   "inst_id": "ALGO-USDT-SWAP",
+   "realized_pnl": 14.07944599175397,
+   "close_px": 0.0972378761061947,
+   "time": "2026-12-09 07:58:52"
+  },
   {
    "symbol": "NEARUSDT",
    "inst_id": "NEAR-USDT-SWAP",
@@ -298,13 +279,6 @@
    "realized_pnl": 10.21213035,
    "close_px": 769.05,
    "time": "2026-12-04 01:02:12"
-  },
-  {
-   "symbol": "SOXLUSDT",
-   "inst_id": "SOXL-USDT-SWAP",
-   "realized_pnl": 14.119819926844059,
-   "close_px": 45.98,
-   "time": "2026-12-03 23:31:52"
   }
  ],
  "active_watches": [],
