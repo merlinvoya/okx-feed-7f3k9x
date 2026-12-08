@@ -454,7 +454,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.38"
+VERSION = "2.0.39"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -686,7 +686,14 @@ class OkxClient:
         附带 TP/SL 在入场单成交后即以这种普通 algo 单形态存在，带 algoId。
         接口：GET /api/v5/trade/orders-algo-pending（OKX v5 官方文档 Algo order list）"""
         r = self.request("GET", f"/api/v5/trade/orders-algo-pending?ordType=conditional,oco&instId={inst_id}")
-        return r.get("data", []) if r.get("code") == "0" else []
+        # F13 口径补齐（与 order_status/_find_positions 对齐）：先查 code——
+        # 非 0（且非空）的响应不许当“无 algo 单”用，抛错让调用方本轮按
+        # 失败处理（防限频等接口故障被误判成无单：split_tp 只查一次、
+        # 找不到旧 OCO 即记 handled，补二段止盈会静默丢失）
+        code = r.get("code")
+        if code not in (None, "", "0"):
+            raise RuntimeError(f"待生效 algo 查询返回 code={code}（{r.get('msg') or '无 msg'}）")
+        return r.get("data") or []
 
     def amend_algo_sl(self, inst_id, algo_id, new_sl_trigger_px):
         """原子修改 algo 单的止损触发价（POST /api/v5/trade/amend-algos，官方文档
