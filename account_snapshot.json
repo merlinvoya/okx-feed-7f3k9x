@@ -1,13 +1,39 @@
 {
- "ts": "2026-12-09 00:01:59",
+ "ts": "2026-12-09 00:06:52",
  "version": "2.0.42",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 232.2288270952905,
-  "available": 38.12264182115452
+  "total": 232.06647709529048,
+  "available": 38.19594682115452
  },
  "positions": [
+  {
+   "symbol": "AAVEUSDT",
+   "inst_id": "AAVE-USDT-SWAP",
+   "direction": "long",
+   "size": 27.0,
+   "avg_px": 90.5,
+   "upl": 0.2159999999999954,
+   "margin": 48.87,
+   "algos": [
+    {
+     "sl": 85.6,
+     "tp": null,
+     "sz": 27.0
+    },
+    {
+     "sl": null,
+     "tp": 105.2,
+     "sz": 13.5
+    },
+    {
+     "sl": null,
+     "tp": 100.3,
+     "sz": 13.5
+    }
+   ]
+  },
   {
    "symbol": "LTCUSDT",
    "inst_id": "LTC-USDT-SWAP",
@@ -40,7 +66,7 @@
    "direction": "short",
    "size": 113.0,
    "avg_px": 0.1098329203539824,
-   "upl": 9.653500000000106,
+   "upl": 9.551800000000114,
    "margin": 24.78628099175387,
    "algos": [
     {
@@ -66,7 +92,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 8.422399999999996,
+   "upl": 8.096000000000004,
    "margin": 24.99606848,
    "algos": [
     {
@@ -92,7 +118,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": 2.265640000000004,
+   "upl": 2.629119999999993,
    "margin": 24.55727268841213,
    "algos": [
     {
@@ -118,7 +144,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 2.6884000000000086,
+   "upl": 2.329600000000001,
    "margin": 24.946857631363333,
    "algos": [
     {
