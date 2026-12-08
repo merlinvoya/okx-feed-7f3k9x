@@ -429,6 +429,16 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.42（2026-12-08，保本移位认领兜底——ALGO 存量仓盘口已是拆分结构但记录缺 split_tp 标记）：
+  - _find_algo 非 split 双价认领失败后加拆分结构兜底：盘口存在 posSide
+    一致、张数＝记录全仓张数、slTriggerPx 与记录 sl_px 一致、
+    tpTriggerPx 为空的 SL-only 单且恰好一张时，按拆分结构认领该单，
+    由 manage_breakeven 照常 amend 到保本价并同步记录 sl_px；候选多于
+    一张视为歧义拒绝（防认错单）。ALGO 案即此结构（SL-only 全仓单＋
+    TP1/TP2 独立单，记录无 split_tp），旧路径要求同一张单同时带 sl+tp
+    两价、结构上永不命中，达 +1R 后每轮只记「没找到附带止损单」空转
+    重试。split_tp 既有路径、下单与出场语义一字未动
+
 v2.0.36（2026-12-06，用户指令——存量仓补二段止盈）：
   - commands 新增 split_tp 指令：把 v2.0.33 上线前的存量仓（双价 OCO
     algo 保护、watching 记录无 split_tp 字段）改造成分段布局——先挂
@@ -462,7 +472,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.41"
+VERSION = "2.0.42"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1628,7 +1638,10 @@ class Executor:
         认单必须两价（sl＋tp）全对上才算数（主代理审查收紧）：只对上一价一律不认、
         记节流日志后本轮跳过——防把别仓的 algo 单误认成本仓的、把它的止损改错价。
         v2.0.36：algos 可由调用方传入已查到的待生效列表（省一次查询、且调用方
-        能区分“查不到”与“接口失败”），缺省 None 时照旧自行查询，语义不变。"""
+        能区分“查不到”与“接口失败”），缺省 None 时照旧自行查询，语义不变。
+        v2.0.42：双价认领失败后加拆分结构兜底——盘口实为 SL-only 全仓单＋
+        独立 TP 单、但记录缺 split_tp 标记时按拆分结构认领 SL 单（详见
+        下方兜底段注释）。"""
         try:
             algos = algos if algos is not None else self.client.pending_algos(w["inst"])
         except Exception as e:
@@ -1658,6 +1671,44 @@ class Executor:
                 return aid
             if sl_ok or tp_ok:
                 partial = True
+        # v2.0.42 兜底：盘口实为拆分结构（SL-only 全仓单＋TP1/TP2 独立单，
+        # 如 split_tp 改造未落到记录的存量仓 ALGO）但 watching 记录缺
+        # split_tp 标记时，上面的双价认领结构上永不命中（三张独立单没有
+        # 一张同时带 sl+tp 两价）。此时按拆分结构认领：posSide 一致、
+        # 张数＝记录全仓张数、slTriggerPx 与记录 sl_px 一致、tpTriggerPx
+        # 为空的 SL-only 单恰好一张才认领（多于一张视为歧义、拒绝，防
+        # 认错单）；认领后由 manage_breakeven 照常 amend 该单止损到保本
+        # 价，成功后同步更新记录 sl_px（manage_breakeven 既有口径）。
+        if w.get("sl_px"):
+            fallback = None
+            ambiguous = False
+            for a in algos:
+                if a.get("state") not in (None, "", "live"):
+                    continue
+                aid = a.get("algoId")
+                if not aid or aid in claimed:
+                    continue
+                if a.get("posSide") not in (None, "", w.get("pos_side"), "net"):
+                    continue
+                if a.get("tpTriggerPx"):
+                    continue  # 只认纯止损单，带止盈价的不是拆分结构止损单
+                try:
+                    if abs(float(a.get("sz") or 0) - float(w.get("sz") or 0)) > 1e-9:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                if str(a.get("slTriggerPx") or "") != str(w["sl_px"]):
+                    continue
+                if fallback is not None:
+                    ambiguous = True
+                    break
+                fallback = aid
+            if fallback and not ambiguous:
+                return fallback
+            if ambiguous:
+                self._log_throttled(f"beamb:{w['plan_id']}",
+                                    f"保本移位 {w['plan_id']}（{w['inst']}）：拆分结构 SL-only 候选多于一张，歧义拒绝认领",
+                                    minutes=5)
         if partial:
             self._log_throttled(f"bepartial:{w['plan_id']}",
                                 f"保本移位 {w['plan_id']}（{w['inst']}）：有 algo 单只对上一价（两价未全对），跳过移位防认错单",
