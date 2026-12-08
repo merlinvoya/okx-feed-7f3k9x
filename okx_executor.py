@@ -421,6 +421,14 @@ v2.0.38（2026-12-07，审计确认的可靠性漏洞修复）：
     拒绝）与主循环 handled_commands 去重，不会重复下单/重复执行
     指令。无锚点（首次运行）行为与旧版一致；交易语义一字未动
 
+v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢、NEAR 等待资金一案靠猜耗了 50 分钟）：
+  - 账户快照顶层加 applied_seqs（feed/commands/watch 三通道已应用序号）
+    与 waiting_plans（orders.json 中尚未 handled 的计划逐条列 id/标的/
+    方向/入场/保证金/required_available，其中 required_available＝
+    margin＋max(1U, margin×4%)，即下单前资金校验的真实门槛）：主代理
+    一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
+    可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
+
 v2.0.36（2026-12-06，用户指令——存量仓补二段止盈）：
   - commands 新增 split_tp 指令：把 v2.0.33 上线前的存量仓（双价 OCO
     algo 保护、watching 记录无 split_tp 字段）改造成分段布局——先挂
@@ -454,7 +462,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.40"
+VERSION = "2.0.41"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -2752,12 +2760,39 @@ class Executor:
                                    "void_price": void.get("price"),
                                    "expires_at": w.get("expires_at")})
         watch_events = list(self.state.get("watch_events", []))[-10:]
+        # v2.0.41：顶层带已应用喂单序号与等待中计划——orders.json 里尚未
+        # handled 的条目即「已消费但还没下单」（多为等资金释放）；带上
+        # required_available（资金校验真实门槛），主代理一帧即可判明
+        _handled = self.state.get("handled", {})
+        waiting_plans = []
+        try:
+            _orders = load_json(ORDERS_PATH, [])
+        except Exception:
+            _orders = []
+        if isinstance(_orders, list):
+            for _o in _orders:
+                if not isinstance(_o, dict):
+                    continue
+                _oid = _o.get("id")
+                if not _oid or _oid in _handled:
+                    continue
+                _m = _num(_o.get("margin_usdt"))
+                waiting_plans.append({
+                    "id": _oid, "symbol": _o.get("symbol"),
+                    "direction": _o.get("direction"),
+                    "entry": _num(_o.get("entry")), "margin_usdt": _m,
+                    "required_available": (round(_m + max(1.0, _m * 0.04), 4)
+                                           if _m is not None else None)})
+        applied_seqs = {"feed": self.state.get("feed_seq"),
+                        "commands": self.state.get("commands_seq"),
+                        "watch": self.state.get("watch_seq")}
         # v2.0.29：顶层带 halted 远程开关状态，主代理读快照即可确认
         # v2.0.36：顶层加 version（执行器版本号），供远程核对自更新是否落地
         return {"ts": _bj_now_str(), "version": VERSION, "halted": bool(self.state.get("halted")),
                 "balance": balance, "positions": positions,
                 "recent_history": history,
-                "active_watches": active_watches, "watch_events": watch_events}
+                "active_watches": active_watches, "watch_events": watch_events,
+                "applied_seqs": applied_seqs, "waiting_plans": waiting_plans}
 
     def _gh_http(self, method, url, token, body_obj=None):
         """GitHub API 请求（快照上报专用）：返回 (status, 解析后的 JSON 或
@@ -4763,6 +4798,12 @@ def _selftest_inner():
             and _snap["positions"][0]["size"] == 8.6, _snap["positions"]
         # v2.0.36：快照顶层 version 与逐仓 algos 汇总（sl/tp 触发价与张数）
         assert _snap["version"] == VERSION, _snap.get("version")
+        # v2.0.41：快照顶层 applied_seqs 与 waiting_plans 字段在位
+        assert set(_snap["applied_seqs"]) == {"feed", "commands", "watch"}, _snap.get("applied_seqs")
+        assert isinstance(_snap["waiting_plans"], list), _snap.get("waiting_plans")
+        assert all(set(w) >= {"id", "symbol", "direction", "entry", "margin_usdt",
+                              "required_available"} for w in _snap["waiting_plans"]), \
+            _snap["waiting_plans"]
         assert _snap["positions"][0]["algos"] == [{"sl": 2.7, "tp": 3.1, "sz": 8.6}], \
             _snap["positions"]
         assert _snap["recent_history"][0]["realized_pnl"] == 10.4884 \
@@ -5348,7 +5389,7 @@ def _selftest_inner():
     assert eB37.state["watching"][0]["breakeven_moved"] is True
     assert eB37.state["watching"][0]["sl_px"] == "0.3000", eB37.state["watching"]
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）全部通过")
 
 
 def snapshot(client):
