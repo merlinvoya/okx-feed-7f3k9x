@@ -1,20 +1,46 @@
 {
- "ts": "2026-12-10 03:15:07",
+ "ts": "2026-12-10 03:20:51",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 209.87530650677252,
-  "available": 125.89607279371553
+  "total": 209.1262593817725,
+  "available": 100.95502566871552
  },
  "positions": [
+  {
+   "symbol": "BTCUSDT",
+   "inst_id": "BTC-USDT-SWAP",
+   "direction": "short",
+   "size": 0.25,
+   "avg_px": 49757.7,
+   "upl": 0.10625,
+   "margin": 24.87885,
+   "algos": [
+    {
+     "sl": 52000.0,
+     "tp": null,
+     "sz": 0.25
+    },
+    {
+     "sl": null,
+     "tp": 44500.0,
+     "sz": 0.13
+    },
+    {
+     "sl": null,
+     "tp": 46200.0,
+     "sz": 0.12
+    }
+   ]
+  },
   {
    "symbol": "WIFUSDT",
    "inst_id": "WIF-USDT-SWAP",
    "direction": "short",
    "size": 1095.0,
    "avg_px": 0.114,
-   "upl": 0.6570000000000036,
+   "upl": 0.2190000000000063,
    "margin": 24.966,
    "algos": [
     {
@@ -40,7 +66,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": 2.295290000003423,
+   "upl": 2.112230000003416,
    "margin": 23.95188669238001,
    "algos": [
     {
@@ -66,7 +92,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 7.244799999999998,
+   "upl": 6.9247999999999905,
    "margin": 25.017157020673555,
    "algos": [
     {
@@ -243,14 +269,5 @@
   "commands": 22,
   "watch": 3
  },
- "waiting_plans": [
-  {
-   "id": "BTC-FOMC-0310",
-   "symbol": "BTCUSDT",
-   "direction": "short",
-   "entry": 49700.0,
-   "margin_usdt": 25.0,
-   "required_available": 26.0
-  }
- ]
+ "waiting_plans": []
 }
