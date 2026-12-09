@@ -1,21 +1,21 @@
 {
- "ts": "2026-12-09 17:22:01",
+ "ts": "2026-12-09 17:27:04",
  "version": "2.0.43",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 256.9301054063581,
-  "available": 62.543037094174466
+  "total": 257.5087906063581,
+  "available": 83.27666865917448
  },
  "positions": [
   {
    "symbol": "TRUSTUSDT",
    "inst_id": "TRUST-USDT-SWAP",
    "direction": "long",
-   "size": 155.0,
+   "size": 78.0,
    "avg_px": 0.0725,
-   "upl": 18.22800000000001,
-   "margin": 22.468450475,
+   "upl": 9.7422,
+   "margin": 11.30670411,
    "algos": [
     {
      "sl": 0.0725,
@@ -35,7 +35,7 @@
    "direction": "long",
    "size": 27.0,
    "avg_px": 90.5,
-   "upl": -5.831999999999991,
+   "upl": -7.046999999999999,
    "margin": 48.882893915054,
    "algos": [
     {
@@ -61,7 +61,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 10.048000000000002,
+   "upl": 10.726399999999998,
    "margin": 25.01102327124234,
    "algos": [
     {
@@ -87,7 +87,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": -2.8119,
+   "upl": -2.5259,
    "margin": 24.557371380468076,
    "algos": [
     {
@@ -113,7 +113,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 3.8131000000000053,
+   "upl": 3.5164000000000004,
    "margin": 24.97262927041921,
    "algos": [
     {
@@ -138,9 +138,9 @@
   {
    "symbol": "TRUSTUSDT",
    "inst_id": "TRUST-USDT-SWAP",
-   "realized_pnl": 19.99231075,
-   "close_px": 0.08547,
-   "time": "2026-12-09 14:40:05"
+   "realized_pnl": 29.557646425000048,
+   "close_px": 0.0853052155172414,
+   "time": "2026-12-09 17:26:56"
   },
   {
    "symbol": "ZHIPUUSDT",
@@ -287,7 +287,7 @@
  ],
  "applied_seqs": {
   "feed": 70,
-  "commands": 19,
+  "commands": 20,
   "watch": 3
  },
  "waiting_plans": []
