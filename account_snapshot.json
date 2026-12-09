@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-09 20:33:34",
+ "ts": "2026-12-09 20:39:14",
  "version": "2.0.44",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 219.06470832149083,
-  "available": 47.86829943983786
+  "total": 218.43282082149082,
+  "available": 66.83648332030594
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": -0.7150299999965883,
+   "upl": -0.8167299999965842,
    "margin": 23.992183864465908,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "long",
    "size": 78.0,
    "avg_px": 0.0725,
-   "upl": 3.2760000000000074,
+   "upl": 3.837600000000006,
    "margin": 11.3035767,
    "algos": [
     {
@@ -61,7 +61,7 @@
    "direction": "long",
    "size": 27.0,
    "avg_px": 90.5,
-   "upl": -1.7819999999999907,
+   "upl": -1.6199999999999848,
    "margin": 48.882893915054,
    "algos": [
     {
@@ -87,7 +87,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 10.086399999999998,
+   "upl": 9.203199999999995,
    "margin": 25.01664375124234,
    "algos": [
     {
@@ -108,38 +108,12 @@
    ]
   },
   {
-   "symbol": "BTCUSDT",
-   "inst_id": "BTC-USDT-SWAP",
-   "direction": "short",
-   "size": 0.26,
-   "avg_px": 47250.0,
-   "upl": -4.467580000000008,
-   "margin": 24.557371380468076,
-   "algos": [
-    {
-     "sl": 49390.0,
-     "tp": null,
-     "sz": 0.26
-    },
-    {
-     "sl": null,
-     "tp": 40762.0,
-     "sz": 0.13
-    },
-    {
-     "sl": null,
-     "tp": 44025.0,
-     "sz": 0.13
-    }
-   ]
-  },
-  {
    "symbol": "BCHUSDT",
    "inst_id": "BCH-USDT-SWAP",
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 6.117700000000008,
+   "upl": 6.952600000000013,
    "margin": 24.97262927041921,
    "algos": [
     {
@@ -161,6 +135,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "BTCUSDT",
+   "inst_id": "BTC-USDT-SWAP",
+   "realized_pnl": -5.626386119531924,
+   "close_px": 49375.0,
+   "time": "2026-12-09 20:38:08"
+  },
   {
    "symbol": "KATUSDT",
    "inst_id": "KAT-USDT-SWAP",
@@ -293,13 +274,6 @@
    "realized_pnl": 36.64565736884466,
    "close_px": 0.03032,
    "time": "2026-12-05 06:46:46"
-  },
-  {
-   "symbol": "EIGENUSDT",
-   "inst_id": "EIGEN-USDT-SWAP",
-   "realized_pnl": 19.110788803437316,
-   "close_px": 0.0743,
-   "time": "2026-12-05 06:46:32"
   }
  ],
  "active_watches": [],
@@ -312,7 +286,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 76,
+  "feed": 77,
   "commands": 22,
   "watch": 3
  },
