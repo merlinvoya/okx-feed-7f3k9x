@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-10 06:40:08",
+ "ts": "2026-12-10 06:45:24",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 197.9026565328734,
-  "available": 100.95502566871552
+  "total": 197.38346653287346,
+  "available": 125.91313327459467
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 0.25,
    "avg_px": 49757.7,
-   "upl": -1.2407500000000073,
+   "upl": -1.2115000000000147,
    "margin": 24.87885,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "short",
    "size": 1095.0,
    "avg_px": 0.114,
-   "upl": -1.2044999999999888,
+   "upl": -0.9854999999999978,
    "margin": 24.968092457115,
    "algos": [
     {
@@ -66,7 +66,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": -0.32856999999659,
+   "upl": -0.1251699999965807,
    "margin": 23.94431080116037,
    "algos": [
     {
@@ -85,35 +85,16 @@
      "sz": 1017.0
     }
    ]
-  },
-  {
-   "symbol": "LITUSDT",
-   "inst_id": "LIT-USDT-SWAP",
-   "direction": "short",
-   "size": 64.0,
-   "avg_px": 1.95,
-   "upl": 0.5759999999999934,
-   "margin": 25.020507605879143,
-   "algos": [
-    {
-     "sl": 1.95,
-     "tp": null,
-     "sz": 64.0
-    },
-    {
-     "sl": null,
-     "tp": 1.62,
-     "sz": 32.0
-    },
-    {
-     "sl": null,
-     "tp": 1.736,
-     "sz": 32.0
-    }
-   ]
   }
  ],
  "recent_history": [
+  {
+   "symbol": "LITUSDT",
+   "inst_id": "LIT-USDT-SWAP",
+   "realized_pnl": -0.0268523941208572,
+   "close_px": 1.95,
+   "time": "2026-12-10 06:40:11"
+  },
   {
    "symbol": "BCHUSDT",
    "inst_id": "BCH-USDT-SWAP",
@@ -246,13 +227,6 @@
    "realized_pnl": -10.5957144,
    "close_px": 0.7501,
    "time": "2026-12-05 13:22:33"
-  },
-  {
-   "symbol": "LITUSDT",
-   "inst_id": "LIT-USDT-SWAP",
-   "realized_pnl": -8.733013749999998,
-   "close_px": 2.2477305084745764,
-   "time": "2026-12-05 13:21:55"
   }
  ],
  "active_watches": [],
