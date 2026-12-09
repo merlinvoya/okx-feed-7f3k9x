@@ -1,18 +1,71 @@
 {
- "ts": "2026-12-10 03:04:31",
+ "ts": "2026-12-10 03:20:31",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 500.000000915138,
-  "available": 500.000000915138
+  "total": 498.638844365138,
+  "available": 400.088224365138
  },
- "positions": [],
+ "positions": [
+  {
+   "symbol": "BTCUSDT",
+   "inst_id": "BTC-USDT-SWAP",
+   "direction": "short",
+   "size": 0.5,
+   "avg_px": 49765.3,
+   "upl": -0.0189999999999782,
+   "margin": 49.7653,
+   "algos": [
+    {
+     "sl": 52000.0,
+     "tp": null,
+     "sz": 0.5
+    },
+    {
+     "sl": null,
+     "tp": 44500.0,
+     "sz": 0.25
+    },
+    {
+     "sl": null,
+     "tp": 46200.0,
+     "sz": 0.25
+    }
+   ]
+  },
+  {
+   "symbol": "WIFUSDT",
+   "inst_id": "WIF-USDT-SWAP",
+   "direction": "short",
+   "size": 2202.0,
+   "avg_px": 0.1133,
+   "upl": -1.1010000000000009,
+   "margin": 49.89732,
+   "algos": [
+    {
+     "sl": 0.1225,
+     "tp": null,
+     "sz": 2202.0
+    },
+    {
+     "sl": null,
+     "tp": 0.0901,
+     "sz": 1101.0
+    },
+    {
+     "sl": null,
+     "tp": 0.0982,
+     "sz": 1101.0
+    }
+   ]
+  }
+ ],
  "recent_history": [],
  "active_watches": [],
  "watch_events": [],
  "applied_seqs": {
-  "feed": 80,
+  "feed": 82,
   "commands": 3,
   "watch": null
  },
