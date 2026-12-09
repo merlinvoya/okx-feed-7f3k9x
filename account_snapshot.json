@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-09 19:00:54",
+ "ts": "2026-12-09 19:17:35",
  "version": "2.0.43",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 226.72324460635812,
+  "total": 225.6993246063581,
   "available": 28.265282659174467
  },
  "positions": [
@@ -14,7 +14,7 @@
    "direction": "long",
    "size": 171.0,
    "avg_px": 7.3,
-   "upl": -1.2312000000000012,
+   "upl": -2.5137000000000045,
    "margin": 24.966,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "long",
    "size": 78.0,
    "avg_px": 0.0725,
-   "upl": 6.458400000000007,
+   "upl": 7.355400000000006,
    "margin": 11.30670411,
    "algos": [
     {
@@ -61,7 +61,7 @@
    "direction": "long",
    "size": 27.0,
    "avg_px": 90.5,
-   "upl": -4.806000000000004,
+   "upl": -5.075999999999988,
    "margin": 48.882893915054,
    "algos": [
     {
@@ -87,7 +87,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 11.123199999999997,
+   "upl": 11.244799999999998,
    "margin": 25.01102327124234,
    "algos": [
     {
@@ -113,7 +113,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": -3.5791599999999963,
+   "upl": -3.406780000000008,
    "margin": 24.557371380468076,
    "algos": [
     {
@@ -139,7 +139,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 5.703700000000012,
+   "upl": 5.248300000000015,
    "margin": 24.97262927041921,
    "algos": [
     {
@@ -312,9 +312,18 @@
   }
  ],
  "applied_seqs": {
-  "feed": 71,
+  "feed": 73,
   "commands": 20,
   "watch": 3
  },
- "waiting_plans": []
+ "waiting_plans": [
+  {
+   "id": "KAT-VA-1916",
+   "symbol": "KATUSDT",
+   "direction": "long",
+   "entry": 0.0029,
+   "margin_usdt": 25.0,
+   "required_available": 26.0
+  }
+ ]
 }
