@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """第二实例（镜像账号）一键生成 config.json：依次粘贴密钥即可，不用编辑文件。
 与第一实例的区别：margin_scale=2 同步放大、max_margin_usdt=120、
-snapshot_file=account_snapshot_2.json（快照与第一实例互不覆盖）。"""
+snapshot_file=account_snapshot_2.json（快照与第一实例互不覆盖）、
+instance_id=acc2（v2.0.45 分账户定向：只接 target=acc2/both 的单）。"""
 import json
 import os
 
@@ -26,6 +27,7 @@ cfg = {
     "ntfy_secret": "",
     "margin_scale": 2,
     "max_margin_usdt": 120,
+    "instance_id": "acc2",
     "snapshot_file": "account_snapshot_2.json",
     "poll_seconds": 20,
 }
