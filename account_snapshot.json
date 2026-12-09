@@ -1,20 +1,46 @@
 {
- "ts": "2026-12-10 01:28:13",
+ "ts": "2026-12-10 01:33:47",
  "version": "2.0.45",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 214.67880405677252,
-  "available": 78.06920632030594
+  "total": 215.51248905677252,
+  "available": 53.04079132030594
  },
  "positions": [
+  {
+   "symbol": "WIFUSDT",
+   "inst_id": "WIF-USDT-SWAP",
+   "direction": "short",
+   "size": 1095.0,
+   "avg_px": 0.114,
+   "upl": 0.0,
+   "margin": 24.966,
+   "algos": [
+    {
+     "sl": 0.1225,
+     "tp": null,
+     "sz": 1095.0
+    },
+    {
+     "sl": null,
+     "tp": 0.0982,
+     "sz": 547.0
+    },
+    {
+     "sl": null,
+     "tp": 0.0901,
+     "sz": 548.0
+    }
+   ]
+  },
   {
    "symbol": "ZKUSDT",
    "inst_id": "ZK-USDT-SWAP",
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": 1.0748900000034198,
+   "upl": 1.1765900000034157,
    "margin": 23.95188669238001,
    "algos": [
     {
@@ -40,7 +66,7 @@
    "direction": "long",
    "size": 27.0,
    "avg_px": 90.5,
-   "upl": 3.1590000000000047,
+   "upl": 2.9430000000000094,
    "margin": 48.902821962815665,
    "algos": [
     {
@@ -66,7 +92,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 4.876800000000003,
+   "upl": 5.907200000000003,
    "margin": 25.017157020673555,
    "algos": [
     {
@@ -92,7 +118,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 4.634200000000003,
+   "upl": 4.661800000000018,
    "margin": 24.992842060593922,
    "algos": [
     {
@@ -265,7 +291,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 77,
+  "feed": 78,
   "commands": 22,
   "watch": 3
  },
