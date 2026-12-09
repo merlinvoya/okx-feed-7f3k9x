@@ -1,20 +1,46 @@
 {
- "ts": "2026-12-09 18:39:54",
+ "ts": "2026-12-09 18:45:14",
  "version": "2.0.43",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 226.7966706063581,
-  "available": 28.22783365917448
+  "total": 227.1329446063581,
+  "available": 28.265282659174467
  },
  "positions": [
+  {
+   "symbol": "NMRUSDT",
+   "inst_id": "NMR-USDT-SWAP",
+   "direction": "long",
+   "size": 171.0,
+   "avg_px": 7.3,
+   "upl": -0.4104000000000004,
+   "margin": 24.966,
+   "algos": [
+    {
+     "sl": 6.85,
+     "tp": null,
+     "sz": 171.0
+    },
+    {
+     "sl": null,
+     "tp": 9.011,
+     "sz": 86.0
+    },
+    {
+     "sl": null,
+     "tp": 8.561,
+     "sz": 85.0
+    }
+   ]
+  },
   {
    "symbol": "TRUSTUSDT",
    "inst_id": "TRUST-USDT-SWAP",
    "direction": "long",
    "size": 78.0,
    "avg_px": 0.0725,
-   "upl": 6.3102,
+   "upl": 6.552000000000004,
    "margin": 11.30670411,
    "algos": [
     {
@@ -35,7 +61,7 @@
    "direction": "long",
    "size": 27.0,
    "avg_px": 90.5,
-   "upl": -4.6439999999999975,
+   "upl": -4.212000000000007,
    "margin": 48.882893915054,
    "algos": [
     {
@@ -61,7 +87,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 10.828800000000001,
+   "upl": 10.5792,
    "margin": 25.01102327124234,
    "algos": [
     {
@@ -87,7 +113,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": -3.8680199999999925,
+   "upl": -3.429919999999993,
    "margin": 24.557371380468076,
    "algos": [
     {
@@ -113,7 +139,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 5.110300000000002,
+   "upl": 5.013700000000012,
    "margin": 24.97262927041921,
    "algos": [
     {
