@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-10 03:04:34",
+ "ts": "2026-12-10 03:15:07",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 209.21912905677252,
-  "available": 53.04079132030594
+  "total": 209.87530650677252,
+  "available": 125.89607279371553
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 1095.0,
    "avg_px": 0.114,
-   "upl": -0.8759999999999947,
+   "upl": 0.6570000000000036,
    "margin": 24.966,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": 1.1155700000034252,
+   "upl": 2.295290000003423,
    "margin": 23.95188669238001,
    "algos": [
     {
@@ -61,38 +61,12 @@
    ]
   },
   {
-   "symbol": "AAVEUSDT",
-   "inst_id": "AAVE-USDT-SWAP",
-   "direction": "long",
-   "size": 27.0,
-   "avg_px": 90.5,
-   "upl": -0.9180000000000093,
-   "margin": 48.902821962815665,
-   "algos": [
-    {
-     "sl": 85.6,
-     "tp": null,
-     "sz": 27.0
-    },
-    {
-     "sl": null,
-     "tp": 105.2,
-     "sz": 13.5
-    },
-    {
-     "sl": null,
-     "tp": 100.3,
-     "sz": 13.5
-    }
-   ]
-  },
-  {
    "symbol": "LITUSDT",
    "inst_id": "LIT-USDT-SWAP",
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 5.868799999999993,
+   "upl": 7.244799999999998,
    "margin": 25.017157020673555,
    "algos": [
     {
@@ -111,35 +85,23 @@
      "sz": 32.0
     }
    ]
-  },
-  {
-   "symbol": "BCHUSDT",
-   "inst_id": "BCH-USDT-SWAP",
-   "direction": "long",
-   "size": 6.9,
-   "avg_px": 180.10376811594202,
-   "upl": 3.24730000000001,
-   "margin": 24.992842060593922,
-   "algos": [
-    {
-     "sl": 180.07,
-     "tp": null,
-     "sz": 6.9
-    },
-    {
-     "sl": null,
-     "tp": 195.0,
-     "sz": 3.4
-    },
-    {
-     "sl": null,
-     "tp": 204.6,
-     "sz": 3.5
-    }
-   ]
   }
  ],
  "recent_history": [
+  {
+   "symbol": "BCHUSDT",
+   "inst_id": "BCH-USDT-SWAP",
+   "realized_pnl": 2.128892610593923,
+   "close_px": 183.17,
+   "time": "2026-12-10 03:06:40"
+  },
+  {
+   "symbol": "AAVEUSDT",
+   "inst_id": "AAVE-USDT-SWAP",
+   "realized_pnl": -3.108936937184337,
+   "close_px": 89.39918518518519,
+   "time": "2026-12-10 03:06:22"
+  },
   {
    "symbol": "TRUSTUSDT",
    "inst_id": "TRUST-USDT-SWAP",
@@ -265,20 +227,6 @@
    "realized_pnl": -8.733013749999998,
    "close_px": 2.2477305084745764,
    "time": "2026-12-05 13:21:55"
-  },
-  {
-   "symbol": "JUPUSDT",
-   "inst_id": "JUP-USDT-SWAP",
-   "realized_pnl": 18.583547194977985,
-   "close_px": 0.1953,
-   "time": "2026-12-05 06:48:30"
-  },
-  {
-   "symbol": "STRKUSDT",
-   "inst_id": "STRK-USDT-SWAP",
-   "realized_pnl": 36.64565736884466,
-   "close_px": 0.03032,
-   "time": "2026-12-05 06:46:46"
   }
  ],
  "active_watches": [],
@@ -291,9 +239,18 @@
   }
  ],
  "applied_seqs": {
-  "feed": 80,
+  "feed": 82,
   "commands": 22,
   "watch": 3
  },
- "waiting_plans": []
+ "waiting_plans": [
+  {
+   "id": "BTC-FOMC-0310",
+   "symbol": "BTCUSDT",
+   "direction": "short",
+   "entry": 49700.0,
+   "margin_usdt": 25.0,
+   "required_available": 26.0
+  }
+ ]
 }
