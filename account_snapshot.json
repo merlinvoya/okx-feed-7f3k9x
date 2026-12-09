@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-09 16:01:10",
+ "ts": "2026-12-09 16:06:35",
  "version": "2.0.42",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 255.42364540635813,
+  "total": 257.0515254063581,
   "available": 87.60553709417447
  },
  "positions": [
@@ -14,7 +14,7 @@
    "direction": "long",
    "size": 155.0,
    "avg_px": 0.0725,
-   "upl": 17.019000000000005,
+   "upl": 18.305500000000002,
    "margin": 22.468450475,
    "algos": [
     {
@@ -35,7 +35,7 @@
    "direction": "long",
    "size": 27.0,
    "avg_px": 90.5,
-   "upl": -6.209999999999993,
+   "upl": -6.183000000000018,
    "margin": 48.882893915054,
    "algos": [
     {
@@ -61,7 +61,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 9.280000000000001,
+   "upl": 9.63839999999999,
    "margin": 25.01102327124234,
    "algos": [
     {
@@ -87,7 +87,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": -2.4479,
+   "upl": -2.4780599999999966,
    "margin": 24.557371380468076,
    "algos": [
     {
@@ -113,7 +113,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 4.323700000000012,
+   "upl": 4.206400000000001,
    "margin": 24.97262927041921,
    "algos": [
     {
@@ -286,9 +286,18 @@
   }
  ],
  "applied_seqs": {
-  "feed": 69,
+  "feed": 70,
   "commands": 19,
   "watch": 3
  },
- "waiting_plans": []
+ "waiting_plans": [
+  {
+   "id": "R27-EU-AUCTION",
+   "symbol": "AUCTIONUSDT",
+   "direction": "long",
+   "entry": 2.0,
+   "margin_usdt": 25.0,
+   "required_available": 26.0
+  }
+ ]
 }
