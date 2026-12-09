@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-09 09:40:22",
+ "ts": "2026-12-09 09:51:03",
  "version": "2.0.42",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 229.92917225143873,
-  "available": 24.50095592917447
+  "total": 226.85992666643872,
+  "available": 47.36156034417447
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "long",
    "size": 5.15,
    "avg_px": 48.5,
-   "upl": 4.274499999999992,
+   "upl": 1.1329999999999942,
    "margin": 49.955,
    "algos": [
     {
@@ -35,38 +35,12 @@
    ]
   },
   {
-   "symbol": "RIVERUSDT",
-   "inst_id": "RIVER-USDT-SWAP",
-   "direction": "long",
-   "size": 1971.0,
-   "avg_px": 0.634,
-   "upl": -2.5228800000000065,
-   "margin": 24.99228,
-   "algos": [
-    {
-     "sl": 0.5842,
-     "tp": null,
-     "sz": 1971.0
-    },
-    {
-     "sl": null,
-     "tp": 0.7834,
-     "sz": 986.0
-    },
-    {
-     "sl": null,
-     "tp": 0.7336,
-     "sz": 985.0
-    }
-   ]
-  },
-  {
    "symbol": "AAVEUSDT",
    "inst_id": "AAVE-USDT-SWAP",
    "direction": "long",
    "size": 27.0,
    "avg_px": 90.5,
-   "upl": -6.156000000000003,
+   "upl": -5.534999999999993,
    "margin": 48.88347980113222,
    "algos": [
     {
@@ -92,7 +66,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 7.603200000000001,
+   "upl": 6.918399999999991,
    "margin": 25.000979438895005,
    "algos": [
     {
@@ -118,7 +92,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": -0.3473599999999962,
+   "upl": -1.1024,
    "margin": 24.556446311022786,
    "algos": [
     {
@@ -144,7 +118,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 4.268500000000003,
+   "upl": 4.772200000000015,
    "margin": 24.96168077121421,
    "algos": [
     {
@@ -166,6 +140,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "RIVERUSDT",
+   "inst_id": "RIVER-USDT-SWAP",
+   "realized_pnl": -2.1566678649999935,
+   "close_px": 0.6234965499746322,
+   "time": "2026-12-09 09:48:47"
+  },
   {
    "symbol": "LTCUSDT",
    "inst_id": "LTC-USDT-SWAP",
@@ -298,13 +279,6 @@
    "realized_pnl": 8.33271888628889,
    "close_px": 52587.7,
    "time": "2026-12-04 08:17:40"
-  },
-  {
-   "symbol": "ETHUSDT",
-   "inst_id": "ETH-USDT-SWAP",
-   "realized_pnl": -9.624181757236263,
-   "close_px": 1634.06,
-   "time": "2026-12-04 05:20:03"
   }
  ],
  "active_watches": [],
@@ -318,7 +292,7 @@
  ],
  "applied_seqs": {
   "feed": 67,
-  "commands": 17,
+  "commands": 18,
   "watch": 3
  },
  "waiting_plans": []
