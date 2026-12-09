@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-10 04:48:49",
+ "ts": "2026-12-10 04:54:08",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 499.47655221040486,
-  "available": 400.088224365138
+  "total": 497.61125221040487,
+  "available": 349.980788165138
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": -0.2784999999999855,
+   "upl": -1.2534999999999854,
    "margin": 49.7653,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "short",
    "size": 2202.0,
    "avg_px": 0.1133,
-   "upl": 0.0,
+   "upl": -0.8807999999999947,
    "margin": 49.90152784526687,
    "algos": [
     {
@@ -65,7 +65,7 @@
  "active_watches": [],
  "watch_events": [],
  "applied_seqs": {
-  "feed": 82,
+  "feed": 83,
   "commands": 3,
   "watch": null
  },
