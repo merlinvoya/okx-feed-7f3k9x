@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-09 19:28:08",
+ "ts": "2026-12-09 19:33:48",
  "version": "2.0.43",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 225.4419466063581,
-  "available": 3.2422846591744694
+  "total": 226.09590465635813,
+  "available": 25.401142709174472
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "long",
    "size": 431.0,
    "avg_px": 0.0029,
-   "upl": 1.7240000000000044,
+   "upl": 0.7758000000000095,
    "margin": 24.998,
    "algos": [
     {
@@ -35,38 +35,12 @@
    ]
   },
   {
-   "symbol": "NMRUSDT",
-   "inst_id": "NMR-USDT-SWAP",
-   "direction": "long",
-   "size": 171.0,
-   "avg_px": 7.3,
-   "upl": -2.6505000000000045,
-   "margin": 24.966,
-   "algos": [
-    {
-     "sl": 6.85,
-     "tp": null,
-     "sz": 171.0
-    },
-    {
-     "sl": null,
-     "tp": 9.011,
-     "sz": 86.0
-    },
-    {
-     "sl": null,
-     "tp": 8.561,
-     "sz": 85.0
-    }
-   ]
-  },
-  {
    "symbol": "TRUSTUSDT",
    "inst_id": "TRUST-USDT-SWAP",
    "direction": "long",
    "size": 78.0,
    "avg_px": 0.0725,
-   "upl": 5.522400000000002,
+   "upl": 6.5052,
    "margin": 11.30670411,
    "algos": [
     {
@@ -87,7 +61,7 @@
    "direction": "long",
    "size": 27.0,
    "avg_px": 90.5,
-   "upl": -5.508000000000017,
+   "upl": -4.859999999999992,
    "margin": 48.882893915054,
    "algos": [
     {
@@ -113,7 +87,7 @@
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 11.328000000000003,
+   "upl": 11.289599999999993,
    "margin": 25.01102327124234,
    "algos": [
     {
@@ -139,7 +113,7 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": -3.465280000000008,
+   "upl": -3.6595000000000004,
    "margin": 24.557371380468076,
    "algos": [
     {
@@ -165,7 +139,7 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 5.517400000000005,
+   "upl": 5.924500000000007,
    "margin": 24.97262927041921,
    "algos": [
     {
@@ -187,6 +161,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "NMRUSDT",
+   "inst_id": "NMR-USDT-SWAP",
+   "realized_pnl": -2.83210795,
+   "close_px": 7.139409356725146,
+   "time": "2026-12-09 19:32:19"
+  },
   {
    "symbol": "TRUSTUSDT",
    "inst_id": "TRUST-USDT-SWAP",
@@ -319,13 +300,6 @@
    "realized_pnl": 11.123852368727393,
    "close_px": 0.8231,
    "time": "2026-12-04 21:19:10"
-  },
-  {
-   "symbol": "RIVERUSDT",
-   "inst_id": "RIVER-USDT-SWAP",
-   "realized_pnl": -4.5707913,
-   "close_px": 0.7602,
-   "time": "2026-12-04 15:25:00"
   }
  ],
  "active_watches": [],
@@ -339,7 +313,7 @@
  ],
  "applied_seqs": {
   "feed": 73,
-  "commands": 20,
+  "commands": 21,
   "watch": 3
  },
  "waiting_plans": []
