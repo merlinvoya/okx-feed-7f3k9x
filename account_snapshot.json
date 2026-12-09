@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-09 07:59:11",
+ "ts": "2026-12-09 08:04:32",
  "version": "2.0.42",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 228.8267655426131,
-  "available": 77.15968841290851
+  "total": 228.48558953143868,
+  "available": 99.52318320917448
  },
  "positions": [
   {
@@ -15,7 +15,7 @@
    "size": 27.0,
    "avg_px": 90.5,
    "upl": -5.184000000000005,
-   "margin": 48.87,
+   "margin": 48.88347980113222,
    "algos": [
     {
      "sl": 85.6,
@@ -35,39 +35,13 @@
    ]
   },
   {
-   "symbol": "LTCUSDT",
-   "inst_id": "LTC-USDT-SWAP",
-   "direction": "long",
-   "size": 3.5,
-   "avg_px": 35.63,
-   "upl": -2.45000000000001,
-   "margin": 24.938550482606537,
-   "algos": [
-    {
-     "sl": 33.9,
-     "tp": null,
-     "sz": 3.5
-    },
-    {
-     "sl": null,
-     "tp": 40.6,
-     "sz": 1.8
-    },
-    {
-     "sl": null,
-     "tp": 38.37,
-     "sz": 1.7
-    }
-   ]
-  },
-  {
    "symbol": "LITUSDT",
    "inst_id": "LIT-USDT-SWAP",
    "direction": "short",
    "size": 64.0,
    "avg_px": 1.95,
-   "upl": 6.176000000000002,
-   "margin": 25.002036327322593,
+   "upl": 6.092799999999997,
+   "margin": 25.000979438895005,
    "algos": [
     {
      "sl": 2.08,
@@ -92,8 +66,8 @@
    "direction": "short",
    "size": 0.26,
    "avg_px": 47250.0,
-   "upl": -0.0741,
-   "margin": 24.55727268841213,
+   "upl": -0.3762199999999924,
+   "margin": 24.556446311022786,
    "algos": [
     {
      "sl": 49390.0,
@@ -118,8 +92,8 @@
    "direction": "long",
    "size": 6.9,
    "avg_px": 180.10376811594202,
-   "upl": 4.8757,
-   "margin": 24.946857631363333,
+   "upl": 5.0275,
+   "margin": 24.96168077121421,
    "algos": [
     {
      "sl": 171.8,
@@ -140,6 +114,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "LTCUSDT",
+   "inst_id": "LTC-USDT-SWAP",
+   "realized_pnl": -2.602446203734032,
+   "close_px": 34.91,
+   "time": "2026-12-09 08:02:53"
+  },
   {
    "symbol": "ALGOUSDT",
    "inst_id": "ALGO-USDT-SWAP",
@@ -272,13 +253,6 @@
    "realized_pnl": -9.624181757236263,
    "close_px": 1634.06,
    "time": "2026-12-04 05:20:03"
-  },
-  {
-   "symbol": "MUUSDT",
-   "inst_id": "MU-USDT-SWAP",
-   "realized_pnl": 10.21213035,
-   "close_px": 769.05,
-   "time": "2026-12-04 01:02:12"
   }
  ],
  "active_watches": [],
@@ -292,7 +266,7 @@
  ],
  "applied_seqs": {
   "feed": 65,
-  "commands": 16,
+  "commands": 17,
   "watch": 3
  },
  "waiting_plans": []
