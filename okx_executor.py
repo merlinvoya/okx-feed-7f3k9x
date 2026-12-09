@@ -429,6 +429,16 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.46（2026-12-10，net_mode 归一化——二号首单卡单实证修复）：
+  - get_pos_mode 归一化：OKX config 接口 posMode 原值是 "net_mode" /
+    "long_short_mode"，旧版原样存下、place_plan 拿 "net" 直比永不命中，
+    单向持仓账户被误判双向、set-leverage 误传 posSide=long/short 被
+    OKX 51000「Parameter posSide error」拒，每轮死在设杠杆（2026-12-10
+    二号首单 WIF 卡约 1 小时，用户发来日志坐实）。归一化后内部只存
+    "net" / "long_short_mode" 两值，下游口径不变；双向账户行为零变化。
+  - 自测新增 net_mode 用例：config 回 net_mode 时空单 set-leverage
+    不带 posSide、下单体 posSide="net"、归一化结果为 "net"。
+
 v2.0.45（2026-12-09，分账户定向——老板裁定两号资金独立、不要求同步）：
   - config 新增 instance_id（默认 "main"，只认 main/acc2，非法回退 main）：
     第二实例配 "acc2"。计划（orders）、指令（commands）、watch 计划可带
@@ -511,7 +521,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.45"
+VERSION = "2.0.46"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -681,7 +691,11 @@ class OkxClient:
         if self.pos_mode:
             return self.pos_mode
         r = self.request("GET", "/api/v5/account/config")
-        self.pos_mode = r["data"][0].get("posMode", "net")
+        raw = r["data"][0].get("posMode", "net_mode")
+        # v2.0.46：接口原值是 "net_mode"/"long_short_mode"，必须归一化——
+        # 旧版原样存下、place_plan 拿 "net" 直比永不命中，单向账户被误判
+        # 双向、set-leverage 误传 posSide 被 51000 拒（二号首单实证）
+        self.pos_mode = "net" if raw in ("net", "net_mode") else "long_short_mode"
         return self.pos_mode
 
     def instrument(self, inst_id):
@@ -3672,6 +3686,30 @@ def _selftest_inner():
     assert mb["ordType"] == "market" and "px" not in mb, mb
     _tp1m = [a for a in mb["attachAlgoOrds"] if a.get("tpTriggerPx") == "0.3415"]
     assert len(_tp1m) == 1, mb  # v2.0.33：TP1 价断言改为跨条目查（格式变更适配）
+    # v2.0.46：net_mode 账户回归——config 原值 "net_mode" 须归一化为
+    # "net"：set-leverage 不带 posSide、下单体 posSide="net"（旧版拿
+    # "net" 与原值直比永不命中、二号首单被 51000 卡死，见 changelog）
+    class FakeNet(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if "account/config" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "0", "data": [{"posMode": "net_mode"}]}
+            return super().request(method, path, body_obj, signed)
+
+    ex_net = Executor.__new__(Executor)
+    ex_net.cfg = cfg
+    ex_net.state = {"handled": {}, "placed": [], "day": datetime.now().strftime("%Y-%m-%d"),
+                    "day_maxloss": 0.0, "day_realized_loss": 0.0}
+    ex_net.client = FakeNet(cfg)
+    calls.clear()
+    nplan = dict(plan, id="T1N", market=True, direction="short", entry=0.30,
+                 stop=0.3205, take_profit=0.2585, take_profit2=0.2385)
+    assert ex_net.place_plan(nplan), "net_mode 市价空单自测失败"
+    assert ex_net.client.get_pos_mode() == "net", ex_net.client.pos_mode
+    _lev = [c for c in calls if c[0] == "POST" and "set-leverage" in c[1]]
+    assert len(_lev) == 1 and "posSide" not in (_lev[0][2] or {}), _lev
+    _nposts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    assert len(_nposts) == 1 and _nposts[0][2].get("posSide") == "net", _nposts
     # v2.0.26 双模式：限价挂单（假现价 0.30 在入场 0.28 的等待侧）→
     # post_only 带 px、止盈止损随单挂、placed 带 timeout_hours
     calls.clear()
@@ -5689,7 +5727,7 @@ def _selftest_inner():
     assert _e45a.state["handled_commands"].get("C45C") == "skipped_no_position", \
         _e45a.state["handled_commands"]
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）全部通过")
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）、v2.0.46（net_mode 归一化：config 原值 net_mode 时空单 set-leverage 不带 posSide、下单体 posSide=net）全部通过")
 
 
 def snapshot(client):
