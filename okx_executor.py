@@ -429,6 +429,17 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.43（2026-12-09，触发价比对去尾零——TRUST/LIT 实盘案）：
+  - _find_algo 双价认领、v2.0.42 拆分兜底、_find_sl_algo_split、保本补录
+    去重四处触发价比对改数值比较（px_eq / _px_norm）：本地 sl_px 经
+    fmt_px 按 tickSz 格式化（如 0.066 → "0.0660"），OKX 返回的
+    slTriggerPx 按交易所口径去尾零（"0.066"），字符串直比永远对不上。
+    实盘后果：TRUST 止损 0.066 的 SL-only 单认领不上，TP1 部分成交后
+    止损张数 310→155 未同步；LIT 空达 +1R 后保本移位亦未触发（SL 仍
+    2.08）。止损/止盈单本身挂在交易所侧、触发照常成交（且 reduceOnly，
+    超量止损只会平掉余仓、不会反向开仓），缺的是执行器侧的移位与同步。
+    修复后两路径恢复；其余认领语义（张数、posSide、歧义拒绝）一字未动
+
 v2.0.42（2026-12-08，保本移位认领兜底——ALGO 存量仓盘口已是拆分结构但记录缺 split_tp 标记）：
   - _find_algo 非 split 双价认领失败后加拆分结构兜底：盘口存在 posSide
     一致、张数＝记录全仓张数、slTriggerPx 与记录 sl_px 一致、
@@ -472,7 +483,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.42"
+VERSION = "2.0.43"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -809,6 +820,33 @@ def fmt_px(value, tick):
     v = round_step(value, tick)
     dec = max(0, -Decimal(str(tick)).as_tuple().exponent)
     return f"{v:.{dec}f}"
+
+
+def px_eq(a, b):
+    """触发价数值相等比较（v2.0.43）：OKX 返回的触发价字符串按交易所口径
+    去尾零（如 "0.066"），而本地 fmt_px 按 tickSz 格式化会保留尾零
+    （如 tick=0.0001 时 0.066 印成 "0.0660"），字符串直比永远对不上。
+    实盘 TRUST 案：止损 0.066 的 SL-only 单因此认领不上，TP1 部分成交后
+    止损张数同步与保本移位双双空转（盘口 SL 仍 310 张、LIT 保本亦未移）。
+    改按 Decimal 数值比，"0.0660" 与 "0.066" 相等。两值皆空视为相等；
+    解析失败返回 False。"""
+    if a in (None, "") and b in (None, ""):
+        return True
+    try:
+        from decimal import Decimal
+        return Decimal(str(a)) == Decimal(str(b))
+    except Exception:
+        return False
+
+
+def _px_norm(v):
+    """触发价归一化字符串（v2.0.43）：供保本补录去重用——同一数值不同
+    写法（"0.0660" 与 "0.066"）归一为同一键，防误判价格不唯一。"""
+    try:
+        from decimal import Decimal
+        return format(Decimal(str(v)).normalize(), "f")
+    except Exception:
+        return str(v)
 
 
 def split_tp_sizes(total, lot, min_sz):
@@ -1665,8 +1703,8 @@ class Executor:
                     continue
             except (TypeError, ValueError):
                 continue
-            sl_ok = str(a.get("slTriggerPx") or "") == str(w.get("sl_px") or "")
-            tp_ok = str(a.get("tpTriggerPx") or "") == str(w.get("tp_px") or "")
+            sl_ok = px_eq(a.get("slTriggerPx"), w.get("sl_px"))
+            tp_ok = px_eq(a.get("tpTriggerPx"), w.get("tp_px"))
             if sl_ok and tp_ok:
                 return aid
             if sl_ok or tp_ok:
@@ -1697,7 +1735,7 @@ class Executor:
                         continue
                 except (TypeError, ValueError):
                     continue
-                if str(a.get("slTriggerPx") or "") != str(w["sl_px"]):
+                if not px_eq(a.get("slTriggerPx"), w["sl_px"]):
                     continue
                 if fallback is not None:
                     ambiguous = True
@@ -1749,7 +1787,7 @@ class Executor:
                 continue
             if w.get("algo_id") and aid == w["algo_id"]:
                 return aid
-            if str(a.get("slTriggerPx") or "") == str(w.get("sl_px") or ""):
+            if px_eq(a.get("slTriggerPx"), w.get("sl_px")):
                 return aid
         return None
 
@@ -1848,8 +1886,8 @@ class Executor:
                                         f"保本补录 {w['plan_id']}（{inst}）：找不到附带止盈止损 algo 单，本轮不补",
                                         minutes=30)
                     continue
-                sls = {str(a.get("slTriggerPx")) for a in cands}
-                tps = {str(a.get("tpTriggerPx")) for a in cands}
+                sls = {_px_norm(a.get("slTriggerPx")) for a in cands}
+                tps = {_px_norm(a.get("tpTriggerPx")) for a in cands}
                 if len(sls) != 1 or len(tps) != 1:
                     self._log_throttled(f"bebf:{w['plan_id']}",
                                         f"保本补录 {w['plan_id']}（{inst}）：候选 algo 价格不唯一"
@@ -5440,7 +5478,36 @@ def _selftest_inner():
     assert eB37.state["watching"][0]["breakeven_moved"] is True
     assert eB37.state["watching"][0]["sl_px"] == "0.3000", eB37.state["watching"]
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）全部通过")
+    # ================= v2.0.43 触发价去尾零认领 =================
+    # TRUST 实盘案：fmt_px(0.066, tick=0.0001) 写进记录的是 "0.0660"，
+    # OKX 返回的 slTriggerPx 是去尾零的 "0.066"，字符串直比认不上单，
+    # TP1 部分成交后止损张数同步与保本移位双双空转。px_eq 按数值比应认上。
+    assert px_eq("0.0660", "0.066") is True
+    assert px_eq("2.0800", "2.08") is True
+    assert px_eq("85.60", "85.6") is True
+    assert px_eq("49390.0", "49390") is True
+    assert px_eq("0.0660", "0.0661") is False
+    assert px_eq("", "") is True
+    assert px_eq("0.066", None) is False
+    assert _px_norm("0.0660") == "0.066" and _px_norm("2.0800") == "2.08"
+    _e43 = fresh_exec(FakeBE(cfg, last="0.08"))
+    _w_trust = {"plan_id": "TRUST-LPB-1331", "inst": "TRUST-USDT-SWAP",
+                "pos_side": "long", "split_tp": True,
+                "sl_px": fmt_px(0.066, 0.0001), "sl_sz": "310", "sz": "310"}
+    _algos_trust = [{"algoId": "SL1", "state": "live", "posSide": "long",
+                     "tpTriggerPx": "", "sz": "310", "slTriggerPx": "0.066"}]
+    assert _e43._find_sl_algo_split(_w_trust, set(), _algos_trust) == "SL1"
+    # 双价 OCO 路径同理：tp 尾零亦须认上；价不同仍拒绝
+    _w_dual = {"plan_id": "D1", "inst": "X-USDT-SWAP", "pos_side": "long",
+               "sz": "10", "sl_px": "85.60", "tp_px": "100.30"}
+    _algos_dual = [{"algoId": "O1", "state": "live", "posSide": "long", "sz": "10",
+                    "slTriggerPx": "85.6", "tpTriggerPx": "100.3"}]
+    assert _e43._find_algo(_w_dual, set(), _algos_dual) == "O1"
+    _algos_dual_bad = [{"algoId": "O1", "state": "live", "posSide": "long", "sz": "10",
+                        "slTriggerPx": "85.7", "tpTriggerPx": "100.3"}]
+    assert _e43._find_algo(_w_dual, set(), _algos_dual_bad) is None
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）全部通过")
 
 
 def snapshot(client):
