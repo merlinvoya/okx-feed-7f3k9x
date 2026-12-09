@@ -1,1 +1,21 @@
-{"_demo说明":"demo=true 走币安合约测试网（testnet.binancefuture.com）练手，测试网密钥与正式网不通用；正式跑务必 false","_dry_run说明":"演练开关：true 时所有写操作（下单/撤单/平仓）只打印不真发，先演练确认无误再改 false 正式跑","_github_token说明":"可选：填了（或同目录放 github_token.txt）执行器每 5 分钟把账户快照上报到喂单仓库 account_snapshot_binance.json 供主代理对账；token 只许该仓库 Contents 读写。留空则不上报，不影响下单","_ntfy_secret说明":"可选：ntfy 推送快车道主密钥（与 OKX/Gate 通道共用同一串）；填这里或同目录放 ntfy_secret.txt（整文件即密钥，首选后者免改 JSON）。执行器运行中放入即自动生效、无需重启；两处皆空则快车道关闭、只走 GitHub 轮询","_说明":"币安执行器配置模板：复制为 config.json 后填入你自己的币安 API 密钥（只开「合约交易」、绝不开提币、IP 白名单留空）。密钥只存在这台设备上，绝不外传、不进任何仓库。","api_key":"","api_secret":"","demo":false,"dry_run":true,"github_token":"","ntfy_secret":""}
+{
+ "_模式说明": "demo=true 用 OKX 模拟盘的密钥；dry_run=true 只打印不真下单。现行实盘为 demo=false、dry_run=false。",
+ "_说明": "复制本文件为 config.json，把下面三项换成你在 OKX 建的 API 密钥（只勾「交易」，不要勾「提币」）。这个文件只留在你自己的设备上，不要发给任何人、不要发回聊天。",
+ "_快照说明": "github_token 可选（v2.0.19 起）：填了则执行器每 5 分钟把账户快照（余额/持仓/近期平仓记录）上报到喂单仓库的 account_snapshot.json 供主代理对账，留空则不上报。用 GitHub fine-grained token、只限 okx-feed-7f3k9x 仓库、只开 Contents 读写；token 本人粘贴进本文件即可，不要发给任何人、不要发回聊天。也可以不改本文件：把 token 单独存进同目录的 github_token.txt 纯文本文件（整文件就是 token），本字段留空时执行器自动回退读它——首选这条，免手改 JSON 写坏。",
+ "_推送说明": "ntfy_secret 可选（v2.0.23 起）：推送快车道的 32 字符密钥，填了则执行器订阅 ntfy 推送、信号 1–3 秒到达（GitHub 轮询保留作备份）；留空则不启用。也可以不改本文件：把密钥单独存进同目录的 ntfy_secret.txt 纯文本文件（整文件就是密钥串），本字段留空时执行器自动回退读它——首选这条，免手改 JSON 写坏。密钥由主代理生成后经安全方式给你，不要发给任何人、不要发回聊天。",
+ "_风控说明": "max_margin=单笔保证金上限，v2.0.8 起以执行器代码内的工作参数为准（现行 50U），config 里 max_margin_per_order_usdt 的值不再生效。单日亏损预算已于 2026-12-02 被撤除（v2.0.15 起代码内停用），config 里 daily_max_loss_budget_usdt 的值同样不再生效。2026-12-01 起已无同时持仓数量限制（原一单闸已撤除，v2.0.5），多单可同时在场。实盘熔断线（原台账已确认累计净盈亏 ≤ −50U 停一切新单）已于 2026-12-02 经用户指令取消，现无熔断线；现行刹车是实盘连亏诊断闸（已结算连续亏损累计 ≥50U、中间无盈利单打断时暂停一切新单，先完成亏因解剖并报用户、落实纠正后再恢复开单），在主代理侧执行、不在执行器内。",
+ "_双实例说明": "v2.0.44 起支持第二账号镜像：margin_scale=下单保证金放大倍数（默认 1，第二实例配 2 同步放大）；max_margin_usdt=单笔保证金上限覆盖（0=用代码默认 50U，第二实例配 120）；snapshot_file=快照上报文件名（默认 account_snapshot.json，第二实例配 account_snapshot_2.json 并配只限该路径的 token）。第二实例用 setup_executor2.py 生成配置。",
+ "api_key": "在这里填 API Key",
+ "api_secret": "在这里填 Secret Key",
+ "daily_max_loss_budget_usdt": 60,
+ "demo": true,
+ "dry_run": true,
+ "github_token": "",
+ "ntfy_secret": "",
+ "margin_scale": 1,
+ "max_margin_usdt": 0,
+ "snapshot_file": "account_snapshot.json",
+ "max_margin_per_order_usdt": 50,
+ "passphrase": "在这里填你建密钥时自设的 Passphrase",
+ "poll_seconds": 20
+}

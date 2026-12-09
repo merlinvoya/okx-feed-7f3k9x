@@ -429,6 +429,22 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.44（2026-12-09，双实例同步执行——第二账号镜像，主代理按老板令开发）：
+  - config 新增 margin_scale（默认 1.0，合法区间 (0, 5]，非法回退 1.0）：
+    place_plan 下单保证金＝计划 margin_usdt × margin_scale，张数、余额
+    预检、最大亏损核算同按放大后口径；orders.json 落盘内容不改（序号
+    哈希绑定口径不变，两实例落盘逐字一致）。第二账号本金约为主账号
+    2.3 倍，配 margin_scale=2 实现同步放大（25U 档→50U、50U 档→100U）。
+  - config 新增 max_margin_usdt（默认空＝沿用 WORKING_MAX_MARGIN_USDT
+    50U）：place_plan 的保证金上限改按本项校验，放大实例配 120U；
+    tick 入口对原始计划保证金的 50U 校验不变（喂单口径不放大）。
+  - config 新增 snapshot_file（默认 account_snapshot.json，只许裸
+    .json 文件名，非法回退默认）：快照上报路径改由 _snapshot_url()
+    按本项组装，第二实例配 account_snapshot_2.json + 自有 token
+    （只限该路径），两实例快照互不覆盖；token 来源口径不变。
+  - watch 触发下单路径同按 margin_scale 放大（灵活下调后以
+    _margin_final 标记防 place_plan 二次放大）。
+
 v2.0.43（2026-12-09，触发价比对去尾零——TRUST/LIT 实盘案）：
   - _find_algo 双价认领、v2.0.42 拆分兜底、_find_sl_algo_split、保本补录
     去重四处触发价比对改数值比较（px_eq / _px_norm）：本地 sl_px 经
@@ -483,7 +499,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.43"
+VERSION = "2.0.44"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1062,15 +1078,21 @@ class Executor:
         ct_val = float(info["ctVal"]); lot = float(info["lotSz"])
         min_sz = float(info["minSz"]); tick = float(info["tickSz"])
         lever = int(o.get("leverage", 5))
-        margin = float(o["margin_usdt"])
+        # v2.0.44：双实例同步放大——第二实例按 config margin_scale 放大
+        # 保证金（落盘计划不动、序号哈希口径不变）；watch 路径已按灵活
+        # 口径定额时带 _margin_final 标记，不再二次放大
+        if o.get("_margin_final"):
+            margin = float(o["margin_usdt"])
+        else:
+            margin = float(o["margin_usdt"]) * self._margin_scale()
         entry = float(o["entry"])
         market = bool(o.get("market"))  # v2.0.4：市价直下（盘外 ad-hoc 专用）
         limit_mode = bool(o.get("limit")) and not market  # v2.0.26：限价挂单（双模式）
 
-        cap = float(WORKING_MAX_MARGIN_USDT)
+        cap = self._max_margin()
         if margin > cap:
             raise SkipPlan(f"保证金 {margin}U 超过工作参数上限 {cap}U")
-        ml = order_max_loss(o)
+        ml = order_max_loss({**o, "margin_usdt": margin})
         budget = float(WORKING_DAILY_BUDGET_USDT)
         self._roll_day()
         used = self._budget_used()
@@ -2485,7 +2507,7 @@ class Executor:
         if wid in self.state.get("handled", {}):
             self._watch_finish(w, "fired", "同 id 已处理（handled 在位），不重复下")
             return
-        margin = float(od.get("margin_usdt") or 0)
+        margin = float(od.get("margin_usdt") or 0) * self._margin_scale()
         avail = self.client.available_usdt()
         if avail is not None:
             buffer_u = max(1.0, margin * 0.04)
@@ -2500,7 +2522,8 @@ class Executor:
              "entry": od.get("entry"), "stop": od.get("stop"),
              "take_profit": od.get("take_profit"), "take_profit2": od.get("take_profit2"),
              "margin_usdt": margin, "leverage": int(od.get("leverage", 5)),
-             "market": True, "kind": "formal", "via_watch": True}
+             "market": True, "kind": "formal", "via_watch": True,
+             "_margin_final": True}
         try:
             placed = self.place_plan(o)
         except SkipPlan as e:
@@ -2728,6 +2751,31 @@ class Executor:
                     os.fsync(f.fileno())
                 os.replace(tmp, STATE_PATH)
 
+    # ---- v2.0.44 双实例（第二账号镜像）参数 ----
+    def _margin_scale(self):
+        """保证金放大倍数（config margin_scale，默认 1.0；(0, 5] 之外回退 1.0）"""
+        try:
+            s = float(self.cfg.get("margin_scale") or 1.0)
+        except (TypeError, ValueError):
+            return 1.0
+        return s if 0 < s <= 5 else 1.0
+
+    def _max_margin(self):
+        """单笔保证金上限（config max_margin_usdt 优先，默认工作参数 50U）"""
+        try:
+            m = float(self.cfg.get("max_margin_usdt") or 0)
+        except (TypeError, ValueError):
+            m = 0.0
+        return m if m > 0 else float(WORKING_MAX_MARGIN_USDT)
+
+    def _snapshot_url(self):
+        """快照上报 URL（config snapshot_file 只许裸 .json 文件名，非法回退默认）"""
+        name = str(self.cfg.get("snapshot_file") or "account_snapshot.json").strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", name):
+            name = "account_snapshot.json"
+        return ("https://api.github.com/repos/merlinvoya/okx-feed-7f3k9x"
+                "/contents/" + name)
+
     # ---- v2.0.19 账户快照上报 ----
     def _resolve_github_token(self):
         """快照上报 token 的来源（优先级与回退，两处都空 = 未开启上报）：
@@ -2911,8 +2959,9 @@ class Executor:
     def _upload_snapshot(self, token):
         """把账户快照 PUT 到喂单仓库的 account_snapshot.json（GitHub
         contents API）：先 GET 取 sha（404 = 文件还不存在、走创建分支），
-        再 PUT（带 sha 更新、无 sha 创建）。token 只许碰 GH_SNAPSHOT_URL
-        这一个写死的路径，不得用于仓库内任何其他文件。失败抛错，
+        再 PUT（带 sha 更新、无 sha 创建）。token 只许碰 _snapshot_url()
+        组装的这一个路径（默认 account_snapshot.json，第二实例可配
+        account_snapshot_2.json），不得用于仓库内任何其他文件。失败抛错，
         由 _maybe_upload_snapshot 兜底记日志跳过。"""
         snap = self._collect_snapshot()
         if snap["balance"]["total"] is None:
@@ -2922,20 +2971,22 @@ class Executor:
                                 "账户快照余额为空（balance.total=None），本轮跳过不上报，防空数据覆盖好快照",
                                 minutes=30)
             return
-        status, payload = self._gh_http("GET", GH_SNAPSHOT_URL, token)
+        url = self._snapshot_url()
+        _snap_name = url.rsplit("/", 1)[-1]
+        status, payload = self._gh_http("GET", url, token)
         sha = None
         if status == 200 and isinstance(payload, dict):
             sha = payload.get("sha")
         elif status != 404:
-            raise RuntimeError(f"GitHub 取 account_snapshot.json 返回 {status}")
+            raise RuntimeError(f"GitHub 取 {_snap_name} 返回 {status}")
         body = {"message": f"account snapshot {snap['ts']}",
                 "content": base64.b64encode(
                     json.dumps(snap, ensure_ascii=False, indent=1).encode("utf-8")).decode()}
         if sha:
             body["sha"] = sha
-        status, _ = self._gh_http("PUT", GH_SNAPSHOT_URL, token, body)
+        status, _ = self._gh_http("PUT", url, token, body)
         if status not in (200, 201):
-            raise RuntimeError(f"GitHub 写 account_snapshot.json 返回 {status}")
+            raise RuntimeError(f"GitHub 写 {_snap_name} 返回 {status}")
         log(f"账户快照已上报：{snap['ts']}（持仓 {len(snap['positions'])} 条、"
             f"历史 {len(snap['recent_history'])} 条）")
 
@@ -5507,7 +5558,56 @@ def _selftest_inner():
                         "slTriggerPx": "85.7", "tpTriggerPx": "100.3"}]
     assert _e43._find_algo(_w_dual, set(), _algos_dual_bad) is None
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）全部通过")
+    # ================= v2.0.44 双实例同步放大 =================
+    # margin_scale=2：25U 计划按 50U 下单——名义 250U÷0.30 → 833 张
+    def _exec44(cfgx, client):
+        e = Executor.__new__(Executor)
+        e.cfg = cfgx
+        e.client = client
+        e.state = {"handled": {}, "placed": [], "day": datetime.now().strftime("%Y-%m-%d"),
+                   "day_maxloss": 0.0, "day_realized_loss": 0.0}
+        e._throttle = {}
+        return e
+    calls.clear()
+    _cfg44 = dict(cfg, margin_scale=2, max_margin_usdt=120)
+    _e44 = _exec44(_cfg44, Fake(_cfg44))
+    assert _e44._margin_scale() == 2.0 and _e44._max_margin() == 120.0
+    assert _e44.place_plan(dict(plan, id="T44A")), "放大实例下单失败"
+    _p44 = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    assert len(_p44) == 1, _p44
+    _sl44 = [a for a in _p44[0][2]["attachAlgoOrds"] if a.get("slTriggerPx")]
+    assert _sl44 and _sl44[0]["sz"] == "833", _p44[0][2]
+    # 默认上限 50U 时：30U 计划放大到 60U → SkipPlan；配 max_margin_usdt=120 后可下
+    _cfg44b = dict(cfg, margin_scale=2)
+    _e44b = _exec44(_cfg44b, Fake(_cfg44b))
+    assert _e44b._max_margin() == 50.0
+    try:
+        _e44b.place_plan(dict(plan, id="T44B", margin_usdt=30))
+        raise AssertionError("放大后超默认上限应抛 SkipPlan")
+    except SkipPlan:
+        pass
+    assert _exec44(_cfg44, Fake(_cfg44)).place_plan(dict(plan, id="T44C", margin_usdt=30)), \
+        "max_margin_usdt=120 时 60U 应可下"
+    # 非法 scale 回退 1.0；_margin_final 不二次放大
+    _cfg44c = dict(cfg, margin_scale=99)
+    _e44c = _exec44(_cfg44c, Fake(_cfg44c))
+    assert _e44c._margin_scale() == 1.0
+    calls.clear()
+    assert _exec44(_cfg44, Fake(_cfg44)).place_plan(
+        dict(plan, id="T44D", _margin_final=True)), "_margin_final 单应可下"
+    _p44d = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    _sl44d = [a for a in _p44d[0][2]["attachAlgoOrds"] if a.get("slTriggerPx")]
+    assert _sl44d and _sl44d[0]["sz"] == "416", _p44d[0][2]
+    # snapshot_file：默认/合法/非法三态
+    assert _exec44(dict(cfg), Fake(cfg))._snapshot_url().endswith("/account_snapshot.json")
+    assert _exec44(dict(cfg, snapshot_file="account_snapshot_2.json"),
+                   Fake(cfg))._snapshot_url().endswith("/account_snapshot_2.json")
+    assert _exec44(dict(cfg, snapshot_file="a/b.json"),
+                   Fake(cfg))._snapshot_url().endswith("/account_snapshot.json")
+    assert _exec44(dict(cfg, snapshot_file="../evil.json"),
+                   Fake(cfg))._snapshot_url().endswith("/account_snapshot.json")
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）全部通过")
 
 
 def snapshot(client):
