@@ -1,5 +1,5 @@
 {
- "ts": "2026-12-10 02:37:50",
+ "ts": "2026-12-10 02:42:52",
  "version": "2.0.45",
  "halted": false,
  "balance": {
@@ -12,18 +12,9 @@
  "active_watches": [],
  "watch_events": [],
  "applied_seqs": {
-  "feed": 79,
+  "feed": 80,
   "commands": 3,
   "watch": null
  },
- "waiting_plans": [
-  {
-   "id": "WIF-TW-0132-A2",
-   "symbol": "WIFUSDT",
-   "direction": "short",
-   "entry": 0.1144,
-   "margin_usdt": 25.0,
-   "required_available": 26.0
-  }
- ]
+ "waiting_plans": []
 }
