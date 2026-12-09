@@ -1,0 +1,20 @@
+{
+ "ts": "2026-12-09 20:47:33",
+ "version": "2.0.44",
+ "halted": false,
+ "balance": {
+  "ccy": "USDT",
+  "total": 500.000000915138,
+  "available": 500.000000915138
+ },
+ "positions": [],
+ "recent_history": [],
+ "active_watches": [],
+ "watch_events": [],
+ "applied_seqs": {
+  "feed": 77,
+  "commands": 3,
+  "watch": null
+ },
+ "waiting_plans": []
+}
