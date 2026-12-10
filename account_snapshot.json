@@ -1,46 +1,20 @@
 {
- "ts": "2026-12-11 03:06:28",
+ "ts": "2026-12-11 03:11:28",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 175.03559824154345,
-  "available": 100.43519159023438
+  "total": 174.8078086415435,
+  "available": 120.62252500357873
  },
  "positions": [
-  {
-   "symbol": "HYPEUSDT",
-   "inst_id": "HYPE-USDT-SWAP",
-   "direction": "long",
-   "size": 19.0,
-   "avg_px": 63.383,
-   "upl": -3.8494000000000064,
-   "margin": 24.074133013344344,
-   "algos": [
-    {
-     "sl": 60.5,
-     "tp": null,
-     "sz": 19.0
-    },
-    {
-     "sl": null,
-     "tp": 72.9,
-     "sz": 10.0
-    },
-    {
-     "sl": null,
-     "tp": 69.9,
-     "sz": 9.0
-    }
-   ]
-  },
   {
    "symbol": "BTCUSDT",
    "inst_id": "BTC-USDT-SWAP",
    "direction": "short",
    "size": 0.25,
    "avg_px": 49757.7,
-   "upl": 5.861999999999989,
+   "upl": 5.58375,
    "margin": 24.87565274479233,
    "algos": [
     {
@@ -66,7 +40,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": -0.2268699999965765,
+   "upl": -0.1455099999965833,
    "margin": 23.871390893168993,
    "algos": [
     {
@@ -88,6 +62,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "HYPEUSDT",
+   "inst_id": "HYPE-USDT-SWAP",
+   "realized_pnl": -3.958420436655657,
+   "close_px": 61.368,
+   "time": "2026-12-11 03:07:04"
+  },
   {
    "symbol": "STRKUSDT",
    "inst_id": "STRK-USDT-SWAP",
@@ -220,13 +201,6 @@
    "realized_pnl": -4.4113275624076556,
    "close_px": 0.04817,
    "time": "2026-12-08 10:02:43"
-  },
-  {
-   "symbol": "CRVUSDT",
-   "inst_id": "CRV-USDT-SWAP",
-   "realized_pnl": -0.7271450174332597,
-   "close_px": 0.1319,
-   "time": "2026-12-06 20:33:20"
   }
  ],
  "active_watches": [],
@@ -240,7 +214,7 @@
  ],
  "applied_seqs": {
   "feed": 94,
-  "commands": 27,
+  "commands": 28,
   "watch": 3
  },
  "waiting_plans": []
