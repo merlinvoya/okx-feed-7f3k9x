@@ -1,46 +1,20 @@
 {
- "ts": "2026-12-10 23:23:28",
+ "ts": "2026-12-10 23:34:30",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 187.28534804936535,
-  "available": 68.13454416058914
+  "total": 184.31562754936533,
+  "available": 83.5086912647324
  },
  "positions": [
-  {
-   "symbol": "UVXYUSDT",
-   "inst_id": "UVXY-USDT-SWAP",
-   "direction": "short",
-   "size": 6.3,
-   "avg_px": 19.6,
-   "upl": -4.158,
-   "margin": 24.701517604143255,
-   "algos": [
-    {
-     "sl": 21.2,
-     "tp": null,
-     "sz": 6.3
-    },
-    {
-     "sl": null,
-     "tp": 16.7,
-     "sz": 3.1
-    },
-    {
-     "sl": null,
-     "tp": 15.25,
-     "sz": 3.2
-    }
-   ]
-  },
   {
    "symbol": "STRKUSDT",
    "inst_id": "STRK-USDT-SWAP",
    "direction": "short",
    "size": 2988.0,
    "avg_px": 0.04183,
-   "upl": -1.7629200000000007,
+   "upl": -0.4482000000000128,
    "margin": 24.909057835695553,
    "algos": [
     {
@@ -66,7 +40,7 @@
    "direction": "long",
    "size": 19.0,
    "avg_px": 63.383,
-   "upl": -1.4611000000000105,
+   "upl": -1.780300000000009,
    "margin": 24.079863271912263,
    "algos": [
     {
@@ -92,7 +66,7 @@
    "direction": "short",
    "size": 0.25,
    "avg_px": 49757.7,
-   "upl": 5.355249999999996,
+   "upl": 6.075999999999985,
    "margin": 24.875022152872976,
    "algos": [
     {
@@ -118,7 +92,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": -1.1828499999965798,
+   "upl": -0.6133299999965749,
    "margin": 23.89282302414874,
    "algos": [
     {
@@ -140,6 +114,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "UVXYUSDT",
+   "inst_id": "UVXY-USDT-SWAP",
+   "realized_pnl": -9.383592895856744,
+   "close_px": 21.07,
+   "time": "2026-12-10 23:31:48"
+  },
   {
    "symbol": "AEROUSDT",
    "inst_id": "AERO-USDT-SWAP",
@@ -272,13 +253,6 @@
    "realized_pnl": -9.2164401,
    "close_px": 838.33,
    "time": "2026-12-06 20:33:01"
-  },
-  {
-   "symbol": "SKYUSDT",
-   "inst_id": "SKY-USDT-SWAP",
-   "realized_pnl": -6.3917214999996,
-   "close_px": 0.0434476666666667,
-   "time": "2026-12-06 04:26:19"
   }
  ],
  "active_watches": [],
@@ -291,8 +265,8 @@
   }
  ],
  "applied_seqs": {
-  "feed": 92,
-  "commands": 26,
+  "feed": 93,
+  "commands": 27,
   "watch": 3
  },
  "waiting_plans": []
