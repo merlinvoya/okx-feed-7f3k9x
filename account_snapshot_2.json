@@ -1,20 +1,46 @@
 {
- "ts": "2026-12-10 23:35:49",
+ "ts": "2026-12-10 23:41:06",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 467.70567272148133,
-  "available": 261.64748422568226
+  "total": 462.9210388214814,
+  "available": 261.72247507568227
  },
  "positions": [
+  {
+   "symbol": "AKEUSDT",
+   "inst_id": "AKE-USDT-SWAP",
+   "direction": "short",
+   "size": 4835.0,
+   "avg_px": 0.000517,
+   "upl": -2.7076000000000136,
+   "margin": 49.9939,
+   "algos": [
+    {
+     "sl": 0.000541,
+     "tp": null,
+     "sz": 4835.0
+    },
+    {
+     "sl": null,
+     "tp": 0.000465,
+     "sz": 2418.0
+    },
+    {
+     "sl": null,
+     "tp": 0.000478,
+     "sz": 2417.0
+    }
+   ]
+  },
   {
    "symbol": "STRKUSDT",
    "inst_id": "STRK-USDT-SWAP",
    "direction": "short",
    "size": 5976.0,
    "avg_px": 0.04181,
-   "upl": -1.7330399999999915,
+   "upl": -3.4063200000000062,
    "margin": 49.7942116713911,
    "algos": [
     {
@@ -40,7 +66,7 @@
    "direction": "long",
    "size": 39.0,
    "avg_px": 63.334538461538465,
-   "upl": -2.8569000000000244,
+   "upl": -2.25240000000002,
    "margin": 49.389287768662015,
    "algos": [
     {
@@ -66,7 +92,7 @@
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 11.591000000000022,
+   "upl": 10.604500000000007,
    "margin": 49.75764430574595,
    "algos": [
     {
