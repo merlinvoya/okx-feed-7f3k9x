@@ -1,20 +1,46 @@
 {
- "ts": "2026-12-11 04:57:25",
+ "ts": "2026-12-11 05:02:31",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 437.3063053302409,
-  "available": 375.0078998406562
+  "total": 436.39717273024206,
+  "available": 324.9259672406562
  },
  "positions": [
+  {
+   "symbol": "BEATUSDT",
+   "inst_id": "BEAT-USDT-SWAP",
+   "direction": "short",
+   "size": 638.8,
+   "avg_px": 0.0391022542266752,
+   "upl": -0.1772399999987951,
+   "margin": 49.95704,
+   "algos": [
+    {
+     "sl": 0.0419,
+     "tp": null,
+     "sz": 638.8
+    },
+    {
+     "sl": null,
+     "tp": 0.0345,
+     "sz": 319.4
+    },
+    {
+     "sl": null,
+     "tp": 0.0325,
+     "sz": 319.4
+    }
+   ]
+  },
   {
    "symbol": "BTCUSDT",
    "inst_id": "BTC-USDT-SWAP",
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 12.5375,
+   "upl": 11.941500000000016,
    "margin": 49.75890548958466,
    "algos": [
     {
@@ -82,7 +108,7 @@
  "active_watches": [],
  "watch_events": [],
  "applied_seqs": {
-  "feed": 94,
+  "feed": 95,
   "commands": 28,
   "watch": null
  },
