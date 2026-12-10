@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-10 12:47:02",
+ "ts": "2026-12-10 12:52:09",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 489.3924407395752,
-  "available": 250.462841735138
+  "total": 487.0602924395752,
+  "available": 289.22889277076047
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 5976.0,
    "avg_px": 0.04181,
-   "upl": -1.2549600000000112,
+   "upl": -1.9123200000000051,
    "margin": 49.90388734935866,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "long",
    "size": 75.0,
    "avg_px": 0.3325333333333334,
-   "upl": -1.9000000000000405,
+   "upl": -2.8000000000000664,
    "margin": 49.87020916561719,
    "algos": [
     {
@@ -66,7 +66,7 @@
    "direction": "long",
    "size": 39.0,
    "avg_px": 63.334538461538465,
-   "upl": -0.4974000000000089,
+   "upl": -0.7080000000000168,
    "margin": 49.40094,
    "algos": [
     {
@@ -92,7 +92,7 @@
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 4.254500000000007,
+   "upl": 4.2560000000000215,
    "margin": 49.75612315383896,
    "algos": [
     {
@@ -111,40 +111,22 @@
      "sz": 0.25
     }
    ]
-  },
+  }
+ ],
+ "recent_history": [
   {
    "symbol": "WIFUSDT",
    "inst_id": "WIF-USDT-SWAP",
-   "direction": "short",
-   "size": 2202.0,
-   "avg_px": 0.1133,
-   "upl": -10.569599999999998,
-   "margin": 49.906299335622435,
-   "algos": [
-    {
-     "sl": 0.1225,
-     "tp": null,
-     "sz": 2202.0
-    },
-    {
-     "sl": null,
-     "tp": 0.0901,
-     "sz": 1101.0
-    },
-    {
-     "sl": null,
-     "tp": 0.0982,
-     "sz": 1101.0
-    }
-   ]
+   "realized_pnl": -11.256012264377562,
+   "close_px": 0.1183,
+   "time": "2026-12-10 12:48:08"
   }
  ],
- "recent_history": [],
  "active_watches": [],
  "watch_events": [],
  "applied_seqs": {
   "feed": 88,
-  "commands": 23,
+  "commands": 24,
   "watch": null
  },
  "waiting_plans": []
