@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-10 15:52:39",
+ "ts": "2026-12-10 15:59:16",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 498.3849924395752,
+  "total": 501.83737243957523,
   "available": 289.22889277076047
  },
  "positions": [
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 5976.0,
    "avg_px": 0.04181,
-   "upl": 2.928239999999984,
+   "upl": 3.705120000000015,
    "margin": 49.90388734935866,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "long",
    "size": 75.0,
    "avg_px": 0.3325333333333334,
-   "upl": 2.52499999999993,
+   "upl": 4.549999999999957,
    "margin": 49.87020916561719,
    "algos": [
     {
@@ -66,7 +66,7 @@
    "direction": "long",
    "size": 39.0,
    "avg_px": 63.334538461538465,
-   "upl": -1.6518000000000066,
+   "upl": -0.9498000000000076,
    "margin": 49.40094,
    "algos": [
     {
@@ -92,7 +92,7 @@
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 6.423500000000022,
+   "upl": 6.364000000000015,
    "margin": 49.75612315383896,
    "algos": [
     {
@@ -125,9 +125,26 @@
  "active_watches": [],
  "watch_events": [],
  "applied_seqs": {
-  "feed": 88,
+  "feed": 89,
   "commands": 24,
   "watch": null
  },
- "waiting_plans": []
+ "waiting_plans": [
+  {
+   "id": "UVXY-R30EU-01",
+   "symbol": "UVXYUSDT",
+   "direction": "short",
+   "entry": 19.57,
+   "margin_usdt": 25.0,
+   "required_available": 26.0
+  },
+  {
+   "id": "UVXY-R30EU-01B",
+   "symbol": "UVXYUSDT",
+   "direction": "short",
+   "entry": 19.57,
+   "margin_usdt": 25.0,
+   "required_available": 26.0
+  }
+ ]
 }
