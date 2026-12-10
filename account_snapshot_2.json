@@ -1,20 +1,72 @@
 {
- "ts": "2026-12-10 09:05:59",
+ "ts": "2026-12-10 09:11:02",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 497.8350752545995,
-  "available": 400.088224365138
+  "total": 499.0925729045993,
+  "available": 300.559082015138
  },
  "positions": [
+  {
+   "symbol": "AEROUSDT",
+   "inst_id": "AERO-USDT-SWAP",
+   "direction": "long",
+   "size": 75.0,
+   "avg_px": 0.3325333333333334,
+   "upl": -0.0250000000000389,
+   "margin": 49.88,
+   "algos": [
+    {
+     "sl": 0.307,
+     "tp": null,
+     "sz": 75.0
+    },
+    {
+     "sl": null,
+     "tp": 0.4062,
+     "sz": 38.0
+    },
+    {
+     "sl": null,
+     "tp": 0.3814,
+     "sz": 37.0
+    }
+   ]
+  },
+  {
+   "symbol": "HYPEUSDT",
+   "inst_id": "HYPE-USDT-SWAP",
+   "direction": "long",
+   "size": 39.0,
+   "avg_px": 63.334538461538465,
+   "upl": 0.290399999999984,
+   "margin": 49.40094,
+   "algos": [
+    {
+     "sl": 60.5,
+     "tp": null,
+     "sz": 39.0
+    },
+    {
+     "sl": null,
+     "tp": 69.9,
+     "sz": 19.0
+    },
+    {
+     "sl": null,
+     "tp": 72.9,
+     "sz": 20.0
+    }
+   ]
+  },
   {
    "symbol": "BTCUSDT",
    "inst_id": "BTC-USDT-SWAP",
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 0.0790000000000146,
+   "upl": 0.0070000000000073,
    "margin": 49.75612315383896,
    "algos": [
     {
@@ -40,7 +92,7 @@
    "direction": "short",
    "size": 2202.0,
    "avg_px": 0.1133,
-   "upl": -1.9817999999999956,
+   "upl": -0.660600000000019,
    "margin": 49.89352773562244,
    "algos": [
     {
@@ -65,7 +117,7 @@
  "active_watches": [],
  "watch_events": [],
  "applied_seqs": {
-  "feed": 84,
+  "feed": 85,
   "commands": 23,
   "watch": null
  },
