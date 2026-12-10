@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-10 22:11:41",
+ "ts": "2026-12-10 22:17:24",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 482.7871682214813,
-  "available": 239.34790127076045
+  "total": 481.34987122148135,
+  "available": 281.0264846863776
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 12.7,
    "avg_px": 19.589212598425195,
-   "upl": -5.979000000000001,
+   "upl": -6.995000000000024,
    "margin": 49.767722789304656,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "short",
    "size": 5976.0,
    "avg_px": 0.04181,
-   "upl": -0.8963999999999842,
+   "upl": -0.5976000000000171,
    "margin": 49.7942116713911,
    "algos": [
     {
@@ -61,38 +61,12 @@
    ]
   },
   {
-   "symbol": "AEROUSDT",
-   "inst_id": "AERO-USDT-SWAP",
-   "direction": "long",
-   "size": 75.0,
-   "avg_px": 0.3325333333333334,
-   "upl": -7.375000000000062,
-   "margin": 49.84526041561719,
-   "algos": [
-    {
-     "sl": 0.307,
-     "tp": null,
-     "sz": 75.0
-    },
-    {
-     "sl": null,
-     "tp": 0.4062,
-     "sz": 38.0
-    },
-    {
-     "sl": null,
-     "tp": 0.3814,
-     "sz": 37.0
-    }
-   ]
-  },
-  {
    "symbol": "HYPEUSDT",
    "inst_id": "HYPE-USDT-SWAP",
    "direction": "long",
    "size": 39.0,
    "avg_px": 63.334538461538465,
-   "upl": 1.2965999999999944,
+   "upl": 1.312199999999986,
    "margin": 49.389287768662015,
    "algos": [
     {
@@ -118,7 +92,7 @@
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 7.845,
+   "upl": 7.721500000000015,
    "margin": 49.75764430574595,
    "algos": [
     {
@@ -141,6 +115,13 @@
  ],
  "recent_history": [
   {
+   "symbol": "AEROUSDT",
+   "inst_id": "AERO-USDT-SWAP",
+   "realized_pnl": -8.326116584382886,
+   "close_px": 0.3218053333333333,
+   "time": "2026-12-10 22:17:00"
+  },
+  {
    "symbol": "WIFUSDT",
    "inst_id": "WIF-USDT-SWAP",
    "realized_pnl": -11.256012264377562,
@@ -152,7 +133,7 @@
  "watch_events": [],
  "applied_seqs": {
   "feed": 92,
-  "commands": 25,
+  "commands": 26,
   "watch": null
  },
  "waiting_plans": []
