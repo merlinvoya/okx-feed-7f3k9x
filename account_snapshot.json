@@ -1,20 +1,46 @@
 {
- "ts": "2026-12-10 11:09:50",
+ "ts": "2026-12-10 11:15:08",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 200.7547909611356,
-  "available": 77.10828542459467
+  "total": 200.10581694113563,
+  "available": 52.04818340459467
  },
  "positions": [
+  {
+   "symbol": "STRKUSDT",
+   "inst_id": "STRK-USDT-SWAP",
+   "direction": "short",
+   "size": 2988.0,
+   "avg_px": 0.04183,
+   "upl": -0.328679999999997,
+   "margin": 24.997608,
+   "algos": [
+    {
+     "sl": 0.0445,
+     "tp": null,
+     "sz": 2988.0
+    },
+    {
+     "sl": null,
+     "tp": 0.037,
+     "sz": 1494.0
+    },
+    {
+     "sl": null,
+     "tp": 0.0345,
+     "sz": 1494.0
+    }
+   ]
+  },
   {
    "symbol": "AEROUSDT",
    "inst_id": "AERO-USDT-SWAP",
    "direction": "long",
    "size": 37.0,
    "avg_px": 0.3324,
-   "upl": 0.3330000000000044,
+   "upl": 0.0,
    "margin": 24.5976,
    "algos": [
     {
@@ -40,7 +66,7 @@
    "direction": "long",
    "size": 19.0,
    "avg_px": 63.383,
-   "upl": -1.1666000000000083,
+   "upl": -1.4364000000000006,
    "margin": 24.08554,
    "algos": [
     {
@@ -66,7 +92,7 @@
    "direction": "short",
    "size": 0.25,
    "avg_px": 49757.7,
-   "upl": 1.82375,
+   "upl": 2.0594999999999892,
    "margin": 24.87426157691948,
    "algos": [
     {
@@ -92,7 +118,7 @@
    "direction": "short",
    "size": 1095.0,
    "avg_px": 0.114,
-   "upl": -1.9709999999999956,
+   "upl": -1.7519999999999893,
    "margin": 24.96411420095666,
    "algos": [
     {
@@ -291,7 +317,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 86,
+  "feed": 87,
   "commands": 23,
   "watch": 3
  },
