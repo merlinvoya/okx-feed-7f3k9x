@@ -1,46 +1,20 @@
 {
- "ts": "2026-12-11 03:03:08",
+ "ts": "2026-12-11 03:08:12",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 436.3345534302408,
-  "available": 333.4585222816862
+  "total": 436.35830533024085,
+  "available": 375.0078998406562
  },
  "positions": [
-  {
-   "symbol": "HYPEUSDT",
-   "inst_id": "HYPE-USDT-SWAP",
-   "direction": "long",
-   "size": 39.0,
-   "avg_px": 63.334538461538465,
-   "upl": -8.32080000000001,
-   "margin": 49.377525658969965,
-   "algos": [
-    {
-     "sl": 60.5,
-     "tp": null,
-     "sz": 39.0
-    },
-    {
-     "sl": null,
-     "tp": 69.9,
-     "sz": 19.0
-    },
-    {
-     "sl": null,
-     "tp": 72.9,
-     "sz": 20.0
-    }
-   ]
-  },
   {
    "symbol": "BTCUSDT",
    "inst_id": "BTC-USDT-SWAP",
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 12.055500000000029,
+   "upl": 11.5925,
    "margin": 49.75890548958466,
    "algos": [
     {
@@ -62,6 +36,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "HYPEUSDT",
+   "inst_id": "HYPE-USDT-SWAP",
+   "realized_pnl": -7.975064791030033,
+   "close_px": 61.358,
+   "time": "2026-12-11 03:07:02"
+  },
   {
    "symbol": "AKEUSDT",
    "inst_id": "AKE-USDT-SWAP",
@@ -102,7 +83,7 @@
  "watch_events": [],
  "applied_seqs": {
   "feed": 94,
-  "commands": 27,
+  "commands": 28,
   "watch": null
  },
  "waiting_plans": []
