@@ -1,21 +1,47 @@
 {
- "ts": "2026-12-10 15:59:16",
+ "ts": "2026-12-10 16:04:37",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 501.83737243957523,
-  "available": 289.22889277076047
+  "total": 499.5702460303329,
+  "available": 239.34790127076045
  },
  "positions": [
+  {
+   "symbol": "UVXYUSDT",
+   "inst_id": "UVXY-USDT-SWAP",
+   "direction": "short",
+   "size": 12.7,
+   "avg_px": 19.589212598425195,
+   "upl": -0.3910000000000302,
+   "margin": 49.767722789304656,
+   "algos": [
+    {
+     "sl": 21.2,
+     "tp": null,
+     "sz": 12.7
+    },
+    {
+     "sl": null,
+     "tp": 15.25,
+     "sz": 6.4
+    },
+    {
+     "sl": null,
+     "tp": 16.7,
+     "sz": 6.3
+    }
+   ]
+  },
   {
    "symbol": "STRKUSDT",
    "inst_id": "STRK-USDT-SWAP",
    "direction": "short",
    "size": 5976.0,
    "avg_px": 0.04181,
-   "upl": 3.705120000000015,
-   "margin": 49.90388734935866,
+   "upl": 2.5099199999999806,
+   "margin": 49.84819823024274,
    "algos": [
     {
      "sl": 0.0445,
@@ -40,8 +66,8 @@
    "direction": "long",
    "size": 75.0,
    "avg_px": 0.3325333333333334,
-   "upl": 4.549999999999957,
-   "margin": 49.87020916561719,
+   "upl": 3.94999999999994,
+   "margin": 49.85751166561719,
    "algos": [
     {
      "sl": 0.307,
@@ -66,8 +92,8 @@
    "direction": "long",
    "size": 39.0,
    "avg_px": 63.334538461538465,
-   "upl": -0.9498000000000076,
-   "margin": 49.40094,
+   "upl": -0.8367000000000218,
+   "margin": 49.389287768662015,
    "algos": [
     {
      "sl": 60.5,
@@ -92,8 +118,8 @@
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 6.364000000000015,
-   "margin": 49.75612315383896,
+   "upl": 6.629000000000015,
+   "margin": 49.75764430574595,
    "algos": [
     {
      "sl": 52000.0,
@@ -129,22 +155,5 @@
   "commands": 24,
   "watch": null
  },
- "waiting_plans": [
-  {
-   "id": "UVXY-R30EU-01",
-   "symbol": "UVXYUSDT",
-   "direction": "short",
-   "entry": 19.57,
-   "margin_usdt": 25.0,
-   "required_available": 26.0
-  },
-  {
-   "id": "UVXY-R30EU-01B",
-   "symbol": "UVXYUSDT",
-   "direction": "short",
-   "entry": 19.57,
-   "margin_usdt": 25.0,
-   "required_available": 26.0
-  }
- ]
+ "waiting_plans": []
 }
