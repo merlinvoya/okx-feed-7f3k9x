@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-10 12:47:38",
+ "ts": "2026-12-10 12:52:56",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 194.63068491630028,
-  "available": 52.04818340459467
+  "total": 194.1546256663003,
+  "available": 72.24537935555134
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 2988.0,
    "avg_px": 0.04183,
-   "upl": -0.6872400000000031,
+   "upl": -0.5079600000000104,
    "margin": 24.963895674679332,
    "algos": [
     {
@@ -40,7 +40,7 @@
    "direction": "long",
    "size": 37.0,
    "avg_px": 0.3324,
-   "upl": -0.8509999999999884,
+   "upl": -1.2209999999999888,
    "margin": 24.59276985503781,
    "algos": [
     {
@@ -66,7 +66,7 @@
    "direction": "long",
    "size": 19.0,
    "avg_px": 63.383,
-   "upl": -0.2964000000000113,
+   "upl": -0.4332000000000029,
    "margin": 24.08554,
    "algos": [
     {
@@ -92,7 +92,7 @@
    "direction": "short",
    "size": 0.25,
    "avg_px": 49757.7,
-   "upl": 2.0484999999999856,
+   "upl": 2.1377499999999965,
    "margin": 24.87426157691948,
    "algos": [
     {
@@ -113,38 +113,12 @@
    ]
   },
   {
-   "symbol": "WIFUSDT",
-   "inst_id": "WIF-USDT-SWAP",
-   "direction": "short",
-   "size": 1095.0,
-   "avg_px": 0.114,
-   "upl": -4.489499999999992,
-   "margin": 24.970465200956664,
-   "algos": [
-    {
-     "sl": 0.1225,
-     "tp": null,
-     "sz": 1095.0
-    },
-    {
-     "sl": null,
-     "tp": 0.0982,
-     "sz": 547.0
-    },
-    {
-     "sl": null,
-     "tp": 0.0901,
-     "sz": 548.0
-    }
-   ]
-  },
-  {
    "symbol": "ZKUSDT",
    "inst_id": "ZK-USDT-SWAP",
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": -0.5523099999965844,
+   "upl": -0.4709499999965736,
    "margin": 23.921319204108904,
    "algos": [
     {
@@ -166,6 +140,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "WIFUSDT",
+   "inst_id": "WIF-USDT-SWAP",
+   "realized_pnl": -4.831219049043338,
+   "close_px": 0.1183,
+   "time": "2026-12-10 12:48:18"
+  },
   {
    "symbol": "LITUSDT",
    "inst_id": "LIT-USDT-SWAP",
@@ -298,13 +279,6 @@
    "realized_pnl": -0.3022595059690626,
    "close_px": 57.15,
    "time": "2026-12-06 01:24:54"
-  },
-  {
-   "symbol": "XRPUSDT",
-   "inst_id": "XRP-USDT-SWAP",
-   "realized_pnl": -10.5957144,
-   "close_px": 0.7501,
-   "time": "2026-12-05 13:22:33"
   }
  ],
  "active_watches": [],
@@ -318,7 +292,7 @@
  ],
  "applied_seqs": {
   "feed": 88,
-  "commands": 23,
+  "commands": 24,
   "watch": 3
  },
  "waiting_plans": []
