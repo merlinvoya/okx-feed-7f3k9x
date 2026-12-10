@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-11 00:29:20",
+ "ts": "2026-12-11 00:34:57",
  "version": "2.0.46",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 458.49463903024093,
-  "available": 261.72247507568227
+  "total": 455.2467027902409,
+  "available": 295.37226184668623
  },
  "positions": [
   {
@@ -14,7 +14,7 @@
    "direction": "short",
    "size": 4835.0,
    "avg_px": 0.000517,
-   "upl": -0.2901000000000071,
+   "upl": 0.2417499999999797,
    "margin": 50.006359795,
    "algos": [
     {
@@ -35,38 +35,12 @@
    ]
   },
   {
-   "symbol": "STRKUSDT",
-   "inst_id": "STRK-USDT-SWAP",
-   "direction": "short",
-   "size": 5976.0,
-   "avg_px": 0.04181,
-   "upl": -12.191040000000001,
-   "margin": 49.73861301100398,
-   "algos": [
-    {
-     "sl": 0.0445,
-     "tp": null,
-     "sz": 5976.0
-    },
-    {
-     "sl": null,
-     "tp": 0.037,
-     "sz": 2988.0
-    },
-    {
-     "sl": null,
-     "tp": 0.0345,
-     "sz": 2988.0
-    }
-   ]
-  },
-  {
    "symbol": "HYPEUSDT",
    "inst_id": "HYPE-USDT-SWAP",
    "direction": "long",
    "size": 39.0,
    "avg_px": 63.334538461538465,
-   "upl": -0.5559000000000112,
+   "upl": -0.3102000000000018,
    "margin": 49.377525658969965,
    "algos": [
     {
@@ -92,7 +66,7 @@
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 10.915000000000001,
+   "upl": 10.8825,
    "margin": 49.75890548958466,
    "algos": [
     {
@@ -114,6 +88,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "STRKUSDT",
+   "inst_id": "STRK-USDT-SWAP",
+   "realized_pnl": -16.446453508996026,
+   "close_px": 0.04448,
+   "time": "2026-12-11 00:34:02"
+  },
   {
    "symbol": "UVXYUSDT",
    "inst_id": "UVXY-USDT-SWAP",
