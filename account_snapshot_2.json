@@ -1,62 +1,78 @@
 {
- "ts": "2026-12-11 10:05:57",
- "version": "2.0.46",
+ "ts": "2026-12-11 10:09:28",
+ "version": "2.0.47",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 438.0758073192085,
+  "total": 438.92732731920853,
   "available": 324.9259672406562
  },
  "positions": [
   {
+   "be_moved": false,
+   "be_trigger_r": null,
    "symbol": "BEATUSDT",
    "inst_id": "BEAT-USDT-SWAP",
    "direction": "short",
    "size": 638.8,
    "avg_px": 0.0391022542266752,
-   "upl": -0.1133599999988198,
+   "upl": 0.1421600000012141,
    "margin": 49.9790394543304,
    "algos": [
     {
      "sl": 0.0419,
      "tp": null,
-     "sz": 638.8
+     "sz": 638.8,
+     "sl_type": "last",
+     "tp_type": ""
     },
     {
      "sl": null,
      "tp": 0.0345,
-     "sz": 319.4
+     "sz": 319.4,
+     "sl_type": "",
+     "tp_type": "last"
     },
     {
      "sl": null,
      "tp": 0.0325,
-     "sz": 319.4
+     "sz": 319.4,
+     "sl_type": "",
+     "tp_type": "last"
     }
    ]
   },
   {
+   "be_moved": true,
+   "be_trigger_r": null,
    "symbol": "BTCUSDT",
    "inst_id": "BTC-USDT-SWAP",
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 13.521500000000016,
+   "upl": 14.115,
    "margin": 49.764160624220764,
    "algos": [
     {
      "sl": 49809.3,
      "tp": null,
-     "sz": 0.5
+     "sz": 0.5,
+     "sl_type": "last",
+     "tp_type": ""
     },
     {
      "sl": null,
      "tp": 44500.0,
-     "sz": 0.25
+     "sz": 0.25,
+     "sl_type": "",
+     "tp_type": "last"
     },
     {
      "sl": null,
      "tp": 46200.0,
-     "sz": 0.25
+     "sz": 0.25,
+     "sl_type": "",
+     "tp_type": "last"
     }
    ]
   }
