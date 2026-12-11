@@ -1,151 +1,42 @@
 {
- "ts": "2026-12-11 15:35:15",
+ "ts": "2026-12-11 15:40:13",
  "version": "2.0.47",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 440.71268498720855,
-  "available": 125.23229804065619
+  "total": 439.56475007720854,
+  "available": 439.56475007720854
  },
- "positions": [
+ "positions": [],
+ "recent_history": [
   {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "ZECUSDT",
    "inst_id": "ZEC-USDT-SWAP",
-   "direction": "short",
-   "size": 68.0,
-   "avg_px": 729.81,
-   "upl": 3.093999999999969,
-   "margin": 99.25416,
-   "algos": [
-    {
-     "sl": 764.0,
-     "tp": null,
-     "sz": 68.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 662.0,
-     "sz": 34.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 630.0,
-     "sz": 34.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
+   "realized_pnl": 2.3679606,
+   "close_px": 725.6,
+   "time": "2026-12-11 15:35:46"
   },
   {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "SOLUSDT",
    "inst_id": "SOL-USDT-SWAP",
-   "direction": "short",
-   "size": 8.68,
-   "avg_px": 57.57,
-   "upl": 3.124799999999995,
-   "margin": 99.94152,
-   "algos": [
-    {
-     "sl": 60.2,
-     "tp": null,
-     "sz": 8.68,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 52.1,
-     "sz": 4.34,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 49.4,
-     "sz": 4.34,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
+   "realized_pnl": 2.6266548,
+   "close_px": 57.21,
+   "time": "2026-12-11 15:35:45"
   },
   {
-   "be_moved": false,
-   "be_trigger_r": null,
    "symbol": "BEATUSDT",
    "inst_id": "BEAT-USDT-SWAP",
-   "direction": "short",
-   "size": 638.8,
-   "avg_px": 0.0391022542266752,
-   "upl": -5.351519999998827,
-   "margin": 49.9915663223304,
-   "algos": [
-    {
-     "sl": 0.0419,
-     "tp": null,
-     "sz": 638.8,
-     "sl_type": "last",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.0345,
-     "sz": 319.4,
-     "sl_type": "",
-     "tp_type": "last"
-    },
-    {
-     "sl": null,
-     "tp": 0.0325,
-     "sz": 319.4,
-     "sl_type": "",
-     "tp_type": "last"
-    }
-   ]
+   "realized_pnl": -5.741340537668489,
+   "close_px": 0.0399668941765811,
+   "time": "2026-12-11 15:35:44"
   },
   {
-   "be_moved": true,
-   "be_trigger_r": null,
    "symbol": "BTCUSDT",
    "inst_id": "BTC-USDT-SWAP",
-   "direction": "short",
-   "size": 0.5,
-   "avg_px": 49765.3,
-   "upl": 15.674500000000007,
-   "margin": 49.764160624220764,
-   "algos": [
-    {
-     "sl": 49809.3,
-     "tp": null,
-     "sz": 0.5,
-     "sl_type": "last",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 44500.0,
-     "sz": 0.25,
-     "sl_type": "",
-     "tp_type": "last"
-    },
-    {
-     "sl": null,
-     "tp": 46200.0,
-     "sz": 0.25,
-     "sl_type": "",
-     "tp_type": "last"
-    }
-   ]
-  }
- ],
- "recent_history": [
+   "realized_pnl": 15.413862124220762,
+   "close_px": 46634.1,
+   "time": "2026-12-11 15:35:43"
+  },
   {
    "symbol": "HYPEUSDT",
    "inst_id": "HYPE-USDT-SWAP",
@@ -193,7 +84,7 @@
  "watch_events": [],
  "applied_seqs": {
   "feed": 102,
-  "commands": 28,
+  "commands": 30,
   "watch": null
  },
  "waiting_plans": []
