@@ -429,6 +429,13 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.48（2026-12-11，用户裁定方案一锁利半上线）：新单默认 +0.5R 先平 25% 锁利——
+  入场 attachAlgoOrds 改四单：SL 全仓／锁利单（entry±0.5R，25%）／TP1 单
+  （25%，原仓口径；与锁利合计 TP1 前落袋 50%）／TP2 单（50% 余仓）。计划可带
+  lock_r 改触发 R（合法 [0,1)，0=关锁利退回 TP1 50%/TP2 50%）；锁利价越过或
+  等于 TP1、或张数拆不出三段（minSz）时自动退回旧分段。存量仓不 retroactive。
+  事件仓 be_trigger_r=0.5 保本移位与锁利同点触发、互补不重复（一个移止损、
+  一个平 25%），照常叠加。
 v2.0.47（2026-12-11，CPI 后执行器批次九项——全权委托内执行层维护，
 不改任何交易规则数字/口径）：
   - ① split_tp 残留触发价字符串直比（旧 OCO tpTriggerPx、幂等 _existing
@@ -552,7 +559,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.47"
+VERSION = "2.0.48"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -951,6 +958,22 @@ def split_tp_sizes(total, lot, min_sz):
     return tp1_units * lot, tp2_units * lot
 
 
+def split_lock_sizes(total, lot, min_sz):
+    """v2.0.48：锁利分段张数（纯函数）：锁利 25%／TP1 25%／TP2 余仓约 50%，
+    各段按 lot 取整且不小于 min_sz；拆不出三段（任一段 <min_sz）返回 None，
+    调用方退回 split_tp_sizes 旧分段。返回 (lock_sz, tp1_sz, tp2_sz)。"""
+    if lot <= 0:
+        lot = 1
+    units = int(round(float(total) / lot))
+    min_units = max(1, int(math.ceil(min_sz / lot - 1e-9)))
+    lock_u = int(round(units * 0.25))
+    tp1_u = int(round(units * 0.25))
+    tp2_u = units - lock_u - tp1_u
+    if min(lock_u, tp1_u, tp2_u) < min_units:
+        return None
+    return lock_u * lot, tp1_u * lot, tp2_u * lot
+
+
 def _ver_tuple(v):
     """语义版本转可比较元组："2.0.17" → (2, 0, 17)；解析不了返回 None"""
     try:
@@ -1155,6 +1178,13 @@ class Executor:
             raise SkipPlan(f"be_trigger_r={o.get('be_trigger_r')!r} 非法（须在 (0,3]）")
         if be_r is None:
             be_r = 1.0
+        # v2.0.48：锁利触发 R（缺省 0.5；0=关；合法 [0,1)）
+        try:
+            lock_r = float(o.get("lock_r", 0.5))
+        except (TypeError, ValueError):
+            raise SkipPlan(f"lock_r={o.get('lock_r')!r} 非法（须为 [0,1) 数值）")
+        if not (0.0 <= lock_r < 1.0):
+            raise SkipPlan(f"lock_r={lock_r} 非法（须为 [0,1)）")
         entry = float(o["entry"])
         market = bool(o.get("market"))  # v2.0.4：市价直下（盘外 ad-hoc 专用）
         event_ioc = bool(o.get("event_ioc"))  # v2.0.47⑦：事件直打 IOC 封顶
@@ -1259,6 +1289,16 @@ class Executor:
             if (is_long and not tp2 > tp) or (not is_long and not tp2 < tp):
                 tp1_sz, tp2_sz = float(total_contracts), 0.0
                 tp2 = tp
+        # v2.0.48：锁利段——锁利价在 TP1 内侧且三段可拆才启用，否则退回旧分段
+        lock_sz, lock_px = 0.0, None
+        if lock_r > 0 and tp2_sz > 0:
+            _dist = abs(entry - float(o["stop"]))
+            _lp = entry + lock_r * _dist if is_long else entry - lock_r * _dist
+            if (is_long and _lp < tp) or (not is_long and _lp > tp):
+                _ls = split_lock_sizes(total_contracts, lot, min_sz)
+                if _ls is not None:
+                    lock_sz, tp1_sz, tp2_sz = _ls
+                    lock_px = _lp
         if market and event_ioc:
             # v2.0.47⑦：IOC 限价封顶 entry 沿事件方向 ±0.5R（见 changelog）
             ord_type = "ioc"
@@ -1277,9 +1317,12 @@ class Executor:
         attach = [
             {"slTriggerPx": fmt_px(float(o["stop"]), tick), "slOrdPx": "-1",
              "slTriggerPxType": "mark", "sz": f"{total_contracts:g}"},
-            {"tpTriggerPx": fmt_px(tp, tick), "tpOrdPx": "-1",
-             "tpTriggerPxType": "mark", "sz": f"{tp1_sz:g}"},
         ]
+        if lock_sz > 0 and lock_px is not None:
+            attach.append({"tpTriggerPx": fmt_px(lock_px, tick), "tpOrdPx": "-1",
+                           "tpTriggerPxType": "mark", "sz": f"{lock_sz:g}"})
+        attach.append({"tpTriggerPx": fmt_px(tp, tick), "tpOrdPx": "-1",
+                       "tpTriggerPxType": "mark", "sz": f"{tp1_sz:g}"})
         if tp2_sz > 0:
             attach.append({"tpTriggerPx": fmt_px(tp2, tick), "tpOrdPx": "-1",
                            "tpTriggerPxType": "mark", "sz": f"{tp2_sz:g}"})
@@ -1321,6 +1364,8 @@ class Executor:
                 "split_tp": True, "tp1_sz": f"{tp1_sz:g}", "tp2_sz": f"{tp2_sz:g}",
                 "tp2_px": fmt_px(tp2, tick), "sl_sz": sz_str,
                 "be_trigger_r": be_r, "event_ioc": event_ioc,
+                "lock_r": lock_r, "lock_sz": f"{lock_sz:g}",
+                "lock_px": fmt_px(lock_px, tick) if lock_px is not None else None,
             })
             self.state["handled"][o["id"]] = ("placed_after_trigger"
                                               if o.get("kind") == "conditional" else "placed")
@@ -1531,7 +1576,8 @@ class Executor:
         # v2.0.12：保本移位所需字段随仓位跟踪透传（旧状态没有就不带，移位时自动跳过）
         # v2.0.33：分段止盈字段（split_tp/tp1_sz/tp2_sz/tp2_px/sl_sz）一并透传
         for k in ("entry", "stop", "take_profit", "direction", "sz", "sl_px", "tp_px",
-                  "split_tp", "tp1_sz", "tp2_sz", "tp2_px", "sl_sz", "be_trigger_r"):
+                  "split_tp", "tp1_sz", "tp2_sz", "tp2_px", "sl_sz", "be_trigger_r",
+                  "lock_r", "lock_sz", "lock_px"):
             if p.get(k) is not None:
                 nw[k] = p[k]
         w.append(nw)
@@ -3813,9 +3859,12 @@ def _selftest_inner():
     # v2.0.33 分段结构：总 416 张（名义 125U÷入场 0.30）→ SL 全仓 416／
     # TP1 208（50%）／TP2 208（余仓，价取计划 take_profit2=0.3615）
     _tp0 = {a.get("tpTriggerPx"): a for a in b0["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert _sl0[0]["sz"] == "416" and _tp0["0.3415"]["sz"] == "208" and _tp0["0.3615"]["sz"] == "208", b0
+    # v2.0.48：默认锁利四单——锁利价 0.30+0.5×0.0205=0.31025→0.3102（tick 向下取整）
+    # 104 张／TP1 104／TP2 208
+    assert _sl0[0]["sz"] == "416" and _tp0["0.3102"]["sz"] == "104" \
+        and _tp0["0.3415"]["sz"] == "104" and _tp0["0.3615"]["sz"] == "208", b0
     _rec1 = [p for p in ex.state["placed"] if p["plan_id"] == "T1"][0]
-    assert _rec1["split_tp"] is True and _rec1["tp1_sz"] == "208" and _rec1["tp2_sz"] == "208" \
+    assert _rec1["split_tp"] is True and _rec1["lock_sz"] == "104" and _rec1["tp1_sz"] == "104" and _rec1["tp2_sz"] == "208" \
         and _rec1["tp2_px"] == "0.3615" and _rec1["sl_sz"] == "416", _rec1
     # v2.0.4 市价直下：ordType=market、不带 px、止盈止损仍按计划绝对价挂
     calls.clear()
@@ -3894,6 +3943,11 @@ def _selftest_inner():
     assert ex._policy_skip(dict(plan, id="P4", limit=True, kind="conditional")) is not None
     # v2.0.33 分段止盈：split_tp_sizes 纯函数矩阵——偶数/奇数/单张/
     # minSz 边界/lot 步进
+    assert split_lock_sizes(416, 1, 1) == (104, 104, 208)
+    assert split_lock_sizes(4, 1, 1) == (1, 1, 2)
+    assert split_lock_sizes(3, 1, 1) == (1, 1, 1)
+    assert split_lock_sizes(2, 1, 1) is None, "三段拆不出退回旧分段"
+    assert split_lock_sizes(10, 1, 5) is None, "minSz 边界拆不出三段"
     assert split_tp_sizes(100, 1, 1) == (50, 50)
     assert split_tp_sizes(101, 1, 1) == (50, 51), "奇数张：TP1 向下取整、余数归 TP2"
     assert split_tp_sizes(2, 1, 1) == (1, 1)
@@ -3920,7 +3974,7 @@ def _selftest_inner():
     assert ex.place_plan(dict(plan, id="T1B2", take_profit2=0.32)), "坏 TP2 计划应回退下单"
     _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     _tpb = {a.get("tpTriggerPx") for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert _tpb == {"0.3415", "0.3620"}, _posts[0][2]
+    assert _tpb == {"0.3102", "0.3415", "0.3620"}, _posts[0][2]
     # v2.0.33：单张仓（名义 5U÷入场 5.0＝1 张）→ attach 只剩 SL＋TP1 两单、无 TP2 单
     calls.clear()
     assert ex.place_plan(dict(plan, id="T1ONE", entry=5.0, stop=4.8,
@@ -5514,7 +5568,7 @@ def _selftest_inner():
     assert ex.place_plan(_p_r4s), "空单 TP1 为 4R、缺 TP2 的计划应照常下单"
     _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     _tpr4s = {a.get("tpTriggerPx") for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert _tpr4s == {"0.2180", "0.1975"}, _posts[0][2]
+    assert _tpr4s == {"0.2897", "0.2180", "0.1975"}, _posts[0][2]
     # 场景②③：同序号同内容幂等接受不重复执行／同序号异内容整对拒绝
     # （走三通道共用的 _ntfy_apply 落盘口，再经本地处理口验证执行去重）
     _saved_op35, _saved_cp35 = globals()["ORDERS_PATH"], globals()["COMMANDS_PATH"]
