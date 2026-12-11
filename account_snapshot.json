@@ -1,54 +1,13 @@
 {
- "ts": "2026-12-12 00:43:50",
+ "ts": "2026-12-12 00:48:50",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 172.4675681398496,
-  "available": 71.19941774749108
+  "total": 173.67341013984958,
+  "available": 92.35632522233732
  },
  "positions": [
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "INTWUSDT",
-   "inst_id": "INTW-USDT-SWAP",
-   "direction": "short",
-   "size": 27.8,
-   "avg_px": 4.485,
-   "upl": -4.030999999999988,
-   "margin": 24.974125474846232,
-   "algos": [
-    {
-     "sl": 4.79,
-     "tp": null,
-     "sz": 27.8,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 3.9,
-     "sz": 7.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 3.68,
-     "sz": 13.8,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 4.31,
-     "sz": 7.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -57,7 +16,7 @@
    "direction": "short",
    "size": 4.34,
    "avg_px": 57.53,
-   "upl": 3.9928000000000075,
+   "upl": 4.774000000000006,
    "margin": 49.959925716216674,
    "algos": [
     {
@@ -91,7 +50,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": 2.559710000003423,
+   "upl": 2.742770000003412,
    "margin": 23.796989201292174,
    "algos": [
     {
@@ -119,6 +78,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "INTWUSDT",
+   "inst_id": "INTW-USDT-SWAP",
+   "realized_pnl": -3.8420340251537684,
+   "close_px": 4.62,
+   "time": "2026-12-12 00:47:53"
+  },
   {
    "symbol": "BTCUSDT",
    "inst_id": "BTC-USDT-SWAP",
@@ -251,13 +217,6 @@
    "realized_pnl": -0.612867,
    "close_px": 2.922,
    "time": "2026-12-08 23:32:25"
-  },
-  {
-   "symbol": "BOMEUSDT",
-   "inst_id": "BOME-USDT-SWAP",
-   "realized_pnl": -0.3235104078014338,
-   "close_px": 0.0004211005059022,
-   "time": "2026-12-08 23:23:19"
   }
  ],
  "active_watches": [],
@@ -271,7 +230,7 @@
  ],
  "applied_seqs": {
   "feed": 104,
-  "commands": 31,
+  "commands": 32,
   "watch": 3
  },
  "waiting_plans": []
