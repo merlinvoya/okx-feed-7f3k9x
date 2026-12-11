@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-11 21:29:06",
+ "ts": "2026-12-11 21:34:13",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 169.59713964085276,
-  "available": 79.34810400390214
+  "total": 170.3757994958528,
+  "available": 96.19835924749108
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 4.34,
    "avg_px": 57.53,
-   "upl": 0.6509999999999938,
+   "upl": 1.3020000000000185,
    "margin": 49.94289578406826,
    "algos": [
     {
@@ -43,33 +43,6 @@
    ]
   },
   {
-   "be_moved": true,
-   "be_trigger_r": null,
-   "symbol": "BTCUSDT",
-   "inst_id": "BTC-USDT-SWAP",
-   "direction": "short",
-   "size": 0.13,
-   "avg_px": 49757.7,
-   "upl": 3.951869999999993,
-   "margin": 12.93590538858894,
-   "algos": [
-    {
-     "sl": 49726.2,
-     "tp": null,
-     "sz": 0.13,
-     "sl_type": "last",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 44500.0,
-     "sz": 0.13,
-     "sl_type": "",
-     "tp_type": "last"
-    }
-   ]
-  },
-  {
    "be_moved": false,
    "be_trigger_r": null,
    "symbol": "ZKUSDT",
@@ -77,7 +50,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": -0.9997899999965909,
+   "upl": -0.8370699999965869,
    "margin": 23.810294464289992,
    "algos": [
     {
@@ -106,18 +79,18 @@
  ],
  "recent_history": [
   {
+   "symbol": "BTCUSDT",
+   "inst_id": "BTC-USDT-SWAP",
+   "realized_pnl": 8.093143088401924,
+   "close_px": 46471.78,
+   "time": "2026-12-11 21:30:15"
+  },
+  {
    "symbol": "BEATUSDT",
    "inst_id": "BEAT-USDT-SWAP",
    "realized_pnl": -7.39747586948961,
    "close_px": 0.0413969295774648,
    "time": "2026-12-11 18:17:18"
-  },
-  {
-   "symbol": "BTCUSDT",
-   "inst_id": "BTC-USDT-SWAP",
-   "realized_pnl": 4.17959360711038,
-   "close_px": 46199.3,
-   "time": "2026-12-11 15:51:36"
   },
   {
    "symbol": "HYPEUSDT",
