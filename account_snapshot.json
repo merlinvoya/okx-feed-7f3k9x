@@ -1,88 +1,112 @@
 {
- "ts": "2026-12-11 10:04:48",
- "version": "2.0.46",
+ "ts": "2026-12-11 10:09:27",
+ "version": "2.0.47",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 178.90212881104378,
+  "total": 179.9335588110438,
   "available": 95.56794074357873
  },
  "positions": [
   {
+   "be_moved": false,
+   "be_trigger_r": null,
    "symbol": "BEATUSDT",
    "inst_id": "BEAT-USDT-SWAP",
    "direction": "short",
    "size": 319.5,
    "avg_px": 0.0391112738654148,
-   "upl": -0.1237299999997139,
+   "upl": 0.0999200000002881,
    "margin": 25.0031071710372,
    "algos": [
     {
      "sl": 0.0419,
      "tp": null,
-     "sz": 319.5
+     "sz": 319.5,
+     "sl_type": "last",
+     "tp_type": ""
     },
     {
      "sl": null,
      "tp": 0.0325,
-     "sz": 159.8
+     "sz": 159.8,
+     "sl_type": "",
+     "tp_type": "last"
     },
     {
      "sl": null,
      "tp": 0.0345,
-     "sz": 159.7
+     "sz": 159.7,
+     "sl_type": "",
+     "tp_type": "last"
     }
    ]
   },
   {
+   "be_moved": true,
+   "be_trigger_r": null,
    "symbol": "BTCUSDT",
    "inst_id": "BTC-USDT-SWAP",
    "direction": "short",
    "size": 0.25,
    "avg_px": 49757.7,
-   "upl": 6.583249999999989,
+   "upl": 7.03875,
    "margin": 24.87828031211038,
    "algos": [
     {
      "sl": 49726.2,
      "tp": null,
-     "sz": 0.25
+     "sz": 0.25,
+     "sl_type": "last",
+     "tp_type": ""
     },
     {
      "sl": null,
      "tp": 44500.0,
-     "sz": 0.13
+     "sz": 0.13,
+     "sl_type": "",
+     "tp_type": "last"
     },
     {
      "sl": null,
      "tp": 46200.0,
-     "sz": 0.12
+     "sz": 0.12,
+     "sl_type": "",
+     "tp_type": "last"
     }
    ]
   },
   {
+   "be_moved": false,
+   "be_trigger_r": null,
    "symbol": "ZKUSDT",
    "inst_id": "ZK-USDT-SWAP",
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": 3.149570000003413,
+   "upl": 3.4953500000034237,
    "margin": 23.848460584313784,
    "algos": [
     {
      "sl": 0.00634,
      "tp": null,
-     "sz": 2034.0
+     "sz": 2034.0,
+     "sl_type": "last",
+     "tp_type": ""
     },
     {
      "sl": null,
      "tp": 0.00466,
-     "sz": 1017.0
+     "sz": 1017.0,
+     "sl_type": "",
+     "tp_type": "last"
     },
     {
      "sl": null,
      "tp": 0.00508,
-     "sz": 1017.0
+     "sz": 1017.0,
+     "sl_type": "",
+     "tp_type": "last"
     }
    ]
   }
