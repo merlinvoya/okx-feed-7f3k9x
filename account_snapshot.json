@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-11 15:50:57",
+ "ts": "2026-12-11 15:56:11",
  "version": "2.0.47",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 185.2738486844528,
-  "available": 45.50706064357873
+  "total": 184.8350091044528,
+  "available": 61.69099561339171
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 4.34,
    "avg_px": 57.53,
-   "upl": 3.949400000000016,
+   "upl": 3.51540000000001,
    "margin": 49.93604,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 319.5,
    "avg_px": 0.0391112738654148,
-   "upl": -1.2739299999997336,
+   "upl": -1.114179999999729,
    "margin": 25.0093725660372,
    "algos": [
     {
@@ -82,15 +82,15 @@
    "symbol": "BTCUSDT",
    "inst_id": "BTC-USDT-SWAP",
    "direction": "short",
-   "size": 0.25,
+   "size": 0.13,
    "avg_px": 49757.7,
-   "upl": 8.775499999999992,
-   "margin": 24.87828031211038,
+   "upl": 4.575479999999998,
+   "margin": 12.936705762297398,
    "algos": [
     {
      "sl": 49726.2,
      "tp": null,
-     "sz": 0.25,
+     "sz": 0.13,
      "sl_type": "last",
      "tp_type": ""
     },
@@ -98,13 +98,6 @@
      "sl": null,
      "tp": 44500.0,
      "sz": 0.13,
-     "sl_type": "",
-     "tp_type": "last"
-    },
-    {
-     "sl": null,
-     "tp": 46200.0,
-     "sz": 0.12,
      "sl_type": "",
      "tp_type": "last"
     }
@@ -118,7 +111,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": 4.614050000003413,
+   "upl": 4.451330000003409,
    "margin": 23.854075162722797,
    "algos": [
     {
@@ -146,6 +139,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "BTCUSDT",
+   "inst_id": "BTC-USDT-SWAP",
+   "realized_pnl": 4.17959360711038,
+   "close_px": 46199.3,
+   "time": "2026-12-11 15:51:36"
+  },
   {
    "symbol": "HYPEUSDT",
    "inst_id": "HYPE-USDT-SWAP",
@@ -278,13 +278,6 @@
    "realized_pnl": -2.8669095,
    "close_px": 49.83,
    "time": "2026-12-08 10:17:45"
-  },
-  {
-   "symbol": "DOGEUSDT",
-   "inst_id": "DOGE-USDT-SWAP",
-   "realized_pnl": -4.4113275624076556,
-   "close_px": 0.04817,
-   "time": "2026-12-08 10:02:43"
   }
  ],
  "active_watches": [],
