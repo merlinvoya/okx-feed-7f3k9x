@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-11 13:42:48",
+ "ts": "2026-12-11 13:48:23",
  "version": "2.0.47",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 435.94185418720855,
-  "available": 324.9259672406562
+  "total": 433.34662038720853,
+  "available": 224.7345934406562
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "SOLUSDT",
+   "inst_id": "SOL-USDT-SWAP",
+   "direction": "short",
+   "size": 8.68,
+   "avg_px": 57.57,
+   "upl": 0.2604000000000098,
+   "margin": 99.94152,
+   "algos": [
+    {
+     "sl": 60.2,
+     "tp": null,
+     "sz": 8.68,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 52.1,
+     "sz": 4.34,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 49.4,
+     "sz": 4.34,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": null,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 638.8,
    "avg_px": 0.0391022542266752,
-   "upl": -4.64883999999879,
+   "upl": -7.267919999998794,
    "margin": 49.9915663223304,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 15.909000000000015,
+   "upl": 15.829000000000015,
    "margin": 49.764160624220764,
    "algos": [
     {
@@ -124,7 +158,7 @@
  "active_watches": [],
  "watch_events": [],
  "applied_seqs": {
-  "feed": 97,
+  "feed": 98,
   "commands": 28,
   "watch": null
  },
