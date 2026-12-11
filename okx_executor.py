@@ -429,6 +429,37 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.47（2026-12-11，CPI 后执行器批次九项——全权委托内执行层维护，
+不改任何交易规则数字/口径）：
+  - ① split_tp 残留触发价字符串直比（旧 OCO tpTriggerPx、幂等 _existing
+    的 sl/tp 三处）改 px_eq 数值比较（TRUST 尾零案同款收尾）。
+  - ② cancel 对未下单计划如实回报：等待中计划（orders.json 未 handled）
+    标 cancelled_waiting 并写 handled 封死后续补下；未触发 watch 撤线
+    标 cancelled_watch_not_fired；已 handled 回报原状态；真未知标
+    skipped_unknown_plan_not_placed，绝不假报已撤。
+  - ③ 快照 waiting_plans 的 required_available 改按生效保证金（放大/
+    margin_final 后实值）算，与 place_plan 资金校验同口径，并增列
+    margin_effective。
+  - ④ _margin_final 由计划字典约定改为代码强制：place_plan 只认内部
+    参数 _margin_final（watch 路径传），外部计划自带该字段一律忽略。
+  - ⑤ 新单 attachAlgoOrds 与 split_tp 新挂 algo 触发价类型改 mark；
+    在场存量 algo 不迁移（保本 amend 不带类型字段、原 last 保持），
+    快照 algos 增报 sl_type/tp_type、仓位增报 be_moved/be_trigger_r
+    供两实例同帧对照（⑧）。
+  - ⑥ 逐单 be_trigger_r：计划可带（事件仓 0.5、缺省 1.0，合法 (0,3]，
+    非法 SkipPlan），随 placed→watching 透传，manage_breakeven 按
+    fav ≥ dist×be_trigger_r 移位；存量仓无字段按 1.0 不变。
+  - ⑦ 事件直打 IOC 封顶：计划带 event_ioc=true（须 market）时改
+    ordType=ioc＋限价封顶 entry±0.5R（R=|entry-stop|，与 SOP 成交
+    偏离杀线同界；optimal_limit_ioc 无 px、保证不了 0.5R 上界，故
+    用 IOC 限价实现封顶），普通市价单不变。
+  - ⑧ 两实例保本同帧对照：快照逐仓 be_moved/be_trigger_r（见⑤）＋
+    自测双实例同 watching/同现价同帧均移位用例。
+  - ⑨ 正式逐单独立定额：计划带 margin_final 时按该值下单、不被
+    margin_scale 放大（watch order 同口径）；tick 入口保证金闸改按
+    生效保证金对本实例上限 _max_margin() 校验（acc2 margin_final=100
+    对上限 120 放行、一号 100 对 50 拦截），取消 acc2 折半喂法的前提。
+
 v2.0.46（2026-12-10，net_mode 归一化——二号首单卡单实证修复）：
   - get_pos_mode 归一化：OKX config 接口 posMode 原值是 "net_mode" /
     "long_short_mode"，旧版原样存下、place_plan 拿 "net" 直比永不命中，
@@ -521,7 +552,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.46"
+VERSION = "2.0.47"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -771,7 +802,7 @@ class OkxClient:
         Amend algo order：仅支持止盈止损/计划委托单）。只传 instId＋algoId＋
         newSlTriggerPx：不带 posSide（文档无此参数，algoId 已唯一定位订单）；
         不传 cxlOnFail（默认 false——修改失败时原单原样保留，绝不出现无止损窗口）；
-        不传 newSlOrdPx/newSlTriggerPxType（原止损的市价执行与 last 触发类型保持不变）。
+        不传 newSlOrdPx/newSlTriggerPxType（原止损的市价执行与原触发类型保持不变——v2.0.47 起新单为 mark、存量 last 不迁移）。
         成功（code=0 且 data[0].sCode=0）返回 True，其余 False（调用方保留原止损重试）"""
         r = self.request("POST", "/api/v5/trade/amend-algos",
                          {"instId": inst_id, "algoId": algo_id,
@@ -795,7 +826,7 @@ class OkxClient:
         """v2.0.36：下条件委托 algo 单（POST /api/v5/trade/order-algo，
         官方文档 Place algo order）。存量仓补二段止盈用：SL-only／TP-only
         conditional 单（ordType=conditional、reduceOnly=true，触发价类型
-        last、执行价 -1 即市价）。返回响应原样，调用方按 code/sCode 判成功。"""
+        mark（v2.0.47）、执行价 -1 即市价）。返回响应原样，调用方按 code/sCode 判成功。"""
         return self.request("POST", "/api/v5/trade/order-algo", body)
 
     def cancel_algos(self, inst_id, algo_ids):
@@ -862,6 +893,12 @@ def fmt_px(value, tick):
     v = round_step(value, tick)
     dec = max(0, -Decimal(str(tick)).as_tuple().exponent)
     return f"{v:.{dec}f}"
+
+
+def fmt_px_ceil(value, tick):
+    """按 tickSz 向上取整格式化（v2.0.47 事件 IOC 空单封顶价用：封顶价
+    向上取整才不放宽封顶；多单封顶用 fmt_px 向下取整同理不放宽）。"""
+    return fmt_px(-round_step(-value, tick), tick)
 
 
 def px_eq(a, b):
@@ -1083,7 +1120,9 @@ class Executor:
         return None
 
     # ---- 下单：正式单（条件单触发后也走这里）----
-    def place_plan(self, o):
+    def place_plan(self, o, _margin_final=False):
+        # v2.0.47④：_margin_final 只认内部参数（watch 路径已定额时传 True），
+        # 外部计划字典自带的 _margin_final 字段一律忽略（代码强制、非约定）
         # v2.0.17（F2b）：状态曾损坏恢复 → 停下任何新单（防失忆重下），
         # 等人工换上完好状态文件；抛 BudgetWait 让 tick 不标已处理、逐轮重试检查
         if self.state.get("recovered_corrupt"):
@@ -1104,15 +1143,23 @@ class Executor:
         ct_val = float(info["ctVal"]); lot = float(info["lotSz"])
         min_sz = float(info["minSz"]); tick = float(info["tickSz"])
         lever = int(o.get("leverage", 5))
-        # v2.0.44：双实例同步放大——第二实例按 config margin_scale 放大
-        # 保证金（落盘计划不动、序号哈希口径不变）；watch 路径已按灵活
-        # 口径定额时带 _margin_final 标记，不再二次放大
-        if o.get("_margin_final"):
-            margin = float(o["margin_usdt"])
-        else:
-            margin = float(o["margin_usdt"]) * self._margin_scale()
+        # v2.0.44 放大 / v2.0.47⑨ margin_final 独立定额 / ④ 内部定额：
+        # 生效保证金统一走 _effective_margin（落盘计划不动、序号哈希不变）
+        try:
+            margin = self._effective_margin(o, internal_final=_margin_final)
+        except (TypeError, ValueError) as e:
+            raise SkipPlan(f"保证金字段非法：{e}")
+        # v2.0.47⑥：逐单保本触发 R（事件仓 0.5、普通仓缺省 1.0）
+        be_r = self._valid_be_trigger_r(o.get("be_trigger_r"))
+        if o.get("be_trigger_r") is not None and be_r is None:
+            raise SkipPlan(f"be_trigger_r={o.get('be_trigger_r')!r} 非法（须在 (0,3]）")
+        if be_r is None:
+            be_r = 1.0
         entry = float(o["entry"])
         market = bool(o.get("market"))  # v2.0.4：市价直下（盘外 ad-hoc 专用）
+        event_ioc = bool(o.get("event_ioc"))  # v2.0.47⑦：事件直打 IOC 封顶
+        if event_ioc and not market:
+            raise SkipPlan("event_ioc 只许与 market 直打同用")
         limit_mode = bool(o.get("limit")) and not market  # v2.0.26：限价挂单（双模式）
 
         cap = self._max_margin()
@@ -1212,7 +1259,10 @@ class Executor:
             if (is_long and not tp2 > tp) or (not is_long and not tp2 < tp):
                 tp1_sz, tp2_sz = float(total_contracts), 0.0
                 tp2 = tp
-        if market:
+        if market and event_ioc:
+            # v2.0.47⑦：IOC 限价封顶 entry 沿事件方向 ±0.5R（见 changelog）
+            ord_type = "ioc"
+        elif market:
             ord_type = "market"
         elif limit_mode:
             # v2.0.26：现价已到/越过入场价（多：现价≤入场、空：现价≥入场）
@@ -1223,15 +1273,16 @@ class Executor:
             ord_type = "post_only"
         # v2.0.33：attachAlgoOrds 三单拆分——每条成交后成为独立 conditional
         # algo 单：止损单（全仓）、TP1 单（50%）、TP2 单（余仓，退化时不挂）
+        # v2.0.47⑤：新单保护单触发价类型 mark（存量仓不迁移，见 changelog）
         attach = [
             {"slTriggerPx": fmt_px(float(o["stop"]), tick), "slOrdPx": "-1",
-             "sz": f"{total_contracts:g}"},
+             "slTriggerPxType": "mark", "sz": f"{total_contracts:g}"},
             {"tpTriggerPx": fmt_px(tp, tick), "tpOrdPx": "-1",
-             "sz": f"{tp1_sz:g}"},
+             "tpTriggerPxType": "mark", "sz": f"{tp1_sz:g}"},
         ]
         if tp2_sz > 0:
             attach.append({"tpTriggerPx": fmt_px(tp2, tick), "tpOrdPx": "-1",
-                           "sz": f"{tp2_sz:g}"})
+                           "tpTriggerPxType": "mark", "sz": f"{tp2_sz:g}"})
         body = {
             "instId": inst,
             "tdMode": "isolated",
@@ -1243,7 +1294,11 @@ class Executor:
             "clOrdId": _clordid_for(o["id"]),
             "attachAlgoOrds": attach,
         }
-        if not market:
+        if event_ioc:
+            _cap = entry + (0.5 * (entry - float(o["stop"])) if is_long
+                            else -0.5 * (float(o["stop"]) - entry))
+            body["px"] = fmt_px(_cap, tick) if is_long else fmt_px_ceil(_cap, tick)
+        elif not market:
             body["px"] = fmt_px(entry, tick)
 
         def _record_placed(ord_id, sz_str, entry_used):
@@ -1265,6 +1320,7 @@ class Executor:
                 # sl_sz＝止损 algo 当前覆盖张数（初始＝总张数）
                 "split_tp": True, "tp1_sz": f"{tp1_sz:g}", "tp2_sz": f"{tp2_sz:g}",
                 "tp2_px": fmt_px(tp2, tick), "sl_sz": sz_str,
+                "be_trigger_r": be_r, "event_ioc": event_ioc,
             })
             self.state["handled"][o["id"]] = ("placed_after_trigger"
                                               if o.get("kind") == "conditional" else "placed")
@@ -1307,7 +1363,7 @@ class Executor:
         d = (r.get("data") or [{}])[0]
         if r.get("code") == "0" and d.get("ordId"):
             log(f"已下单 {o['id']}：{inst} {o['direction']} "
-                f"{'市价' if market else '限价'} 入场 {ref_entry} "
+                f"{'IOC封顶' if event_ioc else ('市价' if market else '限价')} 入场 {ref_entry} "
                 f"止损 {o['stop']} 止盈 {tp} 张数 {total_contracts} ordId={d['ordId']}"
                 f"（v2.0.33 分段：TP1 {tp1_sz:g} 张／TP2 {tp2_sz:g} 张 @ {fmt_px(tp2, tick)}）")
             _record_placed(d["ordId"], f"{total_contracts:g}", ref_entry)
@@ -1388,9 +1444,9 @@ class Executor:
                 _bad = "缺 id/symbol 或 direction 非法"
             else:
                 try:
-                    float(o.get("margin_usdt"))
+                    self._effective_margin(o)
                 except (TypeError, ValueError):
-                    _bad = "margin_usdt 不可解析"
+                    _bad = "margin_usdt/margin_final 不可解析或非正"
             if _bad:
                 log(f"跳过畸形计划 {oid or '（无 id）'}：{_bad}")
                 if oid:
@@ -1408,8 +1464,10 @@ class Executor:
                 log(f"跳过 {oid}：{skip}，标记已处理")
                 self.state["handled"][oid] = "skipped_policy"
                 continue
-            if float(o.get("margin_usdt", 0)) > WORKING_MAX_MARGIN_USDT:
-                log(f"跳过 {oid}：保证金超工作参数上限 {WORKING_MAX_MARGIN_USDT}U，标记已处理（调小保证金后再删 state 中该条）")
+            # v2.0.47⑨：按生效保证金（放大/margin_final 后）对本实例上限校验
+            _eff_m = self._effective_margin(o)
+            if _eff_m > self._max_margin():
+                log(f"跳过 {oid}：生效保证金 {_eff_m:g}U 超本实例上限 {self._max_margin():g}U，标记已处理（调小保证金后再删 state 中该条）")
                 self.state["handled"][oid] = "skipped_margin"
                 continue
             exp = o.get("expires_at")
@@ -1473,7 +1531,7 @@ class Executor:
         # v2.0.12：保本移位所需字段随仓位跟踪透传（旧状态没有就不带，移位时自动跳过）
         # v2.0.33：分段止盈字段（split_tp/tp1_sz/tp2_sz/tp2_px/sl_sz）一并透传
         for k in ("entry", "stop", "take_profit", "direction", "sz", "sl_px", "tp_px",
-                  "split_tp", "tp1_sz", "tp2_sz", "tp2_px", "sl_sz"):
+                  "split_tp", "tp1_sz", "tp2_sz", "tp2_px", "sl_sz", "be_trigger_r"):
             if p.get(k) is not None:
                 nw[k] = p[k]
         w.append(nw)
@@ -2024,13 +2082,15 @@ class Executor:
                 if not last:
                     continue
                 fav = (last - entry) / entry if w["direction"] == "long" else (entry - last) / entry
-                if fav < dist - 1e-12:  # 1e-12 容差：防恰在 +1R 边界时二进制浮点误差把达标单误判未达
+                # v2.0.47⑥：逐单 be_trigger_r（事件仓 0.5、存量/普通仓缺省 1.0）
+                be_r = self._valid_be_trigger_r(w.get("be_trigger_r")) or 1.0
+                if fav < dist * be_r - 1e-12:  # 1e-12 容差：防恰在触发边界时二进制浮点误差把达标单误判未达
                     continue
-                # 已达 +1R：认领本仓的附带 TP/SL algo 单并原子改止损到入场价
+                # 已达 +be_r R：认领本仓的附带 TP/SL algo 单并原子改止损到入场价
                 algo_id = w.get("algo_id") or self._find_algo(w, claimed)
                 if not algo_id:
                     self._log_throttled(f"be:{w['plan_id']}",
-                                        f"保本移位 {w['plan_id']}（{inst}）：已达 +1R 但没找到对应的附带止损单，下一轮重试",
+                                        f"保本移位 {w['plan_id']}（{inst}）：已达 +{be_r:g}R 但没找到对应的附带止损单，下一轮重试",
                                         minutes=5)
                     continue
                 claimed.add(algo_id)
@@ -2043,7 +2103,7 @@ class Executor:
                     w["sl_px"] = new_sl  # v2.0.37：记录止损价同步到盘口实际值（移位后原 sl_px 过期）
                     w["risk"] = 0  # v2.0.25 结案：预算口径保留 risk=0，记账口径独立（见本方法 docstring）
                     changed = True
-                    log(f"保本移位 {w['plan_id']}：{inst} {w['direction']} 浮盈达 +1R（现价 {last}），"
+                    log(f"保本移位 {w['plan_id']}：{inst} {w['direction']} 浮盈达 +{be_r:g}R（现价 {last}），"
                         f"止损 {stop} → 入场价 {new_sl}（algoId={algo_id}）")
                 else:
                     # v2.0.17（F12）：走到这里说明 amend 收到了响应但 sCode 非 0
@@ -2540,7 +2600,12 @@ class Executor:
         if wid in self.state.get("handled", {}):
             self._watch_finish(w, "fired", "同 id 已处理（handled 在位），不重复下")
             return
-        margin = float(od.get("margin_usdt") or 0) * self._margin_scale()
+        # v2.0.47⑨：watch order 带 margin_final 按该值定额，否则按 scale 放大
+        try:
+            margin = self._effective_margin(od)
+        except (TypeError, ValueError) as e:
+            self._watch_finish(w, "skipped_plan", f"保证金字段非法：{e}")
+            return
         avail = self.client.available_usdt()
         if avail is not None:
             buffer_u = max(1.0, margin * 0.04)
@@ -2556,9 +2621,11 @@ class Executor:
              "take_profit": od.get("take_profit"), "take_profit2": od.get("take_profit2"),
              "margin_usdt": margin, "leverage": int(od.get("leverage", 5)),
              "market": True, "kind": "formal", "via_watch": True,
-             "_margin_final": True}
+             "be_trigger_r": od.get("be_trigger_r", w.get("be_trigger_r")),
+             "event_ioc": bool(od.get("event_ioc") or w.get("event_ioc"))}
         try:
-            placed = self.place_plan(o)
+            # v2.0.47④：已定额（含灵活下调）走内部参数防二次放大/定额覆盖
+            placed = self.place_plan(o, _margin_final=True)
         except SkipPlan as e:
             self._watch_finish(w, "skipped_plan", str(e))
             return
@@ -2793,6 +2860,33 @@ class Executor:
             return 1.0
         return s if 0 < s <= 5 else 1.0
 
+    def _effective_margin(self, o, internal_final=False):
+        """生效保证金（v2.0.47⑨/④，place_plan/tick/watch/快照共用一口径）：
+        internal_final（仅代码内部 watch 定额路径）→ margin_usdt 原值；
+        计划带 margin_final → 按该值、不被 margin_scale 放大；
+        否则 margin_usdt × margin_scale。字段缺失/非数/非正抛 ValueError。"""
+        if internal_final:
+            v = float(o.get("margin_usdt"))
+        elif o.get("margin_final") is not None:
+            v = float(o.get("margin_final"))
+        else:
+            v = float(o.get("margin_usdt")) * self._margin_scale()
+        if not (v > 0) or v != v or v in (float("inf"), float("-inf")):
+            raise ValueError(f"生效保证金非正/非有限：{v!r}")
+        return v
+
+    @staticmethod
+    def _valid_be_trigger_r(v):
+        """be_trigger_r 合法性（v2.0.47⑥）：(0,3] 内数值返回 float，
+        缺失/非法返回 None（调用方决定缺省 1.0 或 SkipPlan）。"""
+        if v is None or isinstance(v, bool):
+            return None
+        try:
+            r = float(v)
+        except (TypeError, ValueError):
+            return None
+        return r if 0 < r <= 3 else None
+
     def _max_margin(self):
         """单笔保证金上限（config max_margin_usdt 优先，默认工作参数 50U）"""
         try:
@@ -2909,8 +3003,21 @@ class Executor:
                     continue
                 _al.append({"sl": _num(_a.get("slTriggerPx")),
                             "tp": _num(_a.get("tpTriggerPx")),
-                            "sz": _num(_a.get("sz"))})
+                            "sz": _num(_a.get("sz")),
+                            # v2.0.47⑤：触发类型（存量 last/新单 mark 对照）
+                            "sl_type": _a.get("slTriggerPxType"),
+                            "tp_type": _a.get("tpTriggerPxType")})
+            # v2.0.47⑧：逐仓保本状态（两实例同帧对照：一号未移/二号已移
+            # 这类不一致一帧可判）；无 watching 记录记 None、不猜
+            _wm = [x for x in self.state.get("watching", [])
+                   if x.get("inst") == inst
+                   and (x.get("direction") == direction
+                        or x.get("pos_side") in (side, "net"))]
             positions.append({
+                "be_moved": (all(bool(x.get("breakeven_moved")) for x in _wm)
+                             if _wm else None),
+                "be_trigger_r": (self._valid_be_trigger_r(_wm[0].get("be_trigger_r"))
+                                 if _wm else None),
                 "symbol": inst.replace("-USDT-SWAP", "USDT"),
                 "inst_id": inst,
                 "direction": direction,
@@ -2967,12 +3074,19 @@ class Executor:
                 if not _oid or _oid in _handled:
                     continue
                 _m = _num(_o.get("margin_usdt"))
+                # v2.0.47③：required_available 按生效保证金（放大/
+                # margin_final 后实值）算，与 place_plan 资金校验同口径
+                try:
+                    _eff = self._effective_margin(_o)
+                except (TypeError, ValueError):
+                    _eff = None
                 waiting_plans.append({
                     "id": _oid, "symbol": _o.get("symbol"),
                     "direction": _o.get("direction"),
                     "entry": _num(_o.get("entry")), "margin_usdt": _m,
-                    "required_available": (round(_m + max(1.0, _m * 0.04), 4)
-                                           if _m is not None else None)})
+                    "margin_effective": _eff,
+                    "required_available": (round(_eff + max(1.0, _eff * 0.04), 4)
+                                           if _eff is not None else None)})
         applied_seqs = {"feed": self.state.get("feed_seq"),
                         "commands": self.state.get("commands_seq"),
                         "watch": self.state.get("watch_seq")}
@@ -3226,8 +3340,35 @@ class Executor:
         targets = [p for p in self.state.get("placed", [])
                    if p.get("plan_id") == plan_id]
         if not targets:
-            log(f"撤单指令 {cid}：计划 {plan_id} 无在挂入场单，跳过（标记已处理）")
-            return "skipped_no_pending"
+            # v2.0.47②：无在挂单 ≠ 已撤——按计划真实状态如实回报，
+            # 绝不假报「已处理/已撤」让主代理误判资金已释放
+            _handled = self.state.get("handled", {})
+            if plan_id in _handled:
+                log(f"撤单指令 {cid}：计划 {plan_id} 已处理完毕"
+                    f"（handled={_handled[plan_id]}），无在挂单可撤")
+                return f"skipped_already_handled:{_handled[plan_id]}"
+            for _w in list(self.state.get("watches", [])):
+                if _w.get("id") == plan_id:
+                    self._watch_finish(_w, "canceled", f"远程撤单指令 {cid}（未触发）")
+                    _handled[plan_id] = "cancelled_watch_not_fired"
+                    log(f"撤单指令 {cid}：计划 {plan_id} 是未触发 watch，已撤线、不会下单")
+                    return "cancelled_watch_not_fired"
+            try:
+                _orders = load_json(ORDERS_PATH, [])
+            except Exception:
+                _orders = []
+            if isinstance(_orders, list) and any(
+                    isinstance(_o, dict) and _o.get("id") == plan_id
+                    for _o in _orders):
+                # 等待中计划（等资金/halted 等）：写 handled 封死后续补下，
+                # 否则 cancel 标 handled 后计划仍会在资金释放时被下掉
+                _handled[plan_id] = "cancelled_waiting"
+                log(f"撤单指令 {cid}：计划 {plan_id} 尚未下单（等待中），"
+                    f"已封死后续执行、不会补下")
+                return "cancelled_waiting_not_placed"
+            log(f"撤单指令 {cid}：计划 {plan_id} 无在挂单、非等待中、"
+                f"非 watch、未 handled——未知计划，未撤任何单")
+            return "skipped_unknown_plan_not_placed"
         kept_partial = False
         all_filled = True
         for p in targets:
@@ -3362,7 +3503,7 @@ class Executor:
                         _sz_ok = False
                     if not _sz_ok:
                         break
-                    if str(a.get("tpTriggerPx") or "") == str(w.get("tp_px") or ""):
+                    if px_eq(a.get("tpTriggerPx"), w.get("tp_px")):  # v2.0.47①
                         old_aid = _cached
                         log(f"补二段止盈指令 {cid}：{inst} 双价认领未对上（保本已移位、"
                             f"记录 sl_px 过期），改用缓存 algo_id {_cached} 锚定旧 OCO")
@@ -3422,20 +3563,20 @@ class Executor:
                 except (TypeError, ValueError):
                     continue
                 if kind == "sl":
-                    if not a.get("tpTriggerPx") and str(a.get("slTriggerPx") or "") == px_str:
+                    if not a.get("tpTriggerPx") and px_eq(a.get("slTriggerPx"), px_str):
                         return a.get("algoId")
                 else:
-                    if not a.get("slTriggerPx") and str(a.get("tpTriggerPx") or "") == px_str:
+                    if not a.get("slTriggerPx") and px_eq(a.get("tpTriggerPx"), px_str):
                         return a.get("algoId")
             return None
 
         targets = [
             ("sl", sl_px_str, total,
-             {"slTriggerPx": sl_px_str, "slOrdPx": "-1", "slTriggerPxType": "last"}),
+             {"slTriggerPx": sl_px_str, "slOrdPx": "-1", "slTriggerPxType": "mark"}),
             ("tp1", tp1_px_str, tp1_sz,
-             {"tpTriggerPx": tp1_px_str, "tpOrdPx": "-1", "tpTriggerPxType": "last"}),
+             {"tpTriggerPx": tp1_px_str, "tpOrdPx": "-1", "tpTriggerPxType": "mark"}),
             ("tp2", tp2_px_str, tp2_sz,
-             {"tpTriggerPx": tp2_px_str, "tpOrdPx": "-1", "tpTriggerPxType": "last"}),
+             {"tpTriggerPx": tp2_px_str, "tpOrdPx": "-1", "tpTriggerPxType": "mark"}),
         ]
         placed_ids = {}
         existing_ids = {}
@@ -4893,13 +5034,13 @@ def _selftest_inner():
     assert eX1.state["handled_commands"].get("CXL-1") == "cancelled", \
         eX1.state["handled_commands"]
     assert fc1.cancel_calls == 1, fc1.cancel_calls
-    # (b) 未知 plan_id：标 handled、零撤单调用、原条目不动（幂等）
+    # (b) 未知 plan_id：如实标 skipped_unknown（不假报已撤）、零撤单、原条目不动
     fc2 = FakeCancelCmd(cfg)
     eX2 = fresh_exec(fc2)
     eX2.state["placed"] = [dict(_pcxl)]
     eX2._process_commands([{"id": "CXL-2", "action": "cancel",
                             "plan_id": "NOPE", "symbol": "NESUSDT"}])
-    assert eX2.state["handled_commands"].get("CXL-2") == "skipped_no_pending"
+    assert eX2.state["handled_commands"].get("CXL-2") == "skipped_unknown_plan_not_placed"  # v2.0.47② 如实回报
     assert fc2.cancel_calls == 0
     assert len(eX2.state["placed"]) == 1
     # (c) 部分成交（accFillSz>0）：撤成、标 handled，条目保留交 manage_placed 转 watching
@@ -5027,7 +5168,7 @@ def _selftest_inner():
         assert all(set(w) >= {"id", "symbol", "direction", "entry", "margin_usdt",
                               "required_available"} for w in _snap["waiting_plans"]), \
             _snap["waiting_plans"]
-        assert _snap["positions"][0]["algos"] == [{"sl": 2.7, "tp": 3.1, "sz": 8.6}], \
+        assert _snap["positions"][0]["algos"] == [{"sl": 2.7, "tp": 3.1, "sz": 8.6, "sl_type": None, "tp_type": None}], \
             _snap["positions"]
         assert _snap["recent_history"][0]["realized_pnl"] == 10.4884 \
             and _snap["recent_history"][0]["close_px"] == 42.73, _snap["recent_history"]
@@ -5671,16 +5812,23 @@ def _selftest_inner():
         pass
     assert _exec44(_cfg44, Fake(_cfg44)).place_plan(dict(plan, id="T44C", margin_usdt=30)), \
         "max_margin_usdt=120 时 60U 应可下"
-    # 非法 scale 回退 1.0；_margin_final 不二次放大
+    # 非法 scale 回退 1.0；v2.0.47④ 外部计划自带 _margin_final 一律忽略
+    # （照常放大 25→50U/833 张），内部参数 _margin_final=True 才不二次放大
     _cfg44c = dict(cfg, margin_scale=99)
     _e44c = _exec44(_cfg44c, Fake(_cfg44c))
     assert _e44c._margin_scale() == 1.0
     calls.clear()
     assert _exec44(_cfg44, Fake(_cfg44)).place_plan(
-        dict(plan, id="T44D", _margin_final=True)), "_margin_final 单应可下"
+        dict(plan, id="T44D", _margin_final=True)), "外部 _margin_final 单应可下（按放大口径）"
     _p44d = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     _sl44d = [a for a in _p44d[0][2]["attachAlgoOrds"] if a.get("slTriggerPx")]
-    assert _sl44d and _sl44d[0]["sz"] == "416", _p44d[0][2]
+    assert _sl44d and _sl44d[0]["sz"] == "833", _p44d[0][2]
+    calls.clear()
+    assert _exec44(_cfg44, Fake(_cfg44)).place_plan(
+        dict(plan, id="T44E"), _margin_final=True), "内部定额单应可下"
+    _p44e = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    _sl44e = [a for a in _p44e[0][2]["attachAlgoOrds"] if a.get("slTriggerPx")]
+    assert _sl44e and _sl44e[0]["sz"] == "416", _p44e[0][2]
     # snapshot_file：默认/合法/非法三态
     assert _exec44(dict(cfg), Fake(cfg))._snapshot_url().endswith("/account_snapshot.json")
     assert _exec44(dict(cfg, snapshot_file="account_snapshot_2.json"),
@@ -5727,7 +5875,149 @@ def _selftest_inner():
     assert _e45a.state["handled_commands"].get("C45C") == "skipped_no_position", \
         _e45a.state["handled_commands"]
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）、v2.0.46（net_mode 归一化：config 原值 net_mode 时空单 set-leverage 不带 posSide、下单体 posSide=net）全部通过")
+    # ================= v2.0.47 CPI 后批次九项 =================
+    # ⑤ 新单 attach 触发类型 mark；⑦ 事件 IOC 封顶（多 entry0.30/stop0.2795
+    # → cap=0.30+0.5*0.0205=0.31025→fmt 0.3102；空镜像 cap 向上取整）
+    calls.clear()
+    assert ex.place_plan(dict(plan, id="T47IOC", market=True, event_ioc=True,
+                              be_trigger_r=0.5)), "事件 IOC 单应可下"
+    _pi = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]][0][2]
+    assert _pi["ordType"] == "ioc" and _pi["px"] == "0.3102", _pi
+    assert all(a.get("slTriggerPxType") == "mark" for a in _pi["attachAlgoOrds"]
+               if a.get("slTriggerPx")), _pi
+    assert all(a.get("tpTriggerPxType") == "mark" for a in _pi["attachAlgoOrds"]
+               if a.get("tpTriggerPx")), _pi
+    _reci = [x for x in ex.state["placed"] if x["plan_id"] == "T47IOC"][0]
+    assert _reci["be_trigger_r"] == 0.5 and _reci["event_ioc"] is True, _reci
+    calls.clear()
+    assert ex.place_plan(dict(plan, id="T47IOCS", market=True, event_ioc=True,
+                              direction="short", entry=0.30, stop=0.3205,
+                              take_profit=0.2585, take_profit2=0.2385)), "空事件 IOC 应可下"
+    _pis = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]][0][2]
+    assert _pis["ordType"] == "ioc" and _pis["px"] == "0.2898", _pis  # 0.28975 向上取整
+    # event_ioc 无 market / be_trigger_r 非法 → SkipPlan 零下单
+    for _bad47 in (dict(plan, id="T47B1", event_ioc=True),
+                   dict(plan, id="T47B2", market=True, be_trigger_r=0),
+                   dict(plan, id="T47B3", market=True, be_trigger_r="x")):
+        calls.clear()
+        try:
+            ex.place_plan(_bad47)
+            raise AssertionError(f"非法计划应 SkipPlan：{_bad47['id']}")
+        except SkipPlan:
+            pass
+        assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    # ⑨ margin_final 独立定额：scale=2 实例带 margin_final=100 不放大
+    # （名义 500U÷0.30→1666 张）；tick 闸口径：acc2 上限 120 放行、
+    # 一号上限 50 拦截（_effective_margin/_max_margin 同口径断言）
+    calls.clear()
+    _e47a = _exec44(_cfg44, Fake(_cfg44))
+    assert _e47a._effective_margin(dict(plan, margin_final=100)) == 100
+    assert _e47a._effective_margin(dict(plan)) == 50  # 25×2 放大口径不变
+    assert _e47a.place_plan(dict(plan, id="T47MF", margin_usdt=100,
+                                 margin_final=100, target="acc2")), "margin_final 单应可下"
+    _pmf = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]][0][2]
+    _slmf = [a for a in _pmf["attachAlgoOrds"] if a.get("slTriggerPx")]
+    assert _slmf[0]["sz"] == "1666", _pmf
+    assert _exec44(dict(cfg), Fake(cfg))._max_margin() == 50
+    try:
+        _exec44(dict(cfg), Fake(cfg)).place_plan(
+            dict(plan, id="T47MF2", margin_usdt=100, margin_final=100))
+        raise AssertionError("一号 margin_final=100 应超上限 SkipPlan")
+    except SkipPlan:
+        pass
+    # ⑥ be_trigger_r=0.5：现价 0.315（顺向 5% ≥ dist 6.83%×0.5=3.42%）即移位；
+    # 同价普通仓（缺省 1.0）不移；⑧ 双实例同 watching/同现价同帧均移位
+    calls.clear()
+    e47be = be_exec(FakeBE(cfg, last="0.315"), [dict(w_long, be_trigger_r=0.5)])
+    e47be.manage_breakeven()
+    assert e47be.state["watching"][0]["breakeven_moved"] is True, e47be.state["watching"]
+    assert "newSlTriggerPxType" not in amend_calls()[0][2], "存量 algo 不迁移触发类型"
+    calls.clear()
+    e47be2 = be_exec(FakeBE(cfg, last="0.315"), [dict(w_long)])
+    e47be2.manage_breakeven()
+    assert not e47be2.state["watching"][0].get("breakeven_moved"), "普通仓 +0.73R 不许移位"
+    assert amend_calls() == []
+    _moved47 = []
+    for _inst47 in ("main", "acc2"):
+        calls.clear()
+        _e47i = be_exec(FakeBE(cfg, last="0.33"), [dict(w_long)])
+        _e47i.cfg = dict(cfg, instance_id=_inst47)
+        _e47i.manage_breakeven()
+        _moved47.append(bool(_e47i.state["watching"][0].get("breakeven_moved")))
+    assert _moved47 == [True, True], f"两实例同帧保本对照不一致：{_moved47}"
+    # ① split_tp 幂等认领尾零：盘口已有三单价格去尾零（0.13940→"0.1394"
+    # 等）须认领跳过挂单、只撤旧 OCO；新挂单类型 mark（_by 为 SP-A 实挂体）
+    assert _by["sl"]["slTriggerPxType"] == "mark" and _by["tp1"]["tpTriggerPxType"] == "mark" \
+        and _by["tp2"]["tpTriggerPxType"] == "mark", _by
+    _algos47 = list(_algo_crv_oco) + [
+        {"algoId": "EXSL", "state": "live", "posSide": "short", "sz": "1896",
+         "slTriggerPx": "0.13940", "tpTriggerPx": ""},
+        {"algoId": "EXT1", "state": "live", "posSide": "short", "sz": "948",
+         "slTriggerPx": "", "tpTriggerPx": "0.11350"},
+        {"algoId": "EXT2", "state": "live", "posSide": "short", "sz": "948",
+         "slTriggerPx": "", "tpTriggerPx": "0.10860"}]
+    _fs47 = FakeSplit(cfg, positions=_pos_crv, algos=_algos47)
+    e47sp = fresh_exec(_fs47)
+    e47sp.state["watching"] = [dict(_w_crv, tp_px="0.11350")]
+    e47sp._process_commands([{"id": "SP-47", "action": "split_tp",
+                              "symbol": "CRVUSDT", "tp2": 0.1086}])
+    assert e47sp.state["handled_commands"].get("SP-47") == "split_tp_done", \
+        e47sp.state["handled_commands"]
+    assert _fs47.algo_posts == [], f"尾零已有单须认领跳过挂单：{_fs47.algo_posts}"
+    # ②③ cancel 等待中计划封死补下＋快照 waiting 生效口径（临时 orders 文件）
+    _saved_op47 = globals()["ORDERS_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td47:
+            globals()["ORDERS_PATH"] = os.path.join(_td47, "orders.json")
+            with open(globals()["ORDERS_PATH"], "w", encoding="utf-8") as f:
+                json.dump([dict(plan, id="WAIT47", market=True),
+                           dict(plan, id="WAIT47B", market=True, margin_final=100)], f)
+            e47c = fresh_exec(FakeCancelCmd(cfg))
+            e47c.state["placed"] = []
+            e47c._process_commands([{"id": "CXL-47", "action": "cancel",
+                                     "plan_id": "WAIT47", "symbol": "NESUSDT"}])
+            assert e47c.state["handled_commands"].get("CXL-47") == \
+                "cancelled_waiting_not_placed", e47c.state["handled_commands"]
+            assert e47c.state["handled"].get("WAIT47") == "cancelled_waiting", \
+                "等待中计划 cancel 后必须封死、不得资金释放后补下"
+            e47c._process_commands([{"id": "CXL-47B", "action": "cancel",
+                                     "plan_id": "WAIT47", "symbol": "NESUSDT"}])
+            assert e47c.state["handled_commands"].get("CXL-47B") == \
+                "skipped_already_handled:cancelled_waiting", e47c.state["handled_commands"]
+            # watch 未触发 cancel
+            e47c.state["watches"] = [dict(_w, id="W47")]
+            e47c.state["watch_done"] = {}
+            e47c.state["watch_events"] = []
+            e47c._process_commands([{"id": "CXL-47C", "action": "cancel",
+                                     "plan_id": "W47", "symbol": "NESUSDT"}])
+            assert e47c.state["handled_commands"].get("CXL-47C") == \
+                "cancelled_watch_not_fired", e47c.state["handled_commands"]
+            assert e47c.state["watches"] == []
+            # ③ scale=2 实例快照：WAIT47B margin_final=100 → required 104；
+            # WAIT47 已 handled 不进 waiting；另加未 handled 放大单核 25→50/52
+            with open(globals()["ORDERS_PATH"], "w", encoding="utf-8") as f:
+                json.dump([dict(plan, id="WAIT47B", market=True, margin_final=100),
+                           dict(plan, id="WAIT47C", market=True)], f)
+            e47s = fresh_exec(FakeSnap(cfg))
+            e47s.cfg = dict(cfg, margin_scale=2, max_margin_usdt=120)
+            e47s.state["watching"] = [{"plan_id": "PV1", "inst": "PIEVERSE-USDT-SWAP",
+                                       "direction": "long", "pos_side": "long",
+                                       "breakeven_moved": True, "be_trigger_r": 0.5}]
+            _snap47 = e47s._collect_snapshot()
+            _wp47 = {x["id"]: x for x in _snap47["waiting_plans"]}
+            assert _wp47["WAIT47B"]["margin_effective"] == 100
+            assert _wp47["WAIT47B"]["required_available"] == 104, _wp47
+            assert _wp47["WAIT47C"]["margin_effective"] == 50
+            assert _wp47["WAIT47C"]["required_available"] == 52, _wp47
+            # ⑧⑤ 快照逐仓 be 状态＋algo 触发类型字段在位
+            _pv47 = [x for x in _snap47["positions"]
+                     if x["symbol"] == "PIEVERSEUSDT"][0]
+            assert _pv47["be_moved"] is True and _pv47["be_trigger_r"] == 0.5, _pv47
+            assert "sl_type" in _pv47["algos"][0] and "tp_type" in _pv47["algos"][0], _pv47
+    finally:
+        globals()["ORDERS_PATH"] = _saved_op47
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）、v2.0.46（net_mode 归一化：config 原值 net_mode 时空单 set-leverage 不带 posSide、下单体 posSide=net）、v2.0.47（CPI 后九项：split_tp 尾零数值认领、cancel 等待/watch/未知如实回报且等待单封死、waiting required 按生效保证金、外部 _margin_final 忽略而内部参数强制、新单 mark 且存量不迁移、be_trigger_r=0.5 移位而普通仓不变、事件 IOC 0.5R 封顶多空镜像、双实例同帧保本一致＋快照 be 对照字段、margin_final=100 不放大且一号超上限拦截）全部通过")
 
 
 def snapshot(client):
