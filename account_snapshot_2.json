@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-11 15:14:29",
+ "ts": "2026-12-11 15:19:44",
  "version": "2.0.47",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 434.89698038720854,
-  "available": 224.7345934406562
+  "total": 433.6742849872086,
+  "available": 125.23229804065619
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "ZECUSDT",
+   "inst_id": "ZEC-USDT-SWAP",
+   "direction": "short",
+   "size": 68.0,
+   "avg_px": 729.81,
+   "upl": -0.8092000000000371,
+   "margin": 99.25416,
+   "algos": [
+    {
+     "sl": 764.0,
+     "tp": null,
+     "sz": 68.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 662.0,
+     "sz": 34.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 630.0,
+     "sz": 34.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 8.68,
    "avg_px": 57.57,
-   "upl": -0.7811999999999679,
+   "upl": -0.4339999999999753,
    "margin": 99.94152,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 638.8,
    "avg_px": 0.0391022542266752,
-   "upl": -3.3073599999988224,
+   "upl": -4.073919999998791,
    "margin": 49.9915663223304,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "short",
    "size": 0.5,
    "avg_px": 49765.3,
-   "upl": 14.683500000000022,
+   "upl": 14.792000000000007,
    "margin": 49.764160624220764,
    "algos": [
     {
@@ -158,7 +192,7 @@
  "active_watches": [],
  "watch_events": [],
  "applied_seqs": {
-  "feed": 100,
+  "feed": 101,
   "commands": 28,
   "watch": null
  },
