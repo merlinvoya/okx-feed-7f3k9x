@@ -1,124 +1,35 @@
 {
- "ts": "2026-12-12 20:10:34",
+ "ts": "2026-12-12 20:15:51",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 118.04743010115224,
-  "available": 17.81290562233731
+  "total": 117.80610071115225,
+  "available": 117.80610071115225
  },
- "positions": [
+ "positions": [],
+ "recent_history": [
   {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "MUUSDT",
-   "inst_id": "MU-USDT-SWAP",
-   "direction": "long",
-   "size": 0.16,
-   "avg_px": 764.12,
-   "upl": 0.2047999999999957,
-   "margin": 24.45184,
-   "algos": [
-    {
-     "sl": 729.5,
-     "tp": null,
-     "sz": 0.16,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 781.43,
-     "sz": 0.04,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 833.2,
-     "sz": 0.04,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 867.8,
-     "sz": 0.08,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "SOLUSDT",
-   "inst_id": "SOL-USDT-SWAP",
-   "direction": "short",
-   "size": 4.34,
-   "avg_px": 57.53,
-   "upl": -1.6926000000000023,
-   "margin": 49.97966554011411,
-   "algos": [
-    {
-     "sl": 60.2,
-     "tp": null,
-     "sz": 4.34,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 49.4,
-     "sz": 2.17,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 52.1,
-     "sz": 2.17,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": null,
    "symbol": "ZKUSDT",
    "inst_id": "ZK-USDT-SWAP",
-   "direction": "short",
-   "size": 2034.0,
-   "avg_px": 0.0059008461160277,
-   "upl": 3.5767100000034167,
-   "margin": 23.757508938697406,
-   "algos": [
-    {
-     "sl": 0.00634,
-     "tp": null,
-     "sz": 2034.0,
-     "sl_type": "last",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.00466,
-     "sz": 1017.0,
-     "sl_type": "",
-     "tp_type": "last"
-    },
-    {
-     "sl": null,
-     "tp": 0.00508,
-     "sz": 1017.0,
-     "sl_type": "",
-     "tp_type": "last"
-    }
-   ]
-  }
- ],
- "recent_history": [
+   "realized_pnl": 3.170641743700823,
+   "close_px": 0.005727,
+   "time": "2026-12-12 20:14:28"
+  },
+  {
+   "symbol": "MUUSDT",
+   "inst_id": "MU-USDT-SWAP",
+   "realized_pnl": 0.1703944,
+   "close_px": 765.95,
+   "time": "2026-12-12 20:14:28"
+  },
+  {
+   "symbol": "SOLUSDT",
+   "inst_id": "SOL-USDT-SWAP",
+   "realized_pnl": -1.9863443598858863,
+   "close_px": 57.94,
+   "time": "2026-12-12 20:14:28"
+  },
   {
    "symbol": "INTWUSDT",
    "inst_id": "INTW-USDT-SWAP",
@@ -237,27 +148,6 @@
    "realized_pnl": -2.1566678649999935,
    "close_px": 0.6234965499746322,
    "time": "2026-12-09 09:48:47"
-  },
-  {
-   "symbol": "LTCUSDT",
-   "inst_id": "LTC-USDT-SWAP",
-   "realized_pnl": -2.602446203734032,
-   "close_px": 34.91,
-   "time": "2026-12-09 08:02:53"
-  },
-  {
-   "symbol": "ALGOUSDT",
-   "inst_id": "ALGO-USDT-SWAP",
-   "realized_pnl": 14.07944599175397,
-   "close_px": 0.0972378761061947,
-   "time": "2026-12-09 07:58:52"
-  },
-  {
-   "symbol": "NEARUSDT",
-   "inst_id": "NEAR-USDT-SWAP",
-   "realized_pnl": -0.612867,
-   "close_px": 2.922,
-   "time": "2026-12-08 23:32:25"
   }
  ],
  "active_watches": [],
