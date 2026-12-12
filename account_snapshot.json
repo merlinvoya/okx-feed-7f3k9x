@@ -1,13 +1,54 @@
 {
- "ts": "2026-12-12 08:01:22",
+ "ts": "2026-12-12 09:46:33",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 167.7072389209108,
-  "available": 92.35632522233732
+  "total": 166.9581693209108,
+  "available": 67.84335562233731
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "MUUSDT",
+   "inst_id": "MU-USDT-SWAP",
+   "direction": "long",
+   "size": 0.16,
+   "avg_px": 764.12,
+   "upl": -0.0207999999999993,
+   "margin": 24.45184,
+   "algos": [
+    {
+     "sl": 729.5,
+     "tp": null,
+     "sz": 0.16,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 781.43,
+     "sz": 0.04,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 833.2,
+     "sz": 0.04,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 867.8,
+     "sz": 0.08,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +57,7 @@
    "direction": "short",
    "size": 4.34,
    "avg_px": 57.53,
-   "upl": 0.9114000000000037,
+   "upl": -0.390599999999984,
    "margin": 49.98222917201185,
    "algos": [
     {
@@ -50,7 +91,7 @@
    "direction": "short",
    "size": 2034.0,
    "avg_px": 0.0059008461160277,
-   "upl": 0.6680900000034188,
+   "upl": 1.2579500000034265,
    "margin": 23.789194526558195,
    "algos": [
     {
@@ -229,7 +270,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 104,
+  "feed": 105,
   "commands": 32,
   "watch": 3
  },
