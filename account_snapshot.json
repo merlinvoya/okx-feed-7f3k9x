@@ -1,56 +1,21 @@
 {
- "ts": "2026-12-12 23:44:25",
+ "ts": "2026-12-12 23:49:36",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 117.75680171115224,
-  "available": 92.74400171115225
+  "total": 117.68560046115225,
+  "available": 117.68560046115225
  },
- "positions": [
+ "positions": [],
+ "recent_history": [
   {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "COHRUSDT",
    "inst_id": "COHR-USDT-SWAP",
-   "direction": "long",
-   "size": 0.48,
-   "avg_px": 260.4125,
-   "upl": 0.013199999999988,
-   "margin": 24.9996,
-   "algos": [
-    {
-     "sl": 241.9,
-     "tp": null,
-     "sz": 0.48,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 296.8,
-     "sz": 0.12,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 315.1,
-     "sz": 0.24,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 269.42,
-     "sz": 0.12,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  }
- ],
- "recent_history": [
+   "realized_pnl": -0.12050025,
+   "close_px": 260.421875,
+   "time": "2026-12-12 23:48:43"
+  },
   {
    "symbol": "ZKUSDT",
    "inst_id": "ZK-USDT-SWAP",
@@ -183,13 +148,6 @@
    "realized_pnl": -7.278289,
    "close_px": 47.12,
    "time": "2026-12-09 10:35:16"
-  },
-  {
-   "symbol": "RIVERUSDT",
-   "inst_id": "RIVER-USDT-SWAP",
-   "realized_pnl": -2.1566678649999935,
-   "close_px": 0.6234965499746322,
-   "time": "2026-12-09 09:48:47"
   }
  ],
  "active_watches": [],
@@ -203,7 +161,7 @@
  ],
  "applied_seqs": {
   "feed": 107,
-  "commands": 32,
+  "commands": 33,
   "watch": 3
  },
  "waiting_plans": []
