@@ -1,13 +1,55 @@
 {
- "ts": "2026-12-12 21:45:07",
+ "ts": "2026-12-12 21:50:18",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 117.80610071115225,
-  "available": 117.80610071115225
+  "total": 117.69920171115224,
+  "available": 92.74400171115225
  },
- "positions": [],
+ "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "COHRUSDT",
+   "inst_id": "COHR-USDT-SWAP",
+   "direction": "long",
+   "size": 0.48,
+   "avg_px": 260.4125,
+   "upl": -0.0492000000000098,
+   "margin": 24.9996,
+   "algos": [
+    {
+     "sl": 241.9,
+     "tp": null,
+     "sz": 0.48,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 296.8,
+     "sz": 0.12,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 315.1,
+     "sz": 0.24,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 269.42,
+     "sz": 0.12,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  }
+ ],
  "recent_history": [
   {
    "symbol": "ZKUSDT",
@@ -160,7 +202,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 105,
+  "feed": 106,
   "commands": 32,
   "watch": 3
  },
