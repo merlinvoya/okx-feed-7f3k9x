@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-13 20:28:06",
+ "ts": "2026-12-13 20:33:34",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
   "total": 120.49955171115225,
-  "available": 120.49955171115225
+  "available": 95.99845171115226
  },
  "positions": [],
  "recent_history": [
@@ -160,8 +160,8 @@
   }
  ],
  "applied_seqs": {
-  "feed": 114,
-  "commands": 33,
+  "feed": 115,
+  "commands": 34,
   "watch": 3
  },
  "waiting_plans": []
