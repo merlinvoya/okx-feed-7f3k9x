@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-13 11:12:50",
+ "ts": "2026-12-13 11:18:14",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 121.47805046115225,
-  "available": 92.60305046115225
+  "total": 122.08777396115225,
+  "available": 100.45077396115225
  },
  "positions": [
   {
@@ -14,15 +14,15 @@
    "symbol": "DGAIUSDT",
    "inst_id": "DGAI-USDT-SWAP",
    "direction": "long",
-   "size": 15.0,
+   "size": 11.0,
    "avg_px": 0.834,
-   "upl": 3.8550000000000084,
-   "margin": 25.02,
+   "upl": 3.245000000000009,
+   "margin": 18.348,
    "algos": [
     {
      "sl": 0.7718,
      "tp": null,
-     "sz": 15.0,
+     "sz": 11.0,
      "sl_type": "mark",
      "tp_type": ""
     },
@@ -39,18 +39,18 @@
      "sz": 4.0,
      "sl_type": "",
      "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.8643,
-     "sz": 4.0,
-     "sl_type": "",
-     "tp_type": "mark"
     }
    ]
   }
  ],
  "recent_history": [
+  {
+   "symbol": "DGAIUSDT",
+   "inst_id": "DGAI-USDT-SWAP",
+   "realized_pnl": 1.1131735,
+   "close_px": 0.863825,
+   "time": "2026-12-13 11:14:47"
+  },
   {
    "symbol": "COHRUSDT",
    "inst_id": "COHR-USDT-SWAP",
@@ -183,13 +183,6 @@
    "realized_pnl": -2.83210795,
    "close_px": 7.139409356725146,
    "time": "2026-12-09 19:32:19"
-  },
-  {
-   "symbol": "ZHIPUUSDT",
-   "inst_id": "ZHIPU-USDT-SWAP",
-   "realized_pnl": -7.278289,
-   "close_px": 47.12,
-   "time": "2026-12-09 10:35:16"
   }
  ],
  "active_watches": [],
