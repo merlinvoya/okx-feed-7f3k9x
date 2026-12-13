@@ -1,55 +1,20 @@
 {
- "ts": "2026-12-13 16:57:30",
+ "ts": "2026-12-13 17:02:44",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 120.62630021115226,
-  "available": 100.45077396115225
+  "total": 120.49955171115225,
+  "available": 120.49955171115225
  },
- "positions": [
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "DGAIUSDT",
-   "inst_id": "DGAI-USDT-SWAP",
-   "direction": "long",
-   "size": 11.0,
-   "avg_px": 0.834,
-   "upl": 1.8260000000000065,
-   "margin": 18.33852625,
-   "algos": [
-    {
-     "sl": 0.7718,
-     "tp": null,
-     "sz": 11.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 1.0046,
-     "sz": 7.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.9464,
-     "sz": 4.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  }
- ],
+ "positions": [],
  "recent_history": [
   {
    "symbol": "DGAIUSDT",
    "inst_id": "DGAI-USDT-SWAP",
-   "realized_pnl": 1.1131735,
-   "close_px": 0.863825,
-   "time": "2026-12-13 11:14:47"
+   "realized_pnl": 2.813951250000005,
+   "close_px": 0.8536666666666667,
+   "time": "2026-12-13 16:57:30"
   },
   {
    "symbol": "COHRUSDT",
