@@ -1,13 +1,54 @@
 {
- "ts": "2026-12-14 00:43:44",
+ "ts": "2026-12-14 00:49:08",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 118.9682042784097,
-  "available": 71.75542731115225
+  "total": 118.38308237840953,
+  "available": 46.92474541115224
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "ALLOUSDT",
+   "inst_id": "ALLO-USDT-SWAP",
+   "direction": "long",
+   "size": 88.0,
+   "avg_px": 0.1407315909090911,
+   "upl": -0.2478000000001734,
+   "margin": 24.76876,
+   "algos": [
+    {
+     "sl": 0.13346,
+     "tp": null,
+     "sz": 88.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.14424,
+     "sz": 22.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.15255,
+     "sz": 22.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.15573,
+     "sz": 44.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +57,7 @@
    "direction": "long",
    "size": 58.0,
    "avg_px": 2.1279275862068965,
-   "upl": -2.0199999999999854,
+   "upl": -2.130199999999986,
    "margin": 24.68080928235041,
    "algos": [
     {
@@ -57,7 +98,7 @@
    "direction": "long",
    "size": 3.4,
    "avg_px": 3.6565911765e-06,
-   "upl": -0.3091000010000132,
+   "upl": -0.4621000010000031,
    "margin": 24.861067685907038,
    "algos": [
     {
@@ -243,7 +284,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 121,
+  "feed": 122,
   "commands": 36,
   "watch": 3
  },
