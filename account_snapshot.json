@@ -1,13 +1,55 @@
 {
- "ts": "2026-12-13 09:02:35",
+ "ts": "2026-12-13 09:07:52",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 117.68560046115225,
-  "available": 117.68560046115225
+  "total": 117.50305046115226,
+  "available": 92.60305046115225
  },
- "positions": [],
+ "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "DGAIUSDT",
+   "inst_id": "DGAI-USDT-SWAP",
+   "direction": "long",
+   "size": 15.0,
+   "avg_px": 0.834,
+   "upl": -0.1199999999999868,
+   "margin": 25.02,
+   "algos": [
+    {
+     "sl": 0.7718,
+     "tp": null,
+     "sz": 15.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 1.0046,
+     "sz": 7.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.9464,
+     "sz": 4.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.8643,
+     "sz": 4.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  }
+ ],
  "recent_history": [
   {
    "symbol": "COHRUSDT",
@@ -160,7 +202,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 107,
+  "feed": 108,
   "commands": 33,
   "watch": 3
  },
