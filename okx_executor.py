@@ -429,6 +429,13 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.49（2026-12-15，用户裁定「只砍锁利改余仓 75%」，依据沙盘
+sandbox_lockprofit_20261215.md：77 单回放锁利成本 −154.58U）：新单默认
+取消 +0.5R 锁利段（lock_r 缺省改 0；计划显式给 lock_r>0 仍可启用
+锁利段、兼容旧单）；无锁利时分段改 TP1 平 25%（原仓口径）／余 75%
+跟 TP2（split_tp_sizes 由 50/50 改 25/75，split_tp 存量改造指令同口径）；
++1R 保本移位保留（事件仓 be_trigger_r=0.5 保本照旧、无锁利叠加）；
+存量仓不 retroactive。
 v2.0.48（2026-12-11，用户裁定方案一锁利半上线）：新单默认 +0.5R 先平 25% 锁利——
   入场 attachAlgoOrds 改四单：SL 全仓／锁利单（entry±0.5R，25%）／TP1 单
   （25%，原仓口径；与锁利合计 TP1 前落袋 50%）／TP2 单（50% 余仓）。计划可带
@@ -529,7 +536,7 @@ v2.0.42（2026-12-08，保本移位认领兜底——ALGO 存量仓盘口已是�
 v2.0.36（2026-12-06，用户指令——存量仓补二段止盈）：
   - commands 新增 split_tp 指令：把 v2.0.33 上线前的存量仓（双价 OCO
     algo 保护、watching 记录无 split_tp 字段）改造成分段布局——先挂
-    SL-only 全仓＋TP1-only 50%＋TP2-only 余仓三张 conditional algo
+    SL-only 全仓＋TP1-only 25%＋TP2-only 余 75% 三张 conditional algo
     （reduceOnly），再撤旧 OCO，最后给 watching 记录补 split_tp/
     tp1_sz/tp2_sz/tp2_px/sl_sz 字段，使 _sync_split_sl_sz 与分段保本
     路径生效；任一挂单被拒立即撤回本轮新挂单回滚、旧 OCO 保留、备注
@@ -559,7 +566,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.48"
+VERSION = "2.0.49"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -936,8 +943,9 @@ def _px_norm(v):
 
 
 def split_tp_sizes(total, lot, min_sz):
-    """v2.0.33：分段止盈的张数拆分（纯函数，place_plan 与自测共用）。
-    TP1 取总张数的 50%（按 lot 步进向下取整），且不小于 min_sz；
+    """v2.0.33 分段止盈张数拆分（纯函数，place_plan 与自测共用）；
+    v2.0.49 改口径：TP1 取总张数的 25%（按 lot 步进四舍五入），
+    余 75% 跟 TP2；TP1 不小于 min_sz；
     余下为 TP2 余仓。余仓不足 min_sz（总数太小、单张仓、minSz 边界）
     时退化为 TP1 全仓、TP2＝0。返回 (tp1_sz, tp2_sz)，均为 lot 的
     整数倍。总张数本身已由调用方按 lot 取整（round_step）。"""
@@ -949,7 +957,7 @@ def split_tp_sizes(total, lot, min_sz):
     min_units = int(math.ceil(min_sz / lot - 1e-9))
     if min_units < 1:
         min_units = 1
-    tp1_units = units // 2
+    tp1_units = int(round(units * 0.25))
     if tp1_units < min_units:
         tp1_units = min_units
     tp2_units = units - tp1_units
@@ -961,7 +969,7 @@ def split_tp_sizes(total, lot, min_sz):
 def split_lock_sizes(total, lot, min_sz):
     """v2.0.48：锁利分段张数（纯函数）：锁利 25%／TP1 25%／TP2 余仓约 50%，
     各段按 lot 取整且不小于 min_sz；拆不出三段（任一段 <min_sz）返回 None，
-    调用方退回 split_tp_sizes 旧分段。返回 (lock_sz, tp1_sz, tp2_sz)。"""
+    调用方退回 split_tp_sizes 分段（TP1 25%/TP2 75%）。返回 (lock_sz, tp1_sz, tp2_sz)。"""
     if lot <= 0:
         lot = 1
     units = int(round(float(total) / lot))
@@ -1178,9 +1186,9 @@ class Executor:
             raise SkipPlan(f"be_trigger_r={o.get('be_trigger_r')!r} 非法（须在 (0,3]）")
         if be_r is None:
             be_r = 1.0
-        # v2.0.48：锁利触发 R（缺省 0.5；0=关；合法 [0,1)）
+        # v2.0.49：锁利触发 R（缺省 0=关锁利；计划显式给 >0 仍启用；合法 [0,1)）
         try:
-            lock_r = float(o.get("lock_r", 0.5))
+            lock_r = float(o.get("lock_r", 0))
         except (TypeError, ValueError):
             raise SkipPlan(f"lock_r={o.get('lock_r')!r} 非法（须为 [0,1) 数值）")
         if not (0.0 <= lock_r < 1.0):
@@ -1262,7 +1270,7 @@ class Executor:
         tp = float(o["take_profit"])
         # v2.0.33（2026-12-06 用户批准，仅实盘出场、只对新计划生效）：
         # 分段止盈——入场仍整单一次下（v1.2 不分仓不变），附带 algo 改
-        # 三单拆分：止损单覆盖全仓、TP1 单挂总张数 50%、TP2 单挂余仓
+        # 三单拆分：止损单覆盖全仓、TP1 单挂总张数 25%、TP2 单挂余 75%
         # （拆分与退化口径见 split_tp_sizes）。TP2 价读计划 take_profit2；
         # 缺失或序关系不成立（多单须 >TP1、空单须 <TP1）时走 v2.0.35
         # 回退口径（见下方回退分支注释）
@@ -1289,7 +1297,7 @@ class Executor:
             if (is_long and not tp2 > tp) or (not is_long and not tp2 < tp):
                 tp1_sz, tp2_sz = float(total_contracts), 0.0
                 tp2 = tp
-        # v2.0.48：锁利段——锁利价在 TP1 内侧且三段可拆才启用，否则退回旧分段
+        # v2.0.48 锁利段（v2.0.49 起缺省关）：显式 lock_r>0 且锁利价在 TP1 内侧、三段可拆才启用，否则走 TP1 25%/TP2 75% 分段
         lock_sz, lock_px = 0.0, None
         if lock_r > 0 and tp2_sz > 0:
             _dist = abs(entry - float(o["stop"]))
@@ -1312,7 +1320,7 @@ class Executor:
         else:
             ord_type = "post_only"
         # v2.0.33：attachAlgoOrds 三单拆分——每条成交后成为独立 conditional
-        # algo 单：止损单（全仓）、TP1 单（50%）、TP2 单（余仓，退化时不挂）
+        # algo 单：止损单（全仓）、TP1 单（25%）、TP2 单（余 75%，退化时不挂）
         # v2.0.47⑤：新单保护单触发价类型 mark（存量仓不迁移，见 changelog）
         attach = [
             {"slTriggerPx": fmt_px(float(o["stop"]), tick), "slOrdPx": "-1",
@@ -3467,7 +3475,7 @@ class Executor:
         """执行一条存量仓补二段止盈指令（v2.0.36），返回 handled 备注。
         指令：{"id", "action": "split_tp", "symbol", "tp2"}——把存量仓
         的双价 OCO algo（止损＋TP1，全仓）改造成 v2.0.33 分段布局：
-        SL-only 全仓＋TP1-only 50%＋TP2-only 余仓，并给 watching 记录
+        SL-only 全仓＋TP1-only 25%＋TP2-only 余 75%，并给 watching 记录
         补 split_tp 字段，使 _sync_split_sl_sz 与分段保本路径生效。
         安全顺序：先挂三张新 algo → 再撤旧 OCO → 最后更新 watching 记录。
         任一挂单被拒：立即撤掉本轮已挂的新 algo 回滚，旧 OCO 保留、
@@ -3856,16 +3864,23 @@ def _selftest_inner():
     # 断言随格式变更适配，断言事实不变：止损价 0.2795 恰挂一条、全仓覆盖）
     _sl0 = [a for a in b0["attachAlgoOrds"] if a.get("slTriggerPx")]
     assert b0["ordType"] == "post_only" and len(_sl0) == 1 and _sl0[0]["slTriggerPx"] == "0.2795", b0
-    # v2.0.33 分段结构：总 416 张（名义 125U÷入场 0.30）→ SL 全仓 416／
-    # TP1 208（50%）／TP2 208（余仓，价取计划 take_profit2=0.3615）
+    # v2.0.49 分段结构：总 416 张（名义 125U÷入场 0.30）→ SL 全仓 416／
+    # TP1 104（25%）／TP2 312（余 75%，价取计划 take_profit2=0.3615），
+    # 缺省无锁利段（无 0.3102 锁利单）
     _tp0 = {a.get("tpTriggerPx"): a for a in b0["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    # v2.0.48：默认锁利四单——锁利价 0.30+0.5×0.0205=0.31025→0.3102（tick 向下取整）
-    # 104 张／TP1 104／TP2 208
-    assert _sl0[0]["sz"] == "416" and _tp0["0.3102"]["sz"] == "104" \
-        and _tp0["0.3415"]["sz"] == "104" and _tp0["0.3615"]["sz"] == "208", b0
+    assert _sl0[0]["sz"] == "416" and "0.3102" not in _tp0 \
+        and _tp0["0.3415"]["sz"] == "104" and _tp0["0.3615"]["sz"] == "312", b0
     _rec1 = [p for p in ex.state["placed"] if p["plan_id"] == "T1"][0]
-    assert _rec1["split_tp"] is True and _rec1["lock_sz"] == "104" and _rec1["tp1_sz"] == "104" and _rec1["tp2_sz"] == "208" \
+    assert _rec1["split_tp"] is True and _rec1["lock_sz"] == "0" and _rec1["tp1_sz"] == "104" and _rec1["tp2_sz"] == "312" \
         and _rec1["tp2_px"] == "0.3615" and _rec1["sl_sz"] == "416", _rec1
+    # v2.0.49 兼容：计划显式 lock_r=0.5 仍启用锁利段（锁利价
+    # 0.30+0.5×0.0205=0.31025→0.3102，104／TP1 104／TP2 208）
+    calls.clear()
+    assert ex.place_plan(dict(plan, id="T1LOCK", lock_r=0.5)), "显式 lock_r 自测失败"
+    _lposts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    _tpl = {a.get("tpTriggerPx"): a for a in _lposts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
+    assert _tpl["0.3102"]["sz"] == "104" and _tpl["0.3415"]["sz"] == "104" \
+        and _tpl["0.3615"]["sz"] == "208", _lposts[0][2]
     # v2.0.4 市价直下：ordType=market、不带 px、止盈止损仍按计划绝对价挂
     calls.clear()
     mplan = dict(plan, id="T1M", market=True)
@@ -3948,17 +3963,18 @@ def _selftest_inner():
     assert split_lock_sizes(3, 1, 1) == (1, 1, 1)
     assert split_lock_sizes(2, 1, 1) is None, "三段拆不出退回旧分段"
     assert split_lock_sizes(10, 1, 5) is None, "minSz 边界拆不出三段"
-    assert split_tp_sizes(100, 1, 1) == (50, 50)
-    assert split_tp_sizes(101, 1, 1) == (50, 51), "奇数张：TP1 向下取整、余数归 TP2"
+    assert split_tp_sizes(100, 1, 1) == (25, 75)
+    assert split_tp_sizes(101, 1, 1) == (25, 76), "TP1 25% 四舍五入、余数归 TP2"
+    assert split_tp_sizes(416, 1, 1) == (104, 312)
     assert split_tp_sizes(2, 1, 1) == (1, 1)
     assert split_tp_sizes(3, 1, 1) == (1, 2)
     assert split_tp_sizes(1, 1, 1) == (1, 0), "单张退化为 TP1 全仓、无 TP2"
-    assert split_tp_sizes(8, 1, 5) == (8, 0), "余仓 3 < minSz 5 → 退化全仓"
+    assert split_tp_sizes(8, 1, 5) == (8, 0), "TP1 补到 minSz 5 后余仓 3 < 5 → 退化全仓"
     assert split_tp_sizes(9, 1, 5) == (9, 0), "TP1 补到 minSz 5 后余仓 4 < 5 → 退化全仓"
     assert split_tp_sizes(10, 1, 5) == (5, 5), "minSz 边界恰好可拆"
     _sa, _sb = split_tp_sizes(0.3, 0.1, 0.1)
     assert abs(_sa - 0.1) < 1e-9 and abs(_sb - 0.2) < 1e-9, "lot=0.1 步进拆分"
-    assert split_tp_sizes(10, 2, 2) == (4, 6), "lot=2 步进拆分"
+    assert split_tp_sizes(10, 2, 2) == (2, 8), "lot=2 步进拆分"
     # v2.0.33 缺 TP2 回退用例，期望值按 v2.0.35 新口径更新：回退 TP2 取
     # 「3R 处」与「TP1 外推 1R 处」的远者——entry 0.30、stop 0.2795
     # （R=0.0205）、TP1 0.3415：3R 处＝0.3615、TP1＋1R＝0.3620，后者更远
@@ -3968,13 +3984,13 @@ def _selftest_inner():
     assert ex.place_plan(_p_no2), "缺 TP2 计划应照常下单"
     _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     _tpn = {a.get("tpTriggerPx"): a for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert "0.3620" in _tpn and _tpn["0.3620"]["sz"] == "208", _posts[0][2]
+    assert "0.3620" in _tpn and _tpn["0.3620"]["sz"] == "312", _posts[0][2]
     # take_profit2 序关系不成立（多单 TP2 0.32 < TP1 0.3415）→ 同样走新回退
     calls.clear()
     assert ex.place_plan(dict(plan, id="T1B2", take_profit2=0.32)), "坏 TP2 计划应回退下单"
     _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     _tpb = {a.get("tpTriggerPx") for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert _tpb == {"0.3102", "0.3415", "0.3620"}, _posts[0][2]
+    assert _tpb == {"0.3415", "0.3620"}, _posts[0][2]
     # v2.0.33：单张仓（名义 5U÷入场 5.0＝1 张）→ attach 只剩 SL＋TP1 两单、无 TP2 单
     calls.clear()
     assert ex.place_plan(dict(plan, id="T1ONE", entry=5.0, stop=4.8,
@@ -5557,7 +5573,7 @@ def _selftest_inner():
     assert ex.place_plan(_p_r4), "TP1 为 4R、缺 TP2 的计划应照常下单"
     _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     _tpr4 = {a.get("tpTriggerPx"): a for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert "0.4025" in _tpr4 and _tpr4["0.4025"]["sz"] == "208", _posts[0][2]
+    assert "0.4025" in _tpr4 and _tpr4["0.4025"]["sz"] == "312", _posts[0][2]
     assert "0.3615" not in _tpr4, "旧 3R 回退值落在 TP1 内侧，不许再出现"
     # 场景①空单镜像：entry 0.30/stop 0.3205（R=0.0205）、TP1=0.2180（4R 处）
     # → 回退取 TP1 外推 1R＝0.1975（3R 处 0.2385 在 TP1 内侧）
@@ -5568,7 +5584,7 @@ def _selftest_inner():
     assert ex.place_plan(_p_r4s), "空单 TP1 为 4R、缺 TP2 的计划应照常下单"
     _posts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     _tpr4s = {a.get("tpTriggerPx") for a in _posts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert _tpr4s == {"0.2897", "0.2180", "0.1975"}, _posts[0][2]
+    assert _tpr4s == {"0.2180", "0.1975"}, _posts[0][2]
     # 场景②③：同序号同内容幂等接受不重复执行／同序号异内容整对拒绝
     # （走三通道共用的 _ntfy_apply 落盘口，再经本地处理口验证执行去重）
     _saved_op35, _saved_cp35 = globals()["ORDERS_PATH"], globals()["COMMANDS_PATH"]
@@ -5670,7 +5686,7 @@ def _selftest_inner():
     def _split_bodies(fs):
         return fs.algo_posts
 
-    # (a) happy path：三张新 algo 参数（价、张数 1896/948/948、reduceOnly）
+    # (a) happy path：三张新 algo 参数（价、张数 1896/474/1422、reduceOnly）
     # 与 watching 记录字段全对，旧 OCO 被撤
     calls.clear()
     _fs_a = FakeSplit(cfg, positions=_pos_crv, algos=_algo_crv_oco)
@@ -5688,7 +5704,7 @@ def _selftest_inner():
             _by["tp1"] = _b
         elif _b.get("tpTriggerPx") == "0.1086":
             _by["tp2"] = _b
-    assert _by["sl"]["sz"] == "1896" and _by["tp1"]["sz"] == "948" and _by["tp2"]["sz"] == "948", _ap
+    assert _by["sl"]["sz"] == "1896" and _by["tp1"]["sz"] == "474" and _by["tp2"]["sz"] == "1422", _ap
     assert all(_b.get("reduceOnly") is True and _b.get("ordType") == "conditional"
                and _b.get("posSide") == "short" and _b.get("side") == "buy"
                and _b.get("tdMode") == "isolated" for _b in _ap), _ap
@@ -5697,7 +5713,7 @@ def _selftest_inner():
         _fs_a.cancel_algo_calls
     assert "OCO1" not in {a.get("algoId") for a in _fs_a._sp_algos}, "旧 OCO 应已撤出待生效列表"
     _w1 = eSPa.state["watching"][0]
-    assert _w1["split_tp"] is True and _w1["tp1_sz"] == "948" and _w1["tp2_sz"] == "948" \
+    assert _w1["split_tp"] is True and _w1["tp1_sz"] == "474" and _w1["tp2_sz"] == "1422" \
         and _w1["tp2_px"] == "0.1086" and _w1["sl_sz"] == "1896", _w1
     assert _w1.get("algo_id") == "AL1", _w1  # 新 SL-only 单的 algoId 存入 watching，供保本移位锚定
     # (b) 挂单失败回滚：TP2 被拒 → 已挂 SL/TP1 被撤、旧 OCO 保留、watching 不动
@@ -5719,10 +5735,10 @@ def _selftest_inner():
          "state": "live", "posSide": "short", "sz": "1896",
          "slTriggerPx": "0.1394", "tpTriggerPx": ""},
         {"algoId": "T19", "instId": "CRV-USDT-SWAP", "ordType": "conditional",
-         "state": "live", "posSide": "short", "sz": "948",
+         "state": "live", "posSide": "short", "sz": "474",
          "slTriggerPx": "", "tpTriggerPx": "0.1135"},
         {"algoId": "T29", "instId": "CRV-USDT-SWAP", "ordType": "conditional",
-         "state": "live", "posSide": "short", "sz": "948",
+         "state": "live", "posSide": "short", "sz": "1422",
          "slTriggerPx": "", "tpTriggerPx": "0.1086"},
     ]
     calls.clear()
@@ -5784,11 +5800,11 @@ def _selftest_inner():
         elif _b.get("tpTriggerPx") == "0.1086":
             _byf["tp2"] = _b
     assert _byf["sl"]["slTriggerPx"] == "0.1318" and _byf["sl"]["sz"] == "1896", _apf
-    assert _byf["tp1"]["sz"] == "948" and _byf["tp2"]["sz"] == "948", _apf
+    assert _byf["tp1"]["sz"] == "474" and _byf["tp2"]["sz"] == "1422", _apf
     assert _fs_f.cancel_algo_calls == [[{"instId": "CRV-USDT-SWAP", "algoId": "OCO1"}]], \
         _fs_f.cancel_algo_calls
     _wf = eSPf.state["watching"][0]
-    assert _wf["split_tp"] is True and _wf["tp1_sz"] == "948" and _wf["tp2_sz"] == "948" \
+    assert _wf["split_tp"] is True and _wf["tp1_sz"] == "474" and _wf["tp2_sz"] == "1422" \
         and _wf["tp2_px"] == "0.1086" and _wf["sl_sz"] == "1896", _wf
     # (e2) 负向对照：同样保本已移位、但无缓存 algo_id → 仍拒绝、零改动、零请求
     calls.clear()
@@ -6006,9 +6022,9 @@ def _selftest_inner():
     _algos47 = list(_algo_crv_oco) + [
         {"algoId": "EXSL", "state": "live", "posSide": "short", "sz": "1896",
          "slTriggerPx": "0.13940", "tpTriggerPx": ""},
-        {"algoId": "EXT1", "state": "live", "posSide": "short", "sz": "948",
+        {"algoId": "EXT1", "state": "live", "posSide": "short", "sz": "474",
          "slTriggerPx": "", "tpTriggerPx": "0.11350"},
-        {"algoId": "EXT2", "state": "live", "posSide": "short", "sz": "948",
+        {"algoId": "EXT2", "state": "live", "posSide": "short", "sz": "1422",
          "slTriggerPx": "", "tpTriggerPx": "0.10860"}]
     _fs47 = FakeSplit(cfg, positions=_pos_crv, algos=_algos47)
     e47sp = fresh_exec(_fs47)
