@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-15 03:14:47",
+ "ts": "2026-12-15 03:20:02",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 119.35237263259269,
-  "available": 9.536234967339244
+  "total": 121.34723048259269,
+  "available": 30.68498831968965
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": -5.1269900000070585,
+   "upl": -3.970240000007048,
    "margin": 50.06004813142382,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 3.384749999999869,
+   "upl": 4.097549999999867,
    "margin": 18.57311979148639,
    "algos": [
     {
@@ -109,43 +109,16 @@
      "tp_type": "mark"
     }
    ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "LITUSDT",
-   "inst_id": "LIT-USDT-SWAP",
-   "direction": "long",
-   "size": 58.0,
-   "avg_px": 2.1279275862068965,
-   "upl": -3.615000000000003,
-   "margin": 24.64424550235041,
-   "algos": [
-    {
-     "sl": null,
-     "tp": 2.3583,
-     "sz": 44.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": 2.021,
-     "tp": null,
-     "sz": 58.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 2.3101,
-     "sz": 14.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
   }
  ],
  "recent_history": [
+  {
+   "symbol": "LITUSDT",
+   "inst_id": "LIT-USDT-SWAP",
+   "realized_pnl": -3.596916547649592,
+   "close_px": 2.068694827586207,
+   "time": "2026-12-15 03:17:37"
+  },
   {
    "symbol": "GIGGLEUSDT",
    "inst_id": "GIGGLE-USDT-SWAP",
@@ -278,13 +251,6 @@
    "realized_pnl": -0.0268523941208572,
    "close_px": 1.95,
    "time": "2026-12-10 06:40:11"
-  },
-  {
-   "symbol": "BCHUSDT",
-   "inst_id": "BCH-USDT-SWAP",
-   "realized_pnl": 2.128892610593923,
-   "close_px": 183.17,
-   "time": "2026-12-10 03:06:40"
   }
  ],
  "active_watches": [],
@@ -298,7 +264,7 @@
  ],
  "applied_seqs": {
   "feed": 127,
-  "commands": 38,
+  "commands": 39,
   "watch": 3
  },
  "waiting_plans": []
