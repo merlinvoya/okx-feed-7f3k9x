@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-14 16:12:22",
+ "ts": "2026-12-14 16:17:58",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 120.34679942512228,
+  "total": 121.13499942512229,
   "available": 53.87944276273654
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": -0.0604500000001329,
+   "upl": 0.4807499999998771,
    "margin": 18.581853330432757,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 58.0,
    "avg_px": 2.1279275862068965,
-   "upl": -1.0803999999999858,
+   "upl": -0.8310000000000004,
    "margin": 24.65642115235041,
    "algos": [
     {
@@ -91,7 +91,7 @@
    "direction": "long",
    "size": 3.4,
    "avg_px": 3.6565911765e-06,
-   "upl": -0.4825000010000046,
+   "upl": -0.4689000010000036,
    "margin": 24.846632180602708,
    "algos": [
     {
@@ -277,9 +277,28 @@
   }
  ],
  "applied_seqs": {
-  "feed": 123,
+  "feed": 124,
   "commands": 36,
   "watch": 3
  },
- "waiting_plans": []
+ "waiting_plans": [
+  {
+   "id": "R42-EU-GIGGLE-ACC1",
+   "symbol": "GIGGLEUSDT",
+   "direction": "short",
+   "entry": 17.94,
+   "margin_usdt": 25.0,
+   "margin_effective": 25.0,
+   "required_available": 26.0
+  },
+  {
+   "id": "R42-EU-BTW-ACC1",
+   "symbol": "BTWUSDT",
+   "direction": "short",
+   "entry": 4.02,
+   "margin_usdt": 25.0,
+   "margin_effective": 25.0,
+   "required_available": 26.0
+  }
+ ]
 }
