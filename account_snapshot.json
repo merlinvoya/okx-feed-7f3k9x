@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-15 06:29:30",
+ "ts": "2026-12-15 06:34:50",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 120.0039473130959,
+  "total": 120.23384731309591,
   "available": 5.819780319689652
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 4.6,
    "avg_px": 26.96,
-   "upl": 0.0,
+   "upl": 0.6900000000000097,
    "margin": 24.8032,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": -9.886190000007058,
+   "upl": -11.803090000007055,
    "margin": 50.070925233322015,
    "algos": [
     {
@@ -77,18 +77,18 @@
    ]
   },
   {
-   "be_moved": false,
+   "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "GIGGLEUSDT",
    "inst_id": "GIGGLE-USDT-SWAP",
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 6.550000000000001,
+   "upl": 7.650400000000005,
    "margin": 18.76230994,
    "algos": [
     {
-     "sl": 19.3,
+     "sl": 17.9,
      "tp": null,
      "sz": 524.0,
      "sl_type": "mark",
@@ -118,7 +118,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 5.305349999999884,
+   "upl": 5.661749999999874,
    "margin": 18.578571820091398,
    "algos": [
     {
