@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-14 21:30:26",
+ "ts": "2026-12-14 21:35:44",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 128.4177503451223,
+  "total": 129.5007503451223,
   "available": 59.70650586233924
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 2.5676000000000103,
+   "upl": 2.777200000000006,
    "margin": 18.75326832,
    "algos": [
     {
@@ -43,18 +43,18 @@
    ]
   },
   {
-   "be_moved": false,
+   "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "ALLOUSDT",
    "inst_id": "ALLO-USDT-SWAP",
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 3.7345499999998704,
+   "upl": 5.028149999999882,
    "margin": 18.577106610432757,
    "algos": [
     {
-     "sl": 0.13346,
+     "sl": 0.14067,
      "tp": null,
      "sz": 66.0,
      "sl_type": "mark",
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 58.0,
    "avg_px": 2.1279275862068965,
-   "upl": 0.4450000000000136,
+   "upl": -0.0189999999999868,
    "margin": 24.65031955235041,
    "algos": [
     {
