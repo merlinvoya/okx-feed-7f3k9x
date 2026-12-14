@@ -1,13 +1,54 @@
 {
- "ts": "2026-12-14 16:17:58",
+ "ts": "2026-12-14 16:23:06",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 121.13499942512229,
-  "available": 53.87944276273654
+  "total": 119.78596332512228,
+  "available": 3.8562566627365378
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "GIGGLEUSDT",
+   "inst_id": "GIGGLE-USDT-SWAP",
+   "direction": "short",
+   "size": 698.0,
+   "avg_px": 17.89,
+   "upl": -0.2094000000000079,
+   "margin": 24.97444,
+   "algos": [
+    {
+     "sl": 19.3,
+     "tp": null,
+     "sz": 698.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 15.66,
+     "sz": 174.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 17.26,
+     "sz": 174.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 14.8,
+     "sz": 350.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +57,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 0.4807499999998771,
+   "upl": 0.3025499999998821,
    "margin": 18.581853330432757,
    "algos": [
     {
@@ -50,7 +91,7 @@
    "direction": "long",
    "size": 58.0,
    "avg_px": 2.1279275862068965,
-   "upl": -0.8310000000000004,
+   "upl": -1.527000000000001,
    "margin": 24.65642115235041,
    "algos": [
     {
@@ -91,7 +132,7 @@
    "direction": "long",
    "size": 3.4,
    "avg_px": 3.6565911765e-06,
-   "upl": -0.4689000010000036,
+   "upl": -0.6865000010000055,
    "margin": 24.846632180602708,
    "algos": [
     {
@@ -281,24 +322,5 @@
   "commands": 36,
   "watch": 3
  },
- "waiting_plans": [
-  {
-   "id": "R42-EU-GIGGLE-ACC1",
-   "symbol": "GIGGLEUSDT",
-   "direction": "short",
-   "entry": 17.94,
-   "margin_usdt": 25.0,
-   "margin_effective": 25.0,
-   "required_available": 26.0
-  },
-  {
-   "id": "R42-EU-BTW-ACC1",
-   "symbol": "BTWUSDT",
-   "direction": "short",
-   "entry": 4.02,
-   "margin_usdt": 25.0,
-   "margin_effective": 25.0,
-   "required_available": 26.0
-  }
- ]
+ "waiting_plans": []
 }
