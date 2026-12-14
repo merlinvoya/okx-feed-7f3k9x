@@ -429,6 +429,12 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.50（2026-12-15，用户令「在场单按新规重设」）：commands 新增
+relayout_tp 指令 {"id","action":"relayout_tp","symbol"}——把带锁利段的
+在场仓重设为新出场口径：SL 全仓不动，先挂新 TP2（总张数−TP1 张数、
+reduceOnly/mark），再撤锁利单与旧 TP2，更新 watching（lock_sz=0/
+lock_px=None/lock_r=0/tp2_sz 新值）；任一步失败回滚新挂单、备注
+relayout_failed，不留裸仓。
 v2.0.49（2026-12-15，用户裁定「只砍锁利改余仓 75%」，依据沙盘
 sandbox_lockprofit_20261215.md：77 单回放锁利成本 −154.58U）：新单默认
 取消 +0.5R 锁利段（lock_r 缺省改 0；计划显式给 lock_r>0 仍可启用
@@ -566,7 +572,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.49"
+VERSION = "2.0.50"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -3282,6 +3288,8 @@ class Executor:
                     note = self._exec_cancel_command(c)
                 elif c.get("action") == "split_tp":
                     note = self._exec_split_tp_command(c)
+                elif c.get("action") == "relayout_tp":
+                    note = self._exec_relayout_tp_command(c)
                 else:
                     note = self._exec_close_command(c)
             except Exception as e:
@@ -3680,6 +3688,106 @@ class Executor:
         log(f"补二段止盈 {cid}：{inst} {direction} 已改分段布局（SL {total:g} 张 @ {sl_px_str}／"
             f"TP1 {tp1_sz:g} 张 @ {tp1_px_str}／TP2 {tp2_sz:g} 张 @ {tp2_px_str}），旧 OCO 已撤")
         return "split_tp_done"
+
+    def _exec_relayout_tp_command(self, c):
+        """v2.0.50：在场仓按新出场口径重设（用户令「在场单按新规重设」）。
+        指令 {"id","action":"relayout_tp","symbol"}：认领该仓 algo 单，
+        SL 全仓保留不动；先挂新 TP2（总张数−TP1 张数，reduceOnly/mark），
+        再撤锁利单（watching lock_px 对应）与旧 TP2，最后更新 watching
+        （lock_sz="0"/lock_px=None/lock_r=0/tp2_sz 新值）。挂新 TP2 被拒或
+        撤旧失败：回滚本轮新挂单、watching 不动、备注 relayout_failed，
+        SL 全程不动、不留裸仓。无锁利单且 TP2 已是余仓张数 → 幂等
+        already_relayout。认领按 watching 记录价 px_eq 数值比对。"""
+        cid = c["id"]
+        inst = to_inst_id(str(c["symbol"]))
+        rows = self._find_positions(inst)
+        if not rows:
+            log(f"重设出场指令 {cid}：{inst} 无持仓，跳过（标记已处理）")
+            return "skipped_no_position"
+        p = max(rows, key=lambda x: abs(float(x.get("pos") or 0)))
+        total = abs(float(p.get("pos") or 0))
+        if total <= 0:
+            return "skipped_no_position"
+        pos_side = p.get("posSide", "net")
+        direction = pos_side if pos_side in ("long", "short") else \
+            ("long" if float(p.get("pos") or 0) > 0 else "short")
+        w = None
+        for x in self.state.get("watching", []):
+            if x.get("inst") == inst and (x.get("pos_side") == pos_side
+                                          or x.get("direction") == direction):
+                w = x; break
+        if w is None:
+            log(f"重设出场指令 {cid}：{inst} 无 watching 记录，跳过")
+            return "skipped_no_watching"
+        algos = self.client.pending_algos(inst)
+        def _live(a):
+            return a.get("state") in (None, "", "live") and \
+                a.get("posSide") in (None, "", pos_side, "net")
+        sl = [a for a in algos if _live(a) and a.get("slTriggerPx") and not a.get("tpTriggerPx")]
+        tps = [a for a in algos if _live(a) and a.get("tpTriggerPx") and not a.get("slTriggerPx")]
+        if not sl:
+            log(f"重设出场指令 {cid}：{inst} 找不到 SL 单，拒绝零改动")
+            return "relayout_failed"
+        lock_a = next((a for a in tps if w.get("lock_px") and px_eq(a.get("tpTriggerPx"), w["lock_px"])), None)
+        tp1_a = next((a for a in tps if px_eq(a.get("tpTriggerPx"), w.get("tp_px"))), None)
+        tp2_a = next((a for a in tps if w.get("tp2_px") and px_eq(a.get("tpTriggerPx"), w["tp2_px"])), None)
+        if tp1_a is None or tp2_a is None:
+            log(f"重设出场指令 {cid}：{inst} TP1/TP2 单认领不全"
+                f"（tp1={bool(tp1_a)} tp2={bool(tp2_a)}），拒绝零改动")
+            return "relayout_failed"
+        tp1_sz = float(tp1_a.get("sz") or 0)
+        new_tp2_sz = total - tp1_sz
+        if new_tp2_sz <= 0:
+            log(f"重设出场指令 {cid}：{inst} 余仓张数 {new_tp2_sz:g} 非正，拒绝")
+            return "relayout_failed"
+        if lock_a is None and abs(float(tp2_a.get("sz") or 0) - new_tp2_sz) <= 1e-9:
+            w["lock_sz"] = "0"; w["lock_px"] = None; w["lock_r"] = 0
+            w["tp2_sz"] = f"{new_tp2_sz:g}"
+            log(f"重设出场指令 {cid}：{inst} 已是新口径，幂等跳过")
+            return "already_relayout"
+        info = self.client.instrument(inst)
+        tick = float(info["tickSz"])
+        tp2_px_str = fmt_px(float(w["tp2_px"]), tick)
+        side = "sell" if direction == "long" else "buy"
+        # 若新 TP2 已在盘口（上轮撤旧失败重入），不重复挂
+        existing_new = None
+        if abs(float(tp2_a.get("sz") or 0) - new_tp2_sz) <= 1e-9:
+            existing_new = tp2_a
+        placed_id = None
+        if existing_new is None:
+            body = {"instId": inst, "tdMode": "isolated", "side": side,
+                    "posSide": pos_side, "ordType": "conditional",
+                    "sz": f"{new_tp2_sz:g}", "reduceOnly": True,
+                    "tpTriggerPx": tp2_px_str, "tpOrdPx": "-1",
+                    "tpTriggerPxType": "mark"}
+            r = self.client.place_algo_order(body)
+            d = (r.get("data") or [{}])[0] if isinstance(r, dict) else {}
+            if not (isinstance(r, dict) and r.get("code") == "0"
+                    and d.get("sCode") == "0" and d.get("algoId")):
+                log(f"重设出场指令 {cid}：挂新 TP2 被拒"
+                    f"（{json.dumps(r, ensure_ascii=False)[:200]}），零改动标记失败")
+                return "relayout_failed"
+            placed_id = d["algoId"]
+            log(f"重设出场 {cid}：已挂新 TP2（{tp2_px_str} × {new_tp2_sz:g} 张）")
+        cancel_ids = [a["algoId"] for a in (lock_a, tp2_a)
+                      if a is not None and a is not existing_new]
+        if cancel_ids:
+            cr = self.client.cancel_algos(inst, cancel_ids)
+            cd = (cr.get("data") or [{}])[0] if isinstance(cr, dict) else {}
+            if not (isinstance(cr, dict) and cr.get("code") == "0" and cd.get("sCode") == "0"):
+                if placed_id:
+                    try:
+                        self.client.cancel_algos(inst, [placed_id])
+                    except Exception as _e:
+                        log(f"重设出场 {cid}：回滚撤新 TP2 失败：{_e}（须人工核查）")
+                log(f"重设出场指令 {cid}：撤锁利/旧 TP2 未成功"
+                    f"（{json.dumps(cr, ensure_ascii=False)[:200]}），已回滚、watching 不动")
+                return "relayout_failed"
+        w["lock_sz"] = "0"; w["lock_px"] = None; w["lock_r"] = 0
+        w["tp2_sz"] = f"{new_tp2_sz:g}"; w["tp1_sz"] = f"{tp1_sz:g}"
+        log(f"重设出场 {cid}：{inst} {direction} 已按新规重设（SL 不动／"
+            f"TP1 {tp1_sz:g} 张／TP2 {new_tp2_sz:g} 张 @ {tp2_px_str}，锁利单已撤）")
+        return "relayout_done"
 
     def _exec_halt_command(self, c):
         """执行一条远程暂停指令（v2.0.29），返回 handled 备注 "halted"。
@@ -5816,6 +5924,50 @@ def _selftest_inner():
         eSPg.state["handled_commands"]
     assert _fs_g.algo_posts == [] and _fs_g.cancel_algo_calls == [], "无缓存时不许动盘口"
     assert "split_tp" not in eSPg.state["watching"][0], eSPg.state["watching"]
+    # ================= v2.0.50 relayout_tp 在场仓重设 =================
+    _algos_lock = [
+        {"algoId": "SL1", "instId": "CRV-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "short", "sz": "1896",
+         "slTriggerPx": "0.1394", "tpTriggerPx": ""},
+        {"algoId": "LK1", "instId": "CRV-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "short", "sz": "474",
+         "slTriggerPx": "", "tpTriggerPx": "0.1278"},
+        {"algoId": "T11", "instId": "CRV-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "short", "sz": "474",
+         "slTriggerPx": "", "tpTriggerPx": "0.1135"},
+        {"algoId": "T21", "instId": "CRV-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "short", "sz": "948",
+         "slTriggerPx": "", "tpTriggerPx": "0.1086"},
+    ]
+    _w_lock = dict(_w_crv, split_tp=True, tp1_sz="474", tp2_sz="948",
+                   tp2_px="0.1086", sl_sz="1896", lock_r=0.5,
+                   lock_sz="474", lock_px="0.1278")
+    calls.clear()
+    _fs_r = FakeSplit(cfg, positions=_pos_crv, algos=[dict(a) for a in _algos_lock])
+    eRL = fresh_exec(_fs_r)
+    eRL.state["watching"] = [dict(_w_lock)]
+    eRL._process_commands([{"id": "RL-A", "action": "relayout_tp", "symbol": "CRVUSDT"}])
+    assert eRL.state["handled_commands"].get("RL-A") == "relayout_done", eRL.state["handled_commands"]
+    assert len(_fs_r.algo_posts) == 1 and _fs_r.algo_posts[0]["sz"] == "1422" \
+        and _fs_r.algo_posts[0]["tpTriggerPx"] == "0.1086" \
+        and _fs_r.algo_posts[0]["reduceOnly"] is True, _fs_r.algo_posts
+    _ids_r = {a.get("algoId") for a in _fs_r._sp_algos}
+    assert "LK1" not in _ids_r and "T21" not in _ids_r and "SL1" in _ids_r and "T11" in _ids_r, _ids_r
+    _wr = eRL.state["watching"][0]
+    assert _wr["lock_sz"] == "0" and _wr["lock_px"] is None and _wr["tp2_sz"] == "1422", _wr
+    # 幂等重发
+    eRL._process_commands([{"id": "RL-B", "action": "relayout_tp", "symbol": "CRVUSDT"}])
+    assert eRL.state["handled_commands"].get("RL-B") == "already_relayout", eRL.state["handled_commands"]
+    assert len(_fs_r.algo_posts) == 1, "幂等重发不许再挂单"
+    # 挂新 TP2 被拒 → relayout_failed、盘口零改动
+    calls.clear()
+    _fs_r2 = FakeSplit(cfg, positions=_pos_crv, algos=[dict(a) for a in _algos_lock], fail_tp2=True)
+    eRL2 = fresh_exec(_fs_r2)
+    eRL2.state["watching"] = [dict(_w_lock)]
+    eRL2._process_commands([{"id": "RL-C", "action": "relayout_tp", "symbol": "CRVUSDT"}])
+    assert eRL2.state["handled_commands"].get("RL-C") == "relayout_failed", eRL2.state["handled_commands"]
+    assert {a.get("algoId") for a in _fs_r2._sp_algos} == {"SL1", "LK1", "T11", "T21"}, _fs_r2._sp_algos
+    assert eRL2.state["watching"][0]["lock_sz"] == "474", eRL2.state["watching"]
     # (f) 保本移位成功后记录 sl_px 同步为新止损价（入场价 0.3000）
     calls.clear()
     eB37 = be_exec(FakeBE(cfg, last="0.33"), [dict(w_long)])
