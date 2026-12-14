@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-14 09:43:24",
+ "ts": "2026-12-14 09:48:48",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 123.03572715944253,
-  "available": 46.92474541115224
+  "total": 121.69745855944258,
+  "available": 53.87944276273654
  },
  "positions": [
   {
@@ -14,24 +14,17 @@
    "symbol": "ALLOUSDT",
    "inst_id": "ALLO-USDT-SWAP",
    "direction": "long",
-   "size": 88.0,
+   "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 2.9817999999998324,
-   "margin": 24.777263806337352,
+   "upl": 1.457549999999883,
+   "margin": 18.582947854753012,
    "algos": [
     {
      "sl": 0.13346,
      "tp": null,
-     "sz": 88.0,
+     "sz": 66.0,
      "sl_type": "mark",
      "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.14424,
-     "sz": 22.0,
-     "sl_type": "",
-     "tp_type": "mark"
     },
     {
      "sl": null,
@@ -57,7 +50,7 @@
    "direction": "long",
    "size": 58.0,
    "avg_px": 2.1279275862068965,
-   "upl": -1.0919999999999845,
+   "upl": -1.3355999999999835,
    "margin": 24.66860840235041,
    "algos": [
     {
@@ -98,7 +91,7 @@
    "direction": "long",
    "size": 3.4,
    "avg_px": 3.6565911765e-06,
-   "upl": -0.0575000010000087,
+   "upl": -0.4145000009999995,
    "margin": 24.85900954060271,
    "algos": [
     {
@@ -133,6 +126,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "ALLOUSDT",
+   "inst_id": "ALLO-USDT-SWAP",
+   "realized_pnl": 0.7069633063373091,
+   "close_px": 0.14426,
+   "time": "2026-12-14 09:44:34"
+  },
   {
    "symbol": "PIEVERSEUSDT",
    "inst_id": "PIEVERSE-USDT-SWAP",
@@ -265,13 +265,6 @@
    "realized_pnl": -5.626386119531924,
    "close_px": 49375.0,
    "time": "2026-12-09 20:38:08"
-  },
-  {
-   "symbol": "KATUSDT",
-   "inst_id": "KAT-USDT-SWAP",
-   "realized_pnl": -3.5536876643366058,
-   "close_px": 0.002793,
-   "time": "2026-12-09 20:17:25"
   }
  ],
  "active_watches": [],
