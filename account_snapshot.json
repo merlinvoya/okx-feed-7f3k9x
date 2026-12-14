@@ -1,26 +1,26 @@
 {
- "ts": "2026-12-14 18:51:11",
+ "ts": "2026-12-14 18:56:19",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 130.55795897512226,
+  "total": 131.2008589751223,
   "available": 11.109262312736536
  },
  "positions": [
   {
-   "be_moved": false,
+   "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "BTWUSDT",
    "inst_id": "BTW-USDT-SWAP",
    "direction": "short",
    "size": 23.0,
    "avg_px": 4.02,
-   "upl": 4.507999999999994,
+   "upl": 5.216399999999988,
    "margin": 18.492,
    "algos": [
     {
-     "sl": 4.22,
+     "sl": 4.02,
      "tp": null,
      "sz": 23.0,
      "sl_type": "mark",
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 698.0,
    "avg_px": 17.89,
-   "upl": 3.280599999999992,
+   "upl": 3.629599999999997,
    "margin": 24.97444,
    "algos": [
     {
@@ -91,7 +91,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 1.8271499999998682,
+   "upl": 2.0251499999998828,
    "margin": 18.581853330432757,
    "algos": [
     {
@@ -125,7 +125,7 @@
    "direction": "long",
    "size": 58.0,
    "avg_px": 2.1279275862068965,
-   "upl": -0.4713999999999885,
+   "upl": -0.6685999999999925,
    "margin": 24.65642115235041,
    "algos": [
     {
@@ -166,7 +166,7 @@
    "direction": "long",
    "size": 3.4,
    "avg_px": 3.6565911765e-06,
-   "upl": -1.2509000010000046,
+   "upl": -1.6623000009999995,
    "margin": 24.846632180602708,
    "algos": [
     {
