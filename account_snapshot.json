@@ -1,47 +1,13 @@
 {
- "ts": "2026-12-14 19:33:04",
+ "ts": "2026-12-14 19:38:21",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 126.0541589751223,
-  "available": 11.109262312736536
+  "total": 124.08735542512231,
+  "available": 29.607958762736537
  },
  "positions": [
-  {
-   "be_moved": true,
-   "be_trigger_r": 1.0,
-   "symbol": "BTWUSDT",
-   "inst_id": "BTW-USDT-SWAP",
-   "direction": "short",
-   "size": 23.0,
-   "avg_px": 4.02,
-   "upl": 1.7663999999999893,
-   "margin": 18.492,
-   "algos": [
-    {
-     "sl": 4.02,
-     "tp": null,
-     "sz": 23.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 3.45,
-     "sz": 15.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 3.66,
-     "sz": 8.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -50,7 +16,7 @@
    "direction": "short",
    "size": 698.0,
    "avg_px": 17.89,
-   "upl": 2.931600000000012,
+   "upl": 3.350400000000003,
    "margin": 24.97444,
    "algos": [
     {
@@ -91,7 +57,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 2.4409499999998774,
+   "upl": 1.879949999999884,
    "margin": 18.581853330432757,
    "algos": [
     {
@@ -125,7 +91,7 @@
    "direction": "long",
    "size": 58.0,
    "avg_px": 2.1279275862068965,
-   "upl": -1.7879999999999852,
+   "upl": -1.671999999999998,
    "margin": 24.65642115235041,
    "algos": [
     {
@@ -166,7 +132,7 @@
    "direction": "long",
    "size": 3.4,
    "avg_px": 3.6565911765e-06,
-   "upl": -1.8901000010000095,
+   "upl": -2.1383000010000064,
    "margin": 24.846632180602708,
    "algos": [
     {
@@ -204,9 +170,9 @@
   {
    "symbol": "BTWUSDT",
    "inst_id": "BTW-USDT-SWAP",
-   "realized_pnl": 0.75869565,
-   "close_px": 3.9200875,
-   "time": "2026-12-14 17:16:43"
+   "realized_pnl": 0.7653921000000012,
+   "close_px": 3.992509677419355,
+   "time": "2026-12-14 19:34:16"
   },
   {
    "symbol": "ALLOUSDT",
