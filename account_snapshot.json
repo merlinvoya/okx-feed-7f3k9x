@@ -1,13 +1,54 @@
 {
- "ts": "2026-12-14 23:47:34",
+ "ts": "2026-12-14 23:52:44",
  "version": "2.0.48",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 125.97975034512228,
-  "available": 59.70650586233924
+  "total": 127.20229745011521,
+  "available": 9.536234967339244
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "MONUSDT",
+   "inst_id": "MON-USDT-SWAP",
+   "direction": "long",
+   "size": 3305.0,
+   "avg_px": 0.0075711282904692,
+   "upl": 1.516059999992935,
+   "margin": 50.045158,
+   "algos": [
+    {
+     "sl": 0.00706,
+     "tp": null,
+     "sz": 3305.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.0087,
+     "sz": 1653.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.007804,
+     "sz": 826.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.0083,
+     "sz": 826.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +57,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 3.458400000000001,
+   "upl": 3.615600000000007,
    "margin": 18.75326832,
    "algos": [
     {
@@ -50,7 +91,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 3.2725499999998666,
+   "upl": 3.265949999999878,
    "margin": 18.577106610432757,
    "algos": [
     {
@@ -84,7 +125,7 @@
    "direction": "long",
    "size": 58.0,
    "avg_px": 2.1279275862068965,
-   "upl": -2.455000000000002,
+   "upl": -2.768199999999993,
    "margin": 24.65031955235041,
    "algos": [
     {
@@ -274,15 +315,5 @@
   "commands": 37,
   "watch": 3
  },
- "waiting_plans": [
-  {
-   "id": "R43-US-MON-ACC1",
-   "symbol": "MONUSDT",
-   "direction": "long",
-   "entry": 0.007556,
-   "margin_usdt": 50.0,
-   "margin_effective": 50.0,
-   "required_available": 52.0
-  }
- ]
+ "waiting_plans": []
 }
