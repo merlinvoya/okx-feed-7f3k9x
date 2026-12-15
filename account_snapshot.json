@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-16 02:27:44",
+ "ts": "2026-12-16 02:32:58",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 263.6905550495323,
-  "available": 63.85458720092605
+  "total": 262.5056212495323,
+  "available": 82.457427600997
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 5.5,
    "avg_px": 2.26,
-   "upl": -3.245000000000009,
+   "upl": -2.6400000000000023,
    "margin": 24.872485,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 1.01,
    "avg_px": 123.36,
-   "upl": 2.2826000000000053,
+   "upl": 2.2320999999999938,
    "margin": 24.93805775484072,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 23.3,
    "avg_px": 5.352,
-   "upl": 10.368500000000006,
+   "upl": 10.461700000000018,
    "margin": 24.95212658369664,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": -5.060890000007049,
+   "upl": -6.2176400000070595,
    "margin": 50.053310890004994,
    "algos": [
     {
@@ -152,7 +152,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 7.388400000000001,
+   "upl": 7.7027999999999945,
    "margin": 18.78393542,
    "algos": [
     {
@@ -177,43 +177,16 @@
      "tp_type": "mark"
     }
    ]
-  },
-  {
-   "be_moved": true,
-   "be_trigger_r": 1.0,
-   "symbol": "ALLOUSDT",
-   "inst_id": "ALLO-USDT-SWAP",
-   "direction": "long",
-   "size": 66.0,
-   "avg_px": 0.1407315909090911,
-   "upl": 1.0285499999998753,
-   "margin": 18.56457420007108,
-   "algos": [
-    {
-     "sl": 0.14067,
-     "tp": null,
-     "sz": 66.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.15255,
-     "sz": 22.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.15573,
-     "sz": 44.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
   }
  ],
  "recent_history": [
+  {
+   "symbol": "ALLOUSDT",
+   "inst_id": "ALLO-USDT-SWAP",
+   "realized_pnl": 0.7268558516552485,
+   "close_px": 0.14171,
+   "time": "2026-12-16 02:29:28"
+  },
   {
    "symbol": "FARTCOINUSDT",
    "inst_id": "FARTCOIN-USDT-SWAP",
@@ -255,13 +228,6 @@
    "realized_pnl": 0.7653921000000012,
    "close_px": 3.992509677419355,
    "time": "2026-12-14 19:34:16"
-  },
-  {
-   "symbol": "ALLOUSDT",
-   "inst_id": "ALLO-USDT-SWAP",
-   "realized_pnl": 0.7069633063373091,
-   "close_px": 0.14426,
-   "time": "2026-12-14 09:44:34"
   },
   {
    "symbol": "PIEVERSEUSDT",
