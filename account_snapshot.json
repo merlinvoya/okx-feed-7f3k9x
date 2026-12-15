@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-16 03:19:56",
+ "ts": "2026-12-16 03:25:10",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 261.48335164953227,
-  "available": 92.0393749789129
+  "total": 261.0574166495323,
+  "available": 110.7966849789129
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 21.92,
    "avg_px": 5.7,
-   "upl": -2.345440000000005,
+   "upl": -2.849599999999998,
    "margin": 24.9888,
    "algos": [
     {
@@ -45,46 +45,12 @@
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
-   "symbol": "NEARUSDT",
-   "inst_id": "NEAR-USDT-SWAP",
-   "direction": "short",
-   "size": 5.5,
-   "avg_px": 2.26,
-   "upl": -4.785000000000011,
-   "margin": 24.872485,
-   "algos": [
-    {
-     "sl": 2.37,
-     "tp": null,
-     "sz": 5.5,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 2.02,
-     "sz": 4.1,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 2.09,
-     "sz": 1.4,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "NVDAUSDT",
    "inst_id": "NVDA-USDT-SWAP",
    "direction": "short",
    "size": 1.01,
    "avg_px": 123.36,
-   "upl": 2.1512999999999955,
+   "upl": 1.9492999999999925,
    "margin": 24.93805775484072,
    "algos": [
     {
@@ -118,7 +84,7 @@
    "direction": "short",
    "size": 17.5,
    "avg_px": 5.352,
-   "upl": 10.342500000000003,
+   "upl": 10.447500000000007,
    "margin": 18.740867605780736,
    "algos": [
     {
@@ -145,7 +111,7 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": -5.622740000007067,
+   "upl": -3.970240000007048,
    "margin": 50.053310890004994,
    "algos": [
     {
@@ -179,7 +145,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 7.336000000000011,
+   "upl": 7.178800000000006,
    "margin": 18.78393542,
    "algos": [
     {
@@ -207,6 +173,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "NEARUSDT",
+   "inst_id": "NEAR-USDT-SWAP",
+   "realized_pnl": -6.12755,
+   "close_px": 2.37,
+   "time": "2026-12-16 03:25:07"
+  },
   {
    "symbol": "USARUSDT",
    "inst_id": "USAR-USDT-SWAP",
@@ -339,13 +312,6 @@
    "realized_pnl": -8.133601694498013,
    "close_px": 0.04447,
    "time": "2026-12-11 00:34:02"
-  },
-  {
-   "symbol": "UVXYUSDT",
-   "inst_id": "UVXY-USDT-SWAP",
-   "realized_pnl": -9.383592895856744,
-   "close_px": 21.07,
-   "time": "2026-12-10 23:31:48"
   }
  ],
  "active_watches": [],
