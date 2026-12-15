@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-15 10:31:14",
+ "ts": "2026-12-15 10:36:35",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 118.09692302771738,
-  "available": 22.54195800309087
+  "total": 119.64264589271751,
+  "available": 1.5106568680908705
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "FARTCOINUSDT",
+   "inst_id": "FARTCOIN-USDT-SWAP",
+   "direction": "short",
+   "size": 1975.0,
+   "avg_px": 0.0531110227848102,
+   "upl": -0.0572299999998608,
+   "margin": 20.978854,
+   "algos": [
+    {
+     "sl": 0.0572,
+     "tp": null,
+     "sz": 1975.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.043,
+     "sz": 1481.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.0465,
+     "sz": 494.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": -0.7974400000070568,
+   "upl": -0.0042400000070662,
    "margin": 50.05903397454229,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 6.340400000000004,
+   "upl": 6.654799999999998,
    "margin": 18.7666801,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 2.6125499999998842,
+   "upl": 3.1603499999998825,
    "margin": 18.5737409500914,
    "algos": [
     {
@@ -263,7 +297,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 129,
+  "feed": 130,
   "commands": 40,
   "watch": 3
  },
