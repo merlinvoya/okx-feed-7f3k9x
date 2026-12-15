@@ -1,47 +1,13 @@
 {
- "ts": "2026-12-15 09:43:58",
+ "ts": "2026-12-15 09:49:02",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 115.9220330277174,
-  "available": 5.819780319689652
+  "total": 113.33562302771736,
+  "available": 22.54195800309087
  },
  "positions": [
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "MINIMAXUSDT",
-   "inst_id": "MINIMAX-USDT-SWAP",
-   "direction": "short",
-   "size": 4.6,
-   "avg_px": 26.96,
-   "upl": -6.072000000000001,
-   "margin": 24.79218768340122,
-   "algos": [
-    {
-     "sl": 28.65,
-     "tp": null,
-     "sz": 4.6,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 24.3,
-     "sz": 1.2,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 22.05,
-     "sz": 3.4,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -50,7 +16,7 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": -6.28374000000704,
+   "upl": -6.647290000007059,
    "margin": 50.05903397454229,
    "algos": [
     {
@@ -84,7 +50,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 6.340400000000004,
+   "upl": 6.392799999999994,
    "margin": 18.7666801,
    "algos": [
     {
@@ -118,7 +84,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 3.9259499999998786,
+   "upl": 3.6817499999998726,
    "margin": 18.5737409500914,
    "algos": [
     {
@@ -146,6 +112,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "MINIMAXUSDT",
+   "inst_id": "MINIMAX-USDT-SWAP",
+   "realized_pnl": -8.143030316598782,
+   "close_px": 28.7,
+   "time": "2026-12-15 09:46:51"
+  },
   {
    "symbol": "LITUSDT",
    "inst_id": "LIT-USDT-SWAP",
@@ -278,13 +251,6 @@
    "realized_pnl": -4.831219049043338,
    "close_px": 0.1183,
    "time": "2026-12-10 12:48:18"
-  },
-  {
-   "symbol": "LITUSDT",
-   "inst_id": "LIT-USDT-SWAP",
-   "realized_pnl": -0.0268523941208572,
-   "close_px": 1.95,
-   "time": "2026-12-10 06:40:11"
   }
  ],
  "active_watches": [],
@@ -298,7 +264,7 @@
  ],
  "applied_seqs": {
   "feed": 129,
-  "commands": 39,
+  "commands": 40,
   "watch": 3
  },
  "waiting_plans": []
