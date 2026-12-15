@@ -1,47 +1,13 @@
 {
- "ts": "2026-12-15 19:44:19",
+ "ts": "2026-12-15 19:49:25",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 261.04117604220755,
-  "available": 147.81834027759086
+  "total": 260.3851022522076,
+  "available": 163.63245280092605
  },
  "positions": [
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "FARTCOINUSDT",
-   "inst_id": "FARTCOIN-USDT-SWAP",
-   "direction": "short",
-   "size": 1975.0,
-   "avg_px": 0.0531110227848102,
-   "upl": -4.856479999999864,
-   "margin": 20.96241631333503,
-   "algos": [
-    {
-     "sl": 0.0572,
-     "tp": null,
-     "sz": 1975.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.043,
-     "sz": 1481.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.0465,
-     "sz": 494.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -50,7 +16,7 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": 1.1855599999929483,
+   "upl": 0.8220099999929574,
    "margin": 50.06657358424088,
    "algos": [
     {
@@ -84,7 +50,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 7.126399999999997,
+   "upl": 7.231199999999995,
    "margin": 18.77525536,
    "algos": [
     {
@@ -118,7 +84,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 1.4641499999998713,
+   "upl": 1.292549999999883,
    "margin": 18.565060507047885,
    "algos": [
     {
@@ -146,6 +112,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "FARTCOINUSDT",
+   "inst_id": "FARTCOIN-USDT-SWAP",
+   "realized_pnl": -5.21718861166476,
+   "close_px": 0.0556899139240506,
+   "time": "2026-12-15 19:47:47"
+  },
   {
    "symbol": "MINIMAXUSDT",
    "inst_id": "MINIMAX-USDT-SWAP",
@@ -278,13 +251,6 @@
    "realized_pnl": -4.012189194962199,
    "close_px": 0.3219297297297297,
    "time": "2026-12-10 22:17:33"
-  },
-  {
-   "symbol": "WIFUSDT",
-   "inst_id": "WIF-USDT-SWAP",
-   "realized_pnl": -4.831219049043338,
-   "close_px": 0.1183,
-   "time": "2026-12-10 12:48:18"
   }
  ],
  "active_watches": [],
@@ -298,7 +264,7 @@
  ],
  "applied_seqs": {
   "feed": 131,
-  "commands": 40,
+  "commands": 41,
   "watch": 3
  },
  "waiting_plans": []
