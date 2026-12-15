@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-15 22:31:41",
+ "ts": "2026-12-15 22:36:48",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 259.94993458447897,
-  "available": 138.62978200092604
+  "total": 260.9775377844789,
+  "available": 113.64876520092605
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "NVDAUSDT",
+   "inst_id": "NVDA-USDT-SWAP",
+   "direction": "short",
+   "size": 1.01,
+   "avg_px": 123.36,
+   "upl": 0.5656000000000023,
+   "margin": 24.91872,
+   "algos": [
+    {
+     "sl": 129.0,
+     "tp": null,
+     "sz": 1.01,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 110.0,
+     "sz": 0.76,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 114.5,
+     "sz": 0.25,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 23.3,
    "avg_px": 5.352,
-   "upl": 0.0699000000000027,
+   "upl": 1.7940999999999991,
    "margin": 24.94032,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": 0.326259999992949,
+   "upl": -1.0618400000070634,
    "margin": 50.055671793488976,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 6.13080000000001,
+   "upl": 6.4452000000000025,
    "margin": 18.77957574,
    "algos": [
     {
@@ -118,7 +152,7 @@
    "direction": "long",
    "size": 66.0,
    "avg_px": 0.1407315909090911,
-   "upl": 2.3617499999998715,
+   "upl": 2.3221499999998683,
    "margin": 18.569275050071077,
    "algos": [
     {
@@ -297,7 +331,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 133,
+  "feed": 134,
   "commands": 41,
   "watch": 3
  },
