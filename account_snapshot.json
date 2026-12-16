@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-16 08:00:44",
+ "ts": "2026-12-16 08:05:57",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 270.91843465427365,
-  "available": 110.7966849789129
+  "total": 271.99581565427366,
+  "available": 85.8627759789129
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "JUPUSDT",
+   "inst_id": "JUP-USDT-SWAP",
+   "direction": "short",
+   "size": 69.0,
+   "avg_px": 0.1805,
+   "upl": 0.3450000000000003,
+   "margin": 24.909,
+   "algos": [
+    {
+     "sl": 0.1932,
+     "tp": null,
+     "sz": 69.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.152,
+     "sz": 52.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.1605,
+     "sz": 17.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": true,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 21.92,
    "avg_px": 5.7,
-   "upl": 6.970560000000011,
+   "upl": 7.233600000000002,
    "margin": 24.9888,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 1.01,
    "avg_px": 123.36,
-   "upl": 4.989399999999998,
+   "upl": 4.898499999999994,
    "margin": 24.951551348923623,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "short",
    "size": 17.5,
    "avg_px": 5.352,
-   "upl": 11.812500000000012,
+   "upl": 11.637500000000001,
    "margin": 18.742294659951845,
    "algos": [
     {
@@ -111,7 +145,7 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": -10.877690000007048,
+   "upl": -10.117540000007061,
    "margin": 50.05791468649234,
    "algos": [
     {
@@ -324,7 +358,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 140,
+  "feed": 141,
   "commands": 43,
   "watch": 3
  },
