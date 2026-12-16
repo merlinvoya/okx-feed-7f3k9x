@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-16 09:23:55",
+ "ts": "2026-12-16 09:29:01",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 272.2821340442738,
-  "available": 94.31926905539818
+  "total": 272.9505517842738,
+  "available": 103.02356679539818
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 260.0,
    "avg_px": 0.0480831538461539,
-   "upl": 5.416200000000143,
+   "upl": 6.092200000000133,
    "margin": 25.00324,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 69.0,
    "avg_px": 0.1805,
-   "upl": -0.8969999999999969,
+   "upl": -0.6210000000000082,
    "margin": 24.909,
    "algos": [
     {
@@ -82,24 +82,17 @@
    "symbol": "KORUUSDT",
    "inst_id": "KORU-USDT-SWAP",
    "direction": "short",
-   "size": 21.92,
+   "size": 16.44,
    "avg_px": 5.7,
-   "upl": 9.710560000000012,
-   "margin": 24.9888,
+   "upl": 6.93768000000001,
+   "margin": 18.7416,
    "algos": [
     {
      "sl": 5.701,
      "tp": null,
-     "sz": 21.92,
+     "sz": 16.44,
      "sl_type": "mark",
      "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 5.25,
-     "sz": 5.48,
-     "sl_type": "",
-     "tp_type": "mark"
     },
     {
      "sl": null,
@@ -118,7 +111,7 @@
    "direction": "short",
    "size": 1.01,
    "avg_px": 123.36,
-   "upl": 5.363100000000002,
+   "upl": 5.342900000000006,
    "margin": 24.951551348923623,
    "algos": [
     {
@@ -179,7 +172,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 9.065200000000003,
+   "upl": 9.11760000000001,
    "margin": 18.79241898,
    "algos": [
     {
@@ -207,6 +200,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "KORUUSDT",
+   "inst_id": "KORU-USDT-SWAP",
+   "realized_pnl": 2.39462574,
+   "close_px": 5.249,
+   "time": "2026-12-16 09:23:59"
+  },
   {
    "symbol": "MONUSDT",
    "inst_id": "MON-USDT-SWAP",
@@ -339,13 +339,6 @@
    "realized_pnl": -7.39747586948961,
    "close_px": 0.0413969295774648,
    "time": "2026-12-11 18:17:18"
-  },
-  {
-   "symbol": "HYPEUSDT",
-   "inst_id": "HYPE-USDT-SWAP",
-   "realized_pnl": -3.958420436655657,
-   "close_px": 61.368,
-   "time": "2026-12-11 03:07:04"
   }
  ],
  "active_watches": [],
