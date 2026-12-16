@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-16 11:28:12",
+ "ts": "2026-12-16 11:33:34",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 232.19800912427377,
-  "available": 126.30744413539831
+  "total": 230.1839753742738,
+  "available": 155.00040504535016
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 69.0,
    "avg_px": 0.1805,
-   "upl": -2.4840000000000138,
+   "upl": -3.311999999999999,
    "margin": 24.909,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 1.01,
    "avg_px": 123.36,
-   "upl": 3.6157999999999983,
+   "upl": 3.292600000000005,
    "margin": 24.951551348923623,
    "algos": [
     {
@@ -79,39 +79,12 @@
   {
    "be_moved": true,
    "be_trigger_r": 1.0,
-   "symbol": "USARUSDT",
-   "inst_id": "USAR-USDT-SWAP",
-   "direction": "short",
-   "size": 17.5,
-   "avg_px": 5.352,
-   "upl": 10.027500000000007,
-   "margin": 18.742294659951845,
-   "algos": [
-    {
-     "sl": 5.352,
-     "tp": null,
-     "sz": 17.5,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 4.45,
-     "sz": 17.5,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": true,
-   "be_trigger_r": 1.0,
    "symbol": "GIGGLEUSDT",
    "inst_id": "GIGGLE-USDT-SWAP",
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 7.336000000000011,
+   "upl": 6.550000000000001,
    "margin": 18.79241898,
    "algos": [
     {
@@ -140,6 +113,13 @@
  ],
  "recent_history": [
   {
+   "symbol": "USARUSDT",
+   "inst_id": "USAR-USDT-SWAP",
+   "realized_pnl": 13.414191487867747,
+   "close_px": 4.771789699570816,
+   "time": "2026-12-16 11:29:14"
+  },
+  {
    "symbol": "KORUUSDT",
    "inst_id": "KORU-USDT-SWAP",
    "realized_pnl": 2.29842708,
@@ -166,13 +146,6 @@
    "realized_pnl": -6.12755,
    "close_px": 2.37,
    "time": "2026-12-16 03:25:07"
-  },
-  {
-   "symbol": "USARUSDT",
-   "inst_id": "USAR-USDT-SWAP",
-   "realized_pnl": 3.462098183696638,
-   "close_px": 4.744,
-   "time": "2026-12-16 03:00:44"
   },
   {
    "symbol": "ALLOUSDT",
