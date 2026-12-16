@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-16 10:52:52",
+ "ts": "2026-12-16 10:57:55",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 235.0891477842738,
-  "available": 107.66204279539832
+  "total": 233.90290912427378,
+  "available": 126.30744413539831
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 69.0,
    "avg_px": 0.1805,
-   "upl": -2.1390000000000136,
+   "upl": -1.7940000000000131,
    "margin": 24.909,
    "algos": [
     {
@@ -45,39 +45,12 @@
   {
    "be_moved": true,
    "be_trigger_r": 1.0,
-   "symbol": "KORUUSDT",
-   "inst_id": "KORU-USDT-SWAP",
-   "direction": "short",
-   "size": 16.44,
-   "avg_px": 5.7,
-   "upl": 0.8384400000000026,
-   "margin": 18.7416,
-   "algos": [
-    {
-     "sl": 5.701,
-     "tp": null,
-     "sz": 16.44,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 5.0,
-     "sz": 16.44,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": true,
-   "be_trigger_r": 1.0,
    "symbol": "NVDAUSDT",
    "inst_id": "NVDA-USDT-SWAP",
    "direction": "short",
    "size": 1.01,
    "avg_px": 123.36,
-   "upl": 4.353100000000002,
+   "upl": 4.140999999999995,
    "margin": 24.951551348923623,
    "algos": [
     {
@@ -111,7 +84,7 @@
    "direction": "short",
    "size": 17.5,
    "avg_px": 5.352,
-   "upl": 10.482500000000003,
+   "upl": 10.36000000000001,
    "margin": 18.742294659951845,
    "algos": [
     {
@@ -138,7 +111,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 7.755200000000002,
+   "upl": 7.493199999999998,
    "margin": 18.79241898,
    "algos": [
     {
@@ -167,18 +140,18 @@
  ],
  "recent_history": [
   {
+   "symbol": "KORUUSDT",
+   "inst_id": "KORU-USDT-SWAP",
+   "realized_pnl": 2.29842708,
+   "close_px": 5.5895,
+   "time": "2026-12-16 10:54:42"
+  },
+  {
    "symbol": "BASEDUSDT",
    "inst_id": "BASED-USDT-SWAP",
    "realized_pnl": -0.39695209999984,
    "close_px": 0.0481876923076923,
    "time": "2026-12-16 10:45:49"
-  },
-  {
-   "symbol": "KORUUSDT",
-   "inst_id": "KORU-USDT-SWAP",
-   "realized_pnl": 2.39462574,
-   "close_px": 5.249,
-   "time": "2026-12-16 09:23:59"
   },
   {
    "symbol": "MONUSDT",
