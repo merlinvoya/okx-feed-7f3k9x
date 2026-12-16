@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-17 00:45:55",
+ "ts": "2026-12-17 00:51:15",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 232.81737568147295,
-  "available": 179.8236406011477
+  "total": 231.96590211142802,
+  "available": 154.7476790311477
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "MEMEUSDT",
+   "inst_id": "MEME-USDT-SWAP",
+   "direction": "long",
+   "size": 3798.0,
+   "avg_px": 0.0003292973670354,
+   "upl": -0.1129400000449297,
+   "margin": 25.013428,
+   "algos": [
+    {
+     "sl": 0.0003145,
+     "tp": null,
+     "sz": 3798.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.0003687,
+     "sz": 2848.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.0003589,
+     "sz": 950.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 69.0,
    "avg_px": 0.1805,
-   "upl": 1.3109999999999897,
+   "upl": 0.8969999999999969,
    "margin": 24.90818480032527,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 7.9647999999999985,
+   "upl": 7.7027999999999945,
    "margin": 18.80975028,
    "algos": [
     {
@@ -229,7 +263,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 144,
+  "feed": 145,
   "commands": 44,
   "watch": 3
  },
