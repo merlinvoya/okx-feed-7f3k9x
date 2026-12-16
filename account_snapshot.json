@@ -1,26 +1,26 @@
 {
- "ts": "2026-12-16 07:55:32",
+ "ts": "2026-12-16 08:00:44",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 269.2658541879203,
+  "total": 270.91843465427365,
   "available": 110.7966849789129
  },
  "positions": [
   {
-   "be_moved": false,
+   "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "KORUUSDT",
    "inst_id": "KORU-USDT-SWAP",
    "direction": "short",
    "size": 21.92,
    "avg_px": 5.7,
-   "upl": 4.668960000000002,
+   "upl": 6.970560000000011,
    "margin": 24.9888,
    "algos": [
     {
-     "sl": 5.94,
+     "sl": 5.701,
      "tp": null,
      "sz": 21.92,
      "sl_type": "mark",
@@ -50,8 +50,8 @@
    "direction": "short",
    "size": 1.01,
    "avg_px": 123.36,
-   "upl": 5.05,
-   "margin": 24.93805775484072,
+   "upl": 4.989399999999998,
+   "margin": 24.951551348923623,
    "algos": [
     {
      "sl": 129.0,
@@ -84,8 +84,8 @@
    "direction": "short",
    "size": 17.5,
    "avg_px": 5.352,
-   "upl": 11.900000000000011,
-   "margin": 18.740867605780736,
+   "upl": 11.812500000000012,
+   "margin": 18.742294659951845,
    "algos": [
     {
      "sl": 5.352,
@@ -111,8 +111,8 @@
    "direction": "long",
    "size": 3305.0,
    "avg_px": 0.0075711282904692,
-   "upl": -10.448040000007047,
-   "margin": 50.04350472839298,
+   "upl": -10.877690000007048,
+   "margin": 50.05791468649234,
    "algos": [
     {
      "sl": null,
@@ -145,8 +145,8 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 9.798800000000005,
-   "margin": 18.78821912,
+   "upl": 9.694000000000006,
+   "margin": 18.79241898,
    "algos": [
     {
      "sl": 17.9,
