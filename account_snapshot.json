@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-16 09:13:23",
+ "ts": "2026-12-16 09:18:48",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 268.5259175542738,
-  "available": 60.7970278789129
+  "total": 269.45501404427375,
+  "available": 94.31926905539818
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 260.0,
    "avg_px": 0.0480831538461539,
-   "upl": 1.9582000000001487,
+   "upl": 4.194200000000148,
    "margin": 25.00324,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 69.0,
    "avg_px": 0.1805,
-   "upl": -0.6900000000000006,
+   "upl": -0.8969999999999969,
    "margin": 24.909,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 21.92,
    "avg_px": 5.7,
-   "upl": 8.724160000000014,
+   "upl": 8.263839999999997,
    "margin": 24.9888,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "short",
    "size": 1.01,
    "avg_px": 123.36,
-   "upl": 5.484299999999992,
+   "upl": 5.3025,
    "margin": 24.951551348923623,
    "algos": [
     {
@@ -152,7 +152,7 @@
    "direction": "short",
    "size": 17.5,
    "avg_px": 5.352,
-   "upl": 11.882500000000004,
+   "upl": 11.724999999999998,
    "margin": 18.742294659951845,
    "algos": [
     {
@@ -172,40 +172,6 @@
    ]
   },
   {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "MONUSDT",
-   "inst_id": "MON-USDT-SWAP",
-   "direction": "long",
-   "size": 3305.0,
-   "avg_px": 0.0075711282904692,
-   "upl": -16.330940000007054,
-   "margin": 50.05791468649234,
-   "algos": [
-    {
-     "sl": null,
-     "tp": 0.0087,
-     "sz": 2479.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": 0.00706,
-     "tp": null,
-     "sz": 3305.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.0083,
-     "sz": 826.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
    "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "GIGGLEUSDT",
@@ -213,7 +179,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 9.222400000000007,
+   "upl": 9.170000000000002,
    "margin": 18.79241898,
    "algos": [
     {
@@ -241,6 +207,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "MONUSDT",
+   "inst_id": "MON-USDT-SWAP",
+   "realized_pnl": -16.648029718516202,
+   "close_px": 0.0070743425113464,
+   "time": "2026-12-16 09:18:46"
+  },
   {
    "symbol": "NEARUSDT",
    "inst_id": "NEAR-USDT-SWAP",
@@ -373,13 +346,6 @@
    "realized_pnl": -3.958420436655657,
    "close_px": 61.368,
    "time": "2026-12-11 03:07:04"
-  },
-  {
-   "symbol": "STRKUSDT",
-   "inst_id": "STRK-USDT-SWAP",
-   "realized_pnl": -8.133601694498013,
-   "close_px": 0.04447,
-   "time": "2026-12-11 00:34:02"
   }
  ],
  "active_watches": [],
@@ -392,8 +358,8 @@
   }
  ],
  "applied_seqs": {
-  "feed": 143,
-  "commands": 43,
+  "feed": 144,
+  "commands": 44,
   "watch": 3
  },
  "waiting_plans": []
