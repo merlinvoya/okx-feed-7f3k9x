@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-17 14:44:52",
+ "ts": "2026-12-17 14:49:54",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 228.51888581209434,
-  "available": 105.1421344311477
+  "total": 228.64243581209436,
+  "available": 123.4201605075489
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 2.157599999999991,
+   "upl": 2.4011999999999922,
    "margin": 24.97944,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 2.6,
    "avg_px": 47.12,
-   "upl": 3.119999999999989,
+   "upl": 3.3279999999999847,
    "margin": 24.5024,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 2.8115199999550797,
+   "upl": 3.0014199999550844,
    "margin": 25.842886155130163,
    "algos": [
     {
@@ -111,40 +111,6 @@
    ]
   },
   {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "JUPUSDT",
-   "inst_id": "JUP-USDT-SWAP",
-   "direction": "short",
-   "size": 69.0,
-   "avg_px": 0.1805,
-   "upl": -6.417000000000002,
-   "margin": 24.8985760764012,
-   "algos": [
-    {
-     "sl": 0.1932,
-     "tp": null,
-     "sz": 69.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.152,
-     "sz": 52.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.1605,
-     "sz": 17.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
    "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "GIGGLEUSDT",
@@ -152,7 +118,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 2.6724000000000085,
+   "upl": 2.357999999999996,
    "margin": 18.808929149460226,
    "algos": [
     {
@@ -180,6 +146,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "JUPUSDT",
+   "inst_id": "JUP-USDT-SWAP",
+   "realized_pnl": -6.6558829235988,
+   "close_px": 0.19,
+   "time": "2026-12-17 14:49:22"
+  },
   {
    "symbol": "NVDAUSDT",
    "inst_id": "NVDA-USDT-SWAP",
@@ -312,13 +285,6 @@
    "realized_pnl": -1.9863443598858863,
    "close_px": 57.94,
    "time": "2026-12-12 20:14:28"
-  },
-  {
-   "symbol": "INTWUSDT",
-   "inst_id": "INTW-USDT-SWAP",
-   "realized_pnl": -3.8420340251537684,
-   "close_px": 4.62,
-   "time": "2026-12-12 00:47:53"
   }
  ],
  "active_watches": [],
@@ -332,7 +298,7 @@
  ],
  "applied_seqs": {
   "feed": 150,
-  "commands": 44,
+  "commands": 45,
   "watch": 3
  },
  "waiting_plans": []
