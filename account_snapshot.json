@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-17 09:44:57",
+ "ts": "2026-12-17 09:50:09",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 224.67540866224013,
-  "available": 154.7476790311477
+  "total": 225.71241266224013,
+  "available": 130.1840230311477
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "SQQQUSDT",
+   "inst_id": "SQQQ-USDT-SWAP",
+   "direction": "short",
+   "size": 2.6,
+   "avg_px": 47.12,
+   "upl": 0.1039999999999978,
+   "margin": 24.5024,
+   "algos": [
+    {
+     "sl": 49.11,
+     "tp": null,
+     "sz": 2.6,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 40.8,
+     "sz": 2.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 43.38,
+     "sz": 0.6,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": -0.0369800000449279,
+   "upl": 0.2288799999550786,
    "margin": 25.567359541911692,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 69.0,
    "avg_px": 0.1805,
-   "upl": -3.9330000000000074,
+   "upl": -3.5189999999999957,
    "margin": 24.900675209225682,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "short",
    "size": 524.0,
    "avg_px": 17.89,
-   "upl": 4.611199999999995,
+   "upl": 4.925600000000006,
    "margin": 18.81847488,
    "algos": [
     {
@@ -263,7 +297,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 146,
+  "feed": 147,
   "commands": 44,
   "watch": 3
  },
