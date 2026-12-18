@@ -570,6 +570,7 @@ v2.0.36（2026-12-06，用户指令——存量仓补二段止盈）：
 """
 
 import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -587,7 +588,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.52"
+VERSION = "2.0.53"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1059,6 +1060,8 @@ def _ntfy_encrypt(master, plaintext):
     nonce=os.urandom(16)；keystream 第 i 块＝HMAC-SHA256(enc_key,
     nonce‖i 大端 4 字节) 拼接截断，明文 XOR 得 ct；tag＝HMAC-SHA256
     (enc_key, b"tag"‖nonce‖ct)[:16]；密文文本＝base64(nonce‖ct‖tag)"""
+    if len(plaintext) > 1500:
+        plaintext = b"GZ1" + gzip.compress(plaintext)
     enc_key = _ntfy_enc_key(master)
     nonce = os.urandom(16)
     ks = _ntfy_keystream(enc_key, nonce, len(plaintext))
@@ -1082,7 +1085,13 @@ def _ntfy_decrypt(master, text):
     if not hmac.compare_digest(want, tag):
         return None
     ks = _ntfy_keystream(enc_key, nonce, len(ct))
-    return bytes(a ^ b for a, b in zip(ct, ks))
+    pt = bytes(a ^ b for a, b in zip(ct, ks))
+    if pt[:3] == b"GZ1":
+        try:
+            return gzip.decompress(pt[3:])
+        except Exception:
+            return None
+    return pt
 
 
 def _clordid_for(plan_id):
