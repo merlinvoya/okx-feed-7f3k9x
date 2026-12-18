@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-18 11:32:24",
+ "ts": "2026-12-18 11:37:29",
  "version": "2.0.51",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 242.07445320821643,
+  "total": 241.89237320821644,
   "available": 149.96436945700913
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 4.698000000000005,
+   "upl": 4.489199999999997,
    "margin": 24.97944,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 2.0,
    "avg_px": 47.12,
-   "upl": 9.099999999999994,
+   "upl": 8.959999999999994,
    "margin": 18.848,
    "algos": [
     {
@@ -77,7 +77,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 7.559019999955073,
+   "upl": 7.710939999955076,
    "margin": 26.96042375125224,
    "algos": [
     {
@@ -328,5 +328,11 @@
    "required_available": 26.0
   }
  ],
- "order_errors": []
+ "order_errors": [
+  {
+   "id": "R52-PI-LIMIT-20261218",
+   "ts": "2026-12-18 11:32:31",
+   "error": "RuntimeError: OKX 拒绝下单：You can't trade this pair or borrow this crypto due to local compliance restrictions. "
+  }
+ ]
 }
