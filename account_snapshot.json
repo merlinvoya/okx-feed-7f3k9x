@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-18 21:28:34",
+ "ts": "2026-12-18 21:33:47",
  "version": "2.0.53",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 257.40101288041035,
+  "total": 257.09071988041035,
   "available": 85.81391800329877
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 13241.0,
    "avg_px": 9.43507038744e-05,
-   "upl": 0.0936190000930397,
+   "upl": -0.0785139999069609,
    "margin": 24.9922177171,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": -0.2880000000000195,
+   "upl": -0.5040000000000021,
    "margin": 24.8472,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 91.0,
    "avg_px": 0.1374,
-   "upl": 4.3679999999999986,
+   "upl": 4.550000000000004,
    "margin": 24.998174915111147,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 8.00399999999999,
+   "upl": 7.6560000000000095,
    "margin": 24.97944,
    "algos": [
     {
@@ -152,7 +152,7 @@
    "direction": "short",
    "size": 2.0,
    "avg_px": 47.12,
-   "upl": 9.739999999999995,
+   "upl": 9.679999999999993,
    "margin": 18.848,
    "algos": [
     {
@@ -179,7 +179,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 3.836979999955084,
+   "upl": 4.14081999995507,
    "margin": 27.167463244852346,
    "algos": [
     {
@@ -412,11 +412,39 @@
   }
  ],
  "applied_seqs": {
-  "feed": 154,
+  "feed": 155,
   "commands": 47,
   "watch": 11
  },
- "waiting_plans": [],
+ "waiting_plans": [
+  {
+   "id": "R54-XRP-S",
+   "symbol": "XRPUSDT",
+   "direction": "short",
+   "entry": 0.7522,
+   "margin_usdt": 25.0,
+   "margin_effective": 25.0,
+   "required_available": 26.0
+  },
+  {
+   "id": "R54-TRUMP-S",
+   "symbol": "TRUMPUSDT",
+   "direction": "short",
+   "entry": 0.7432,
+   "margin_usdt": 25.0,
+   "margin_effective": 25.0,
+   "required_available": 26.0
+  },
+  {
+   "id": "R54-CFX-S",
+   "symbol": "CFXUSDT",
+   "direction": "short",
+   "entry": 0.03003,
+   "margin_usdt": 25.0,
+   "margin_effective": 25.0,
+   "required_available": 26.0
+  }
+ ],
  "order_errors": [
   {
    "id": "R52-PI-LIMIT-20261218",
