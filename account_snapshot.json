@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-18 22:33:06",
+ "ts": "2026-12-18 22:38:36",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 259.0501551004106,
-  "available": 23.648699256788404
+  "total": 267.44700180041065,
+  "available": 11.721800956788403
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "NVDAUSDT",
+   "inst_id": "NVDA-USDT-SWAP",
+   "direction": "long",
+   "size": 0.8,
+   "avg_px": 136.45,
+   "upl": 0.3519999999999982,
+   "margin": 21.832,
+   "algos": [
+    {
+     "sl": 131.8,
+     "tp": null,
+     "sz": 0.8,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 153.73,
+     "sz": 0.6,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 149.41,
+     "sz": 0.2,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 19.0,
    "avg_px": 638.17,
-   "upl": -1.4288000000000183,
+   "upl": -1.1665999999999974,
    "margin": 24.25046,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 415.0,
    "avg_px": 0.0300681927710844,
-   "upl": -0.7544999999997292,
+   "upl": -0.9204999999997368,
    "margin": 24.9566,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "short",
    "size": 1683.0,
    "avg_px": 0.7422,
-   "upl": -0.1346400000000039,
+   "upl": -0.3366000000000003,
    "margin": 24.982452,
    "algos": [
     {
@@ -118,7 +152,7 @@
    "direction": "short",
    "size": 1.66,
    "avg_px": 0.7515,
-   "upl": -0.4150000000000096,
+   "upl": -0.1992000000000149,
    "margin": 24.9498,
    "algos": [
     {
@@ -152,7 +186,7 @@
    "direction": "short",
    "size": 13241.0,
    "avg_px": 9.43507038744e-05,
-   "upl": -0.3168519999069631,
+   "upl": -0.2506469999069615,
    "margin": 24.9922177171,
    "algos": [
     {
@@ -186,7 +220,7 @@
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": 0.1439999999999969,
+   "upl": 1.295999999999998,
    "margin": 24.8472,
    "algos": [
     {
@@ -220,7 +254,7 @@
    "direction": "long",
    "size": 68.0,
    "avg_px": 0.1374,
-   "upl": 2.856000000000006,
+   "upl": 4.284,
    "margin": 18.679954881621516,
    "algos": [
     {
@@ -245,15 +279,15 @@
    "symbol": "AXTIUSDT",
    "inst_id": "AXTI-USDT-SWAP",
    "direction": "long",
-   "size": 3.48,
+   "size": 2.61,
    "avg_px": 35.89,
-   "upl": 11.13600000000001,
-   "margin": 24.97944,
+   "upl": 12.81509999999999,
+   "margin": 18.73458,
    "algos": [
     {
      "sl": 35.9,
      "tp": null,
-     "sz": 3.48,
+     "sz": 2.61,
      "sl_type": "mark",
      "tp_type": ""
     },
@@ -261,13 +295,6 @@
      "sl": null,
      "tp": 43.8,
      "sz": 2.61,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 40.1,
-     "sz": 0.87,
      "sl_type": "",
      "tp_type": "mark"
     }
@@ -281,7 +308,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 4.444659999955078,
+   "upl": 4.330719999955075,
    "margin": 27.167463244852346,
    "algos": [
     {
@@ -309,6 +336,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "AXTIUSDT",
+   "inst_id": "AXTI-USDT-SWAP",
+   "realized_pnl": 3.6523731,
+   "close_px": 40.18,
+   "time": "2026-12-18 22:37:13"
+  },
   {
    "symbol": "MMTUSDT",
    "inst_id": "MMT-USDT-SWAP",
@@ -441,13 +475,6 @@
    "realized_pnl": 0.7653921000000012,
    "close_px": 3.992509677419355,
    "time": "2026-12-14 19:34:16"
-  },
-  {
-   "symbol": "PIEVERSEUSDT",
-   "inst_id": "PIEVERSE-USDT-SWAP",
-   "realized_pnl": 0.9285275499999917,
-   "close_px": 4.741532692307692,
-   "time": "2026-12-13 22:31:06"
   }
  ],
  "active_watches": [],
@@ -518,17 +545,7 @@
   "commands": 47,
   "watch": 11
  },
- "waiting_plans": [
-  {
-   "id": "R54-NVDA-L",
-   "symbol": "NVDAUSDT",
-   "direction": "long",
-   "entry": 137.99,
-   "margin_usdt": 22.0,
-   "margin_effective": 22.0,
-   "required_available": 23.0
-  }
- ],
+ "waiting_plans": [],
  "order_errors": [
   {
    "id": "R52-PI-LIMIT-20261218",
