@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-18 10:18:11",
+ "ts": "2026-12-18 10:28:53",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 242.47937320821643,
+  "total": 242.54671320821646,
   "available": 149.96436945700913
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 4.036799999999988,
+   "upl": 4.315200000000007,
    "margin": 24.97944,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 2.0,
    "avg_px": 47.12,
-   "upl": 8.83999999999999,
+   "upl": 8.86,
    "margin": 18.848,
    "algos": [
     {
@@ -77,7 +77,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 8.850339999955082,
+   "upl": 8.584479999955077,
    "margin": 26.96042375125224,
    "algos": [
     {
@@ -246,7 +246,64 @@
    "time": "2026-12-12 20:14:28"
   }
  ],
- "active_watches": [],
+ "active_watches": [
+  {
+   "id": "R52-main-1-ENAUSDT",
+   "symbol": "ENAUSDT",
+   "direction": "long",
+   "trigger_price": 0.12009,
+   "void_price": 0.11695,
+   "expires_at": "2026-12-18T14:45:00+08:00"
+  },
+  {
+   "id": "R52-main-3-PUMPUSDT",
+   "symbol": "PUMPUSDT",
+   "direction": "long",
+   "trigger_price": 0.002628,
+   "void_price": 0.0025594,
+   "expires_at": "2026-12-18T14:45:00+08:00"
+  },
+  {
+   "id": "R52-main-4-MMTUSDT",
+   "symbol": "MMTUSDT",
+   "direction": "long",
+   "trigger_price": 0.1365,
+   "void_price": 0.13293,
+   "expires_at": "2026-12-18T14:45:00+08:00"
+  },
+  {
+   "id": "R52-main-6-NEARUSDT",
+   "symbol": "NEARUSDT",
+   "direction": "short",
+   "trigger_price": 2.223,
+   "void_price": 2.2805,
+   "expires_at": "2026-12-18T14:45:00+08:00"
+  },
+  {
+   "id": "R52-main-7-TRUMPUSDT",
+   "symbol": "TRUMPUSDT",
+   "direction": "short",
+   "trigger_price": 0.7556,
+   "void_price": 0.77515,
+   "expires_at": "2026-12-18T14:45:00+08:00"
+  },
+  {
+   "id": "R52-smallcap-6-SOONUSDT",
+   "symbol": "SOONUSDT",
+   "direction": "short",
+   "trigger_price": 0.2133,
+   "void_price": 0.21882,
+   "expires_at": "2026-12-18T14:45:00+08:00"
+  },
+  {
+   "id": "R52-smallcap-7-PIUSDT",
+   "symbol": "PIUSDT",
+   "direction": "short",
+   "trigger_price": 0.05108,
+   "void_price": 0.0524,
+   "expires_at": "2026-12-18T14:45:00+08:00"
+  }
+ ],
  "watch_events": [
   {
    "id": "AUDIT-WATCH-1207",
@@ -258,7 +315,7 @@
  "applied_seqs": {
   "feed": 150,
   "commands": 45,
-  "watch": 3
+  "watch": 5
  },
  "waiting_plans": []
 }
