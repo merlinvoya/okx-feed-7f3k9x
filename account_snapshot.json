@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-18 11:37:29",
+ "ts": "2026-12-18 11:42:52",
  "version": "2.0.51",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 241.89237320821644,
+  "total": 242.25255320821645,
   "available": 149.96436945700913
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 4.489199999999997,
+   "upl": 5.011199999999992,
    "margin": 24.97944,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 2.0,
    "avg_px": 47.12,
-   "upl": 8.959999999999994,
+   "upl": 9.11999999999999,
    "margin": 18.848,
    "algos": [
     {
@@ -77,7 +77,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 7.710939999955076,
+   "upl": 7.369119999955087,
    "margin": 26.96042375125224,
    "algos": [
     {
@@ -313,21 +313,11 @@
   }
  ],
  "applied_seqs": {
-  "feed": 151,
+  "feed": 152,
   "commands": 46,
   "watch": 5
  },
- "waiting_plans": [
-  {
-   "id": "R52-PI-LIMIT-20261218",
-   "symbol": "PIUSDT",
-   "direction": "short",
-   "entry": 0.05108,
-   "margin_usdt": 25.0,
-   "margin_effective": 25.0,
-   "required_available": 26.0
-  }
- ],
+ "waiting_plans": [],
  "order_errors": [
   {
    "id": "R52-PI-LIMIT-20261218",
