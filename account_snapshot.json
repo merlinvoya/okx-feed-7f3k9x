@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-19 00:14:39",
+ "ts": "2026-12-19 00:20:00",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 259.08058943218265,
-  "available": 30.917839156788403
+  "total": 257.20914294268266,
+  "available": 53.541576092181444
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 0.8,
    "avg_px": 136.45,
-   "upl": 1.0080000000000156,
+   "upl": 0.9840000000000146,
    "margin": 21.829862854663713,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 415.0,
    "avg_px": 0.0300681927710844,
-   "upl": -2.5804999999997267,
+   "upl": -3.2029999999997303,
    "margin": 24.842517504176595,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 1683.0,
    "avg_px": 0.7422,
-   "upl": -1.1276100000000067,
+   "upl": -1.447380000000009,
    "margin": 24.937401074029772,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "short",
    "size": 1.66,
    "avg_px": 0.7515,
-   "upl": -1.8425999999999998,
+   "upl": -2.1248000000000054,
    "margin": 24.958187821094132,
    "algos": [
     {
@@ -147,46 +147,12 @@
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
-   "symbol": "HMSTRUSDT",
-   "inst_id": "HMSTR-USDT-SWAP",
-   "direction": "short",
-   "size": 13241.0,
-   "avg_px": 9.43507038744e-05,
-   "upl": -1.5615059999069647,
-   "margin": 24.9985694248,
-   "algos": [
-    {
-     "sl": 0.00010104,
-     "tp": null,
-     "sz": 13241.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 8.27e-05,
-     "sz": 3310.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 7.812e-05,
-     "sz": 9931.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "SOXSUSDT",
    "inst_id": "SOXS-USDT-SWAP",
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": 1.5839999999999919,
+   "upl": 1.295999999999998,
    "margin": 24.8472,
    "algos": [
     {
@@ -220,7 +186,7 @@
    "direction": "long",
    "size": 68.0,
    "avg_px": 0.1374,
-   "upl": 6.731999999999995,
+   "upl": 8.024000000000003,
    "margin": 18.675130281621517,
    "algos": [
     {
@@ -247,7 +213,7 @@
    "direction": "long",
    "size": 2.61,
    "avg_px": 35.89,
-   "upl": 8.926200000000003,
+   "upl": 8.117099999999999,
    "margin": 18.73458,
    "algos": [
     {
@@ -274,7 +240,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 5.8119399999550705,
+   "upl": 6.039819999955076,
    "margin": 27.22494731496018,
    "algos": [
     {
@@ -302,6 +268,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "HMSTRUSDT",
+   "inst_id": "HMSTR-USDT-SWAP",
+   "realized_pnl": -2.42468134806276,
+   "close_px": 9.6096200438e-05,
+   "time": "2026-12-19 00:17:36"
+  },
   {
    "symbol": "ZECUSDT",
    "inst_id": "ZEC-USDT-SWAP",
@@ -434,13 +407,6 @@
    "realized_pnl": -3.596916547649592,
    "close_px": 2.068694827586207,
    "time": "2026-12-15 03:17:37"
-  },
-  {
-   "symbol": "PEPEUSDT",
-   "inst_id": "PEPE-USDT-SWAP",
-   "realized_pnl": -2.1020316691972916,
-   "close_px": 3.5989294118e-06,
-   "time": "2026-12-14 19:48:25"
   }
  ],
  "active_watches": [],
@@ -508,7 +474,7 @@
  ],
  "applied_seqs": {
   "feed": 158,
-  "commands": 48,
+  "commands": 49,
   "watch": 11
  },
  "waiting_plans": [],
