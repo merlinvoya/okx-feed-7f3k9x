@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-18 10:34:09",
+ "ts": "2026-12-18 10:39:35",
  "version": "2.0.50",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 241.60791320821644,
+  "total": 241.59989320821643,
   "available": 149.96436945700913
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 4.2108000000000025,
+   "upl": 4.384799999999993,
    "margin": 24.97944,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 2.0,
    "avg_px": 47.12,
-   "upl": 8.819999999999993,
+   "upl": 8.579999999999998,
    "margin": 18.848,
    "algos": [
     {
@@ -77,7 +77,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 7.824879999955078,
+   "upl": 7.86285999995508,
    "margin": 26.96042375125224,
    "algos": [
     {
@@ -278,14 +278,6 @@
    "trigger_price": 0.2133,
    "void_price": 0.21882,
    "expires_at": "2026-12-18T14:45:00+08:00"
-  },
-  {
-   "id": "R52-smallcap-7-PIUSDT",
-   "symbol": "PIUSDT",
-   "direction": "short",
-   "trigger_price": 0.05108,
-   "void_price": 0.0524,
-   "expires_at": "2026-12-18T14:45:00+08:00"
   }
  ],
  "watch_events": [
@@ -312,12 +304,28 @@
    "event": "triggered",
    "ts": "2026-12-18 10:30:30",
    "detail": "15m 收盘 0.05034 命中触发 {\"kind\": \"close_below\", \"price\": 0.05108}"
+  },
+  {
+   "id": "R52-smallcap-7-PIUSDT",
+   "event": "canceled",
+   "ts": "2026-12-18 10:39:02",
+   "detail": "远程撤线指令 CANCELWATCH-PI-20261218"
   }
  ],
  "applied_seqs": {
-  "feed": 150,
-  "commands": 45,
+  "feed": 151,
+  "commands": 46,
   "watch": 5
  },
- "waiting_plans": []
+ "waiting_plans": [
+  {
+   "id": "R52-PI-LIMIT-20261218",
+   "symbol": "PIUSDT",
+   "direction": "short",
+   "entry": 0.05108,
+   "margin_usdt": 25.0,
+   "margin_effective": 25.0,
+   "required_available": 26.0
+  }
+ ]
 }
