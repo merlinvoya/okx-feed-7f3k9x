@@ -588,7 +588,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.54"
+VERSION = "2.0.55"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -2688,9 +2688,9 @@ class Executor:
                 _r = abs(_tp - _close) / abs(_close - _stop) if _close != _stop else 0
             except (TypeError, ValueError):
                 _r = None
-            if _r is not None and _r < 1.5:
+            if _r is not None and _r < 1.7:
                 self._watch_finish(w, "skipped_r",
-                                   f"15m 收盘 {candle[4]} 触发但复算 R={_r:.2f}<1.5，不开火")
+                                   f"15m 收盘 {candle[4]} 触发但复算 R={_r:.2f}<1.7，不开火")
                 return
             self._watch_event(w, "triggered",
                               f"15m 收盘 {candle[4]} 命中触发 {json.dumps(w.get('trigger'), ensure_ascii=False)}")
