@@ -429,6 +429,15 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.51（2026-12-18，PI watch 触发开火未成交且原因不可见案）：
+  - _fire_watch 捕获 place_plan 的非暂缓类异常（OKX 拒绝/网络错误等），
+    记 watch_event「fire_error」带原因原文（同因去重、原因变化才再记），
+    保持 pending_fire 窗口内重试——此前异常只进手机日志、快照只有
+    triggered 一条，主代理无从判断卡在哪一步
+  - tick 订单路径同理：place_plan 异常记 state["order_errors"]（最近
+    10 条 id/ts/原因），快照顶层带 order_errors 上报
+  - 交易语义不变，只加可观测性
+
 v2.0.50（2026-12-15，用户令「在场单按新规重设」）：commands 新增
 relayout_tp 指令 {"id","action":"relayout_tp","symbol"}——把带锁利段的
 在场仓重设为新出场口径：SL 全仓不动，先挂新 TP2（总张数−TP1 张数、
@@ -572,7 +581,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.50"
+VERSION = "2.0.51"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1562,6 +1571,12 @@ class Executor:
                 self._log_throttled(f"bal:{oid}",
                                     f"等待 {oid}：{e}，资金释放后自动下单，计划过期则作罢")
             except Exception as e:
+                # v2.0.51：下单失败原因记入 order_errors 随快照上报，不只进日志
+                _errs = self.state.setdefault("order_errors", [])
+                _reason = f"{type(e).__name__}: {e}"[:300]
+                if not _errs or _errs[-1].get("id") != oid or _errs[-1].get("error") != _reason:
+                    _errs.append({"id": oid, "ts": _bj_now_str(), "error": _reason})
+                    del _errs[:-10]
                 self._log_throttled(f"err:{oid}", f"处理 {oid} 出错：{e}（下一轮重试）", minutes=5)
             if not dry:
                 save_json(STATE_PATH, self.state)
@@ -2692,6 +2707,15 @@ class Executor:
         except (BudgetWait, InsufficientBalance):
             log(f"watch {wid} 触发下单暂缓（pending_fire 窗口内逐轮重试）")
             return
+        except Exception as e:
+            # v2.0.51：开火失败原因必须进 watch_events 快照上报（同因去重），
+            # 不许只留在手机日志里让主代理靠猜；pending_fire 窗口内照常重试
+            _reason = f"{type(e).__name__}: {e}"[:300]
+            if w.get("last_fire_error") != _reason:
+                w["last_fire_error"] = _reason
+                self._watch_event(w, "fire_error", _reason)
+            log(f"watch {wid} 开火失败（pending_fire 窗口内逐轮重试）：{_reason}")
+            return
         if placed:
             self._watch_finish(w, "fired", f"已按预批单市价执行（保证金 {margin:.2f}U）")
         else:
@@ -3156,7 +3180,8 @@ class Executor:
                 "balance": balance, "positions": positions,
                 "recent_history": history,
                 "active_watches": active_watches, "watch_events": watch_events,
-                "applied_seqs": applied_seqs, "waiting_plans": waiting_plans}
+                "applied_seqs": applied_seqs, "waiting_plans": waiting_plans,
+                "order_errors": list(self.state.get("order_errors", []))[-10:]}
 
     def _gh_http(self, method, url, token, body_obj=None):
         """GitHub API 请求（快照上报专用）：返回 (status, 解析后的 JSON 或
@@ -5669,6 +5694,20 @@ def _selftest_inner():
     assert _snap["active_watches"] and _snap["active_watches"][0]["id"] == "W5", _snap.get("active_watches")
     assert _snap["active_watches"][0]["trigger_price"] == 0.30
     assert "watch_events" in _snap
+    # v2.0.51：开火失败记 fire_error 事件（同因去重），快照带 order_errors
+    eW4 = fresh_exec(FakeSnap(cfg))
+    _wf = dict(_w, id="W6", pending_fire=True)
+    eW4.state["watches"] = [_wf]
+    def _boom(o, _margin_final=False):
+        raise RuntimeError("OKX 拒绝下单：测试原因")
+    eW4.place_plan = _boom
+    eW4._fire_watch(_wf)
+    eW4._fire_watch(_wf)
+    _fe = [e for e in eW4.state.get("watch_events", []) if e["event"] == "fire_error"]
+    assert len(_fe) == 1 and "测试原因" in _fe[0]["detail"], _fe
+    assert _wf in eW4.state["watches"]  # 失败不摘除，窗口内重试
+    eW4.state["order_errors"] = [{"id": "X", "ts": "t", "error": "e"}]
+    assert eW4._collect_snapshot()["order_errors"][0]["id"] == "X"
 
 
     # ================= v2.0.35 TP2 回退序关系＋序号闸收紧 =================
