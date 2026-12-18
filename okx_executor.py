@@ -429,6 +429,12 @@ v2.0.41（2026-12-08，快照可观测性——老板指出晚间合并后变慢
     一帧快照即可区分「未送达／已消费但在等资金／已下单」，不再靠
     可用余额冻结与否反推。只读组装、不新增任何请求、不动交易语义
 
+v2.0.52（2026-12-18，PI 开火未成交根因坐实：OKX 地区合规限制
+「You can't trade this pair or borrow this crypto due to local
+compliance restrictions」——该标的在本账户不可交易，非隧道非参数）：
+  - place_plan 遇合规限制拒绝改抛 SkipPlan 终局（标记已处理），
+    不再无限重试；watch 开火同路径自动记 skipped_plan 出局
+
 v2.0.51（2026-12-18，PI watch 触发开火未成交且原因不可见案）：
   - _fire_watch 捕获 place_plan 的非暂缓类异常（OKX 拒绝/网络错误等），
     记 watch_event「fire_error」带原因原文（同因去重、原因变化才再记），
@@ -581,7 +587,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.51"
+VERSION = "2.0.52"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1440,8 +1446,14 @@ class Executor:
         if d.get("sCode") == "51008":
             # 余额不足：等资金释放，不刷屏、不标已处理
             raise InsufficientBalance(o["id"], avail if avail is not None else 0, margin)
+        _smsg = d.get('sMsg') or r.get('msg') or '未知错误'
+        if "compliance restrictions" in _smsg:
+            # v2.0.52：地区合规限制（PI 案 2026-12-18 实证）——该标的在
+            # 本账户不可交易，重试永远不会成功，按 SkipPlan 终局处理、
+            # 标记已处理，不许无限重试占住通道
+            raise SkipPlan(f"OKX 合规限制不可交易：{_smsg}")
         # 其他 API 层拒绝（参数/权限等）不算计划本身无效：抛错让主循环下一轮重试，不标记已处理
-        raise RuntimeError(f"OKX 拒绝下单：{d.get('sMsg') or r.get('msg') or '未知错误'}")
+        raise RuntimeError(f"OKX 拒绝下单：{_smsg}")
 
     # ---- 条件单触发判定：最近一根已收盘 15m K 线 ----
     def trigger_hit(self, o):
@@ -5708,6 +5720,19 @@ def _selftest_inner():
     assert _wf in eW4.state["watches"]  # 失败不摘除，窗口内重试
     eW4.state["order_errors"] = [{"id": "X", "ts": "t", "error": "e"}]
     assert eW4._collect_snapshot()["order_errors"][0]["id"] == "X"
+    # v2.0.52：合规限制拒绝 → SkipPlan 终局，不无限重试
+    class FakeCompliance(Fake):
+        def request(self, method, path, body_obj=None, signed=True):
+            if method == "POST" and "trade/order" in path:
+                return {"code": "1", "data": [{"sCode": "51155", "sMsg":
+                        "You can't trade this pair or borrow this crypto due to local compliance restrictions. "}]}
+            return super().request(method, path, body_obj, signed)
+    eW5 = fresh_exec(FakeCompliance(cfg))
+    try:
+        eW5.place_plan(dict(plan, id="T-COMP"))
+        raise AssertionError("合规限制应抛 SkipPlan")
+    except SkipPlan:
+        pass
 
 
     # ================= v2.0.35 TP2 回退序关系＋序号闸收紧 =================
