@@ -588,7 +588,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.53"
+VERSION = "2.0.54"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -2679,6 +2679,19 @@ class Executor:
             self._watch_finish(w, "void",
                                f"15m 收盘 {candle[4]} 命中作废 {json.dumps(w.get('void'), ensure_ascii=False)}")
         elif verdict == "trigger":
+            # v2.0.54 开火 R 护栏：确认根收盘大幅越过触发价时实际 R 缩水
+            # （FLOKI 案触发价 R1.802、收盘入场 R0.83 照样开火），按收盘价
+            # 复算 R<1.5 不开火、出局记 skipped_r（与实盘硬下限同口径）
+            try:
+                _close = float(candle[4]); _od = w.get("order") or {}
+                _stop = float(_od.get("stop")); _tp = float(_od.get("take_profit"))
+                _r = abs(_tp - _close) / abs(_close - _stop) if _close != _stop else 0
+            except (TypeError, ValueError):
+                _r = None
+            if _r is not None and _r < 1.5:
+                self._watch_finish(w, "skipped_r",
+                                   f"15m 收盘 {candle[4]} 触发但复算 R={_r:.2f}<1.5，不开火")
+                return
             self._watch_event(w, "triggered",
                               f"15m 收盘 {candle[4]} 命中触发 {json.dumps(w.get('trigger'), ensure_ascii=False)}")
             w["pending_fire"] = True
