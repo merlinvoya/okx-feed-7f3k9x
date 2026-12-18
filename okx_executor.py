@@ -588,7 +588,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.55"
+VERSION = "2.0.56"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -5628,7 +5628,7 @@ def _selftest_inner():
     _w = {"id": "W0", "symbol": "NESUSDT", "direction": "short",
           "trigger": {"kind": "close_below", "price": 0.30},
           "void": {"kind": "close_above", "price": 0.32},
-          "order": {"entry": 0.30, "stop": 0.32, "take_profit": 0.26,
+          "order": {"entry": 0.30, "stop": 0.32, "take_profit": 0.235,
                     "take_profit2": 0.24, "margin_usdt": 25, "leverage": 5}}
     # 纯判定：收盘跌破触发线 → trigger；作废根在前 → void 优先；
     # 量比门槛未达不触发、达标才触发
