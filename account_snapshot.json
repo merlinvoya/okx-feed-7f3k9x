@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-19 00:56:49",
+ "ts": "2026-12-19 01:02:07",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 261.4134603276827,
+  "total": 263.9778403276827,
   "available": 126.85697265392686
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 0.8,
    "avg_px": 136.45,
-   "upl": 1.4160000000000084,
+   "upl": 1.9200000000000046,
    "margin": 21.829862854663713,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 415.0,
    "avg_px": 0.0300681927710844,
-   "upl": -3.534999999999731,
+   "upl": -3.8669999999997318,
    "margin": 24.842517504176595,
    "algos": [
     {
@@ -77,18 +77,18 @@
    ]
   },
   {
-   "be_moved": false,
+   "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "SOXSUSDT",
    "inst_id": "SOXS-USDT-SWAP",
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": 3.9239999999999866,
+   "upl": 5.831999999999991,
    "margin": 24.8472,
    "algos": [
     {
-     "sl": 36.08,
+     "sl": 34.51,
      "tp": null,
      "sz": 3.6,
      "sl_type": "mark",
@@ -118,7 +118,7 @@
    "direction": "long",
    "size": 2.61,
    "avg_px": 35.89,
-   "upl": 8.586899999999998,
+   "upl": 9.18719999999999,
    "margin": 18.73458,
    "algos": [
     {
@@ -145,7 +145,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 6.685479999955071,
+   "upl": 6.533559999955088,
    "margin": 27.22494731496018,
    "algos": [
     {
