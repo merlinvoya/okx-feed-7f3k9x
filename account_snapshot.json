@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-18 17:28:04",
+ "ts": "2026-12-18 17:33:31",
  "version": "2.0.53",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 258.5507830893605,
-  "available": 90.22910185660912
+  "total": 259.16327678936034,
+  "available": 65.63725555660912
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "INITUSDT",
+   "inst_id": "INIT-USDT-SWAP",
+   "direction": "long",
+   "size": 48.0,
+   "avg_px": 0.2555262500000003,
+   "upl": -0.8766000000001473,
+   "margin": 24.53052,
+   "algos": [
+    {
+     "sl": 0.24053,
+     "tp": null,
+     "sz": 48.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.28605,
+     "sz": 36.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.27692,
+     "sz": 12.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": 0.7919999999999959,
+   "upl": 0.6839999999999918,
    "margin": 24.8472,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "long",
    "size": 80.0,
    "avg_px": 0.1559905000000001,
-   "upl": -1.9204000000000665,
+   "upl": -1.8324000000000673,
    "margin": 24.95848,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "long",
    "size": 91.0,
    "avg_px": 0.1374,
-   "upl": -0.3639999999999852,
+   "upl": 1.092000000000006,
    "margin": 25.004544915111147,
    "algos": [
     {
@@ -118,7 +152,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 6.298800000000008,
+   "upl": 6.403199999999987,
    "margin": 24.97944,
    "algos": [
     {
@@ -152,7 +186,7 @@
    "direction": "short",
    "size": 2.0,
    "avg_px": 47.12,
-   "upl": 10.33999999999999,
+   "upl": 10.239999999999995,
    "margin": 18.848,
    "algos": [
     {
@@ -179,7 +213,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 7.407099999955088,
+   "upl": 7.369119999955087,
    "margin": 27.13051631768517,
    "algos": [
     {
@@ -350,14 +384,6 @@
  ],
  "active_watches": [
   {
-   "id": "R53-main-3-INITUSDT",
-   "symbol": "INITUSDT",
-   "direction": "long",
-   "trigger_price": 0.253256,
-   "void_price": 0.244159,
-   "expires_at": "2026-12-18T21:15:00+08:00"
-  },
-  {
    "id": "R53-main-4-NVDAUSDT",
    "symbol": "NVDAUSDT",
    "direction": "long",
@@ -383,18 +409,6 @@
   }
  ],
  "watch_events": [
-  {
-   "id": "R53-main-1-STRKUSDT",
-   "event": "void",
-   "ts": "2026-12-18 15:45:11",
-   "detail": "15m 收盘 0.04189 命中作废 {\"kind\": \"close_below\", \"price\": 0.042063}"
-  },
-  {
-   "id": "R53-main-2-WLDUSDT",
-   "event": "void",
-   "ts": "2026-12-18 15:45:12",
-   "detail": "15m 收盘 0.2243 命中作废 {\"kind\": \"close_below\", \"price\": 0.224517}"
-  },
   {
    "id": "R53-smallcap-1-FLOKIUSDT",
    "event": "triggered",
@@ -441,6 +455,18 @@
    "id": "R53-main-5-SOXSUSDT",
    "event": "fired",
    "ts": "2026-12-18 16:45:17",
+   "detail": "已按预批单市价执行（保证金 25.00U）"
+  },
+  {
+   "id": "R53-main-3-INITUSDT",
+   "event": "triggered",
+   "ts": "2026-12-18 17:30:11",
+   "detail": "15m 收盘 0.25484 命中触发 {\"kind\": \"close_above\", \"price\": 0.253256}"
+  },
+  {
+   "id": "R53-main-3-INITUSDT",
+   "event": "fired",
+   "ts": "2026-12-18 17:30:15",
    "detail": "已按预批单市价执行（保证金 25.00U）"
   }
  ],
