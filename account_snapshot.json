@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-18 15:37:47",
+ "ts": "2026-12-18 15:42:50",
  "version": "2.0.53",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 241.23747164294926,
+  "total": 240.17107164294924,
   "available": 124.89505245700913
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 91.0,
    "avg_px": 0.1374,
-   "upl": 0.5460000000000156,
+   "upl": -0.2729999999999952,
    "margin": 25.0068,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 5.115599999999996,
+   "upl": 4.837200000000002,
    "margin": 24.97944,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 2.0,
    "avg_px": 47.12,
-   "upl": 9.14,
+   "upl": 9.099999999999994,
    "margin": 18.848,
    "algos": [
     {
@@ -111,7 +111,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 5.660019999955087,
+   "upl": 5.622039999955086,
    "margin": 27.026559185985054,
    "algos": [
     {
@@ -328,6 +328,46 @@
    "trigger_price": 89.13,
    "void_price": 90.7206,
    "expires_at": "2026-12-18T21:15:00+08:00"
+  },
+  {
+   "id": "R53-smallcap-1-FLOKIUSDT",
+   "symbol": "FLOKIUSDT",
+   "direction": "long",
+   "trigger_price": 1.569e-05,
+   "void_price": 1.5362e-05,
+   "expires_at": "2026-12-18T21:15:00+08:00"
+  },
+  {
+   "id": "R53-smallcap-2-ALLOUSDT",
+   "symbol": "ALLOUSDT",
+   "direction": "long",
+   "trigger_price": 0.1557,
+   "void_price": 0.15181,
+   "expires_at": "2026-12-18T21:15:00+08:00"
+  },
+  {
+   "id": "R53-smallcap-3-HOODUSDT",
+   "symbol": "HOODUSDT",
+   "direction": "long",
+   "trigger_price": 72.2236,
+   "void_price": 69.6292,
+   "expires_at": "2026-12-18T21:15:00+08:00"
+  },
+  {
+   "id": "R53-smallcap-6-HMSTRUSDT",
+   "symbol": "HMSTRUSDT",
+   "direction": "short",
+   "trigger_price": 9.45e-05,
+   "void_price": 9.5494e-05,
+   "expires_at": "2026-12-18T21:15:00+08:00"
+  },
+  {
+   "id": "R53-smallcap-7-MSTUUSDT",
+   "symbol": "MSTUUSDT",
+   "direction": "short",
+   "trigger_price": 4.073,
+   "void_price": 4.1368,
+   "expires_at": "2026-12-18T21:15:00+08:00"
   }
  ],
  "watch_events": [
@@ -395,7 +435,7 @@
  "applied_seqs": {
   "feed": 152,
   "commands": 46,
-  "watch": 9
+  "watch": 10
  },
  "waiting_plans": [],
  "order_errors": [
