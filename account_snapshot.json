@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-18 22:17:24",
+ "ts": "2026-12-18 22:22:39",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 262.3941872504106,
-  "available": 47.959785406788406
+  "total": 260.04494910041063,
+  "available": 23.648699256788404
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "ZECUSDT",
+   "inst_id": "ZEC-USDT-SWAP",
+   "direction": "short",
+   "size": 19.0,
+   "avg_px": 638.17,
+   "upl": -0.2109000000000026,
+   "margin": 24.25046,
+   "algos": [
+    {
+     "sl": 663.29,
+     "tp": null,
+     "sz": 19.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 563.04,
+     "sz": 14.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 582.79,
+     "sz": 5.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 415.0,
    "avg_px": 0.0300681927710844,
-   "upl": -0.1319999999997257,
+   "upl": -0.3394999999997317,
    "margin": 24.9566,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 1683.0,
    "avg_px": 0.7422,
-   "upl": 0.3197700000000022,
+   "upl": 0.3702599999999966,
    "margin": 24.982452,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "short",
    "size": 1.66,
    "avg_px": 0.7515,
-   "upl": 0.4315999999999893,
+   "upl": 0.2157999999999947,
    "margin": 24.9498,
    "algos": [
     {
@@ -118,7 +152,7 @@
    "direction": "short",
    "size": 13241.0,
    "avg_px": 9.43507038744e-05,
-   "upl": 0.4246440000930298,
+   "upl": 0.1333420000930371,
    "margin": 24.9922177171,
    "algos": [
     {
@@ -152,7 +186,7 @@
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": 0.5040000000000021,
+   "upl": 0.5759999999999877,
    "margin": 24.8472,
    "algos": [
     {
@@ -186,13 +220,13 @@
    "direction": "long",
    "size": 68.0,
    "avg_px": 0.1374,
-   "upl": 4.964,
+   "upl": 3.0600000000000027,
    "margin": 18.679954881621516,
    "algos": [
     {
      "sl": 0.1373,
      "tp": null,
-     "sz": 91.0,
+     "sz": 68.0,
      "sl_type": "mark",
      "tp_type": ""
     },
@@ -213,7 +247,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 8.769599999999986,
+   "upl": 8.908800000000008,
    "margin": 24.97944,
    "algos": [
     {
@@ -247,7 +281,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 3.6850599999550804,
+   "upl": 3.874959999955085,
    "margin": 27.167463244852346,
    "algos": [
     {
@@ -480,7 +514,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 155,
+  "feed": 156,
   "commands": 47,
   "watch": 11
  },
