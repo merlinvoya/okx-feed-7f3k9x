@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-19 00:46:16",
+ "ts": "2026-12-19 00:51:33",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 259.65238294268266,
-  "available": 82.43285637380296
+  "total": 261.9542203276827,
+  "available": 126.85697265392686
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 0.8,
    "avg_px": 136.45,
-   "upl": 1.4080000000000155,
+   "upl": 1.6320000000000165,
    "margin": 21.829862854663713,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 415.0,
    "avg_px": 0.0300681927710844,
-   "upl": -3.7009999999997385,
+   "upl": -3.783999999999735,
    "margin": 24.842517504176595,
    "algos": [
     {
@@ -79,80 +79,12 @@
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
-   "symbol": "TRUMPUSDT",
-   "inst_id": "TRUMP-USDT-SWAP",
-   "direction": "short",
-   "size": 1683.0,
-   "avg_px": 0.7422,
-   "upl": -2.4403500000000116,
-   "margin": 24.937401074029772,
-   "algos": [
-    {
-     "sl": 0.778,
-     "tp": null,
-     "sz": 1683.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.6604,
-     "sz": 1262.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.6836,
-     "sz": 421.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "XRPUSDT",
-   "inst_id": "XRP-USDT-SWAP",
-   "direction": "short",
-   "size": 1.66,
-   "avg_px": 0.7515,
-   "upl": -2.9880000000000027,
-   "margin": 24.958187821094132,
-   "algos": [
-    {
-     "sl": 0.7861,
-     "tp": null,
-     "sz": 1.66,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.6673,
-     "sz": 1.24,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.6907,
-     "sz": 0.42,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "SOXSUSDT",
    "inst_id": "SOXS-USDT-SWAP",
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": 2.9520000000000013,
+   "upl": 4.391999999999996,
    "margin": 24.8472,
    "algos": [
     {
@@ -186,7 +118,7 @@
    "direction": "long",
    "size": 2.61,
    "avg_px": 35.89,
-   "upl": 8.143199999999993,
+   "upl": 9.004500000000007,
    "margin": 18.73458,
    "algos": [
     {
@@ -213,7 +145,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 6.495579999955087,
+   "upl": 6.381639999955084,
    "margin": 27.22494731496018,
    "algos": [
     {
@@ -241,6 +173,20 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "TRUMPUSDT",
+   "inst_id": "TRUMP-USDT-SWAP",
+   "realized_pnl": -2.5105028709702286,
+   "close_px": 0.7561,
+   "time": "2026-12-19 00:47:43"
+  },
+  {
+   "symbol": "XRPUSDT",
+   "inst_id": "XRP-USDT-SWAP",
+   "realized_pnl": -3.1224634789058676,
+   "close_px": 0.7696,
+   "time": "2026-12-19 00:47:42"
+  },
   {
    "symbol": "MMTUSDT",
    "inst_id": "MMT-USDT-SWAP",
@@ -366,20 +312,6 @@
    "realized_pnl": -5.21718861166476,
    "close_px": 0.0556899139240506,
    "time": "2026-12-15 19:47:47"
-  },
-  {
-   "symbol": "MINIMAXUSDT",
-   "inst_id": "MINIMAX-USDT-SWAP",
-   "realized_pnl": -8.143030316598782,
-   "close_px": 28.7,
-   "time": "2026-12-15 09:46:51"
-  },
-  {
-   "symbol": "LITUSDT",
-   "inst_id": "LIT-USDT-SWAP",
-   "realized_pnl": -3.596916547649592,
-   "close_px": 2.068694827586207,
-   "time": "2026-12-15 03:17:37"
   }
  ],
  "active_watches": [],
@@ -447,7 +379,7 @@
  ],
  "applied_seqs": {
   "feed": 158,
-  "commands": 49,
+  "commands": 50,
   "watch": 11
  },
  "waiting_plans": [],
