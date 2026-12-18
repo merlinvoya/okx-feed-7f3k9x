@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-19 07:47:43",
+ "ts": "2026-12-19 07:53:08",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 275.7533472492856,
-  "available": 101.79483756392686
+  "total": 275.3487576132855,
+  "available": 101.83233701792686
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "GALAUSDT",
+   "inst_id": "GALA-USDT-SWAP",
+   "direction": "short",
+   "size": 12781.0,
+   "avg_px": 0.000978,
+   "upl": -0.3834300000000232,
+   "margin": 24.999636,
+   "algos": [
+    {
+     "sl": 0.001026,
+     "tp": null,
+     "sz": 12781.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.000882,
+     "sz": 3195.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.000869,
+     "sz": 9586.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": true,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "long",
    "size": 0.8,
    "avg_px": 136.45,
-   "upl": 4.1280000000000205,
+   "upl": 4.151999999999998,
    "margin": 21.829862854663713,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 415.0,
    "avg_px": 0.0300681927710844,
-   "upl": -4.240499999999731,
+   "upl": -4.1989999999997325,
    "margin": 24.842517504176595,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": 7.308000000000004,
+   "upl": 7.452000000000001,
    "margin": 24.8472,
    "algos": [
     {
@@ -118,7 +152,7 @@
    "direction": "long",
    "size": 2.61,
    "avg_px": 35.89,
-   "upl": 13.598100000000002,
+   "upl": 13.65029999999999,
    "margin": 18.73458,
    "algos": [
     {
@@ -145,7 +179,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 10.559439999955082,
+   "upl": 10.293579999955076,
    "margin": 27.297174236563038,
    "algos": [
     {
