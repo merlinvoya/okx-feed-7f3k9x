@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-18 15:16:01",
+ "ts": "2026-12-18 15:21:16",
  "version": "2.0.52",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 243.55763164294925,
+  "total": 242.71491164294926,
   "available": 124.89505245700913
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 91.0,
    "avg_px": 0.1374,
-   "upl": 1.6379999999999963,
+   "upl": 0.6370000000000056,
    "margin": 25.0068,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 6.542400000000009,
+   "upl": 6.438000000000005,
    "margin": 24.97944,
    "algos": [
     {
@@ -111,7 +111,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 5.35617999995508,
+   "upl": 5.584059999955085,
    "margin": 27.026559185985054,
    "algos": [
     {
@@ -280,14 +280,57 @@
    "time": "2026-12-12 20:14:28"
   }
  ],
- "active_watches": [],
- "watch_events": [
+ "active_watches": [
   {
-   "id": "AUDIT-WATCH-1207",
-   "event": "canceled",
-   "ts": "2026-12-07 11:25:52",
-   "detail": "远程撤线指令 AUDIT-CANCELWATCH-1207"
+   "id": "R53-main-1-STRKUSDT",
+   "symbol": "STRKUSDT",
+   "direction": "long",
+   "trigger_price": 0.043631,
+   "void_price": 0.042063,
+   "expires_at": "2026-12-18T21:15:00+08:00"
   },
+  {
+   "id": "R53-main-2-WLDUSDT",
+   "symbol": "WLDUSDT",
+   "direction": "long",
+   "trigger_price": 0.232883,
+   "void_price": 0.224517,
+   "expires_at": "2026-12-18T21:15:00+08:00"
+  },
+  {
+   "id": "R53-main-3-INITUSDT",
+   "symbol": "INITUSDT",
+   "direction": "long",
+   "trigger_price": 0.253256,
+   "void_price": 0.244159,
+   "expires_at": "2026-12-18T21:15:00+08:00"
+  },
+  {
+   "id": "R53-main-4-NVDAUSDT",
+   "symbol": "NVDAUSDT",
+   "direction": "long",
+   "trigger_price": 137.89,
+   "void_price": 132.93,
+   "expires_at": "2026-12-18T21:15:00+08:00"
+  },
+  {
+   "id": "R53-main-5-SOXSUSDT",
+   "symbol": "SOXSUSDT",
+   "direction": "short",
+   "trigger_price": 34.5708,
+   "void_price": 35.8895,
+   "expires_at": "2026-12-18T21:15:00+08:00"
+  },
+  {
+   "id": "R53-main-7-SNDKUSDT",
+   "symbol": "SNDKUSDT",
+   "direction": "short",
+   "trigger_price": 89.13,
+   "void_price": 90.7206,
+   "expires_at": "2026-12-18T21:15:00+08:00"
+  }
+ ],
+ "watch_events": [
   {
    "id": "R52-main-1-ENAUSDT",
    "event": "void",
@@ -341,12 +384,18 @@
    "event": "expired",
    "ts": "2026-12-18 14:45:16",
    "detail": "expires_at=2026-12-18T14:45:00+08:00"
+  },
+  {
+   "id": "R53-main-6-TRUMPUSDT",
+   "event": "void",
+   "ts": "2026-12-18 15:18:41",
+   "detail": "15m 收盘 0.7662 命中作废 {\"kind\": \"close_above\", \"price\": 0.764615}"
   }
  ],
  "applied_seqs": {
   "feed": 152,
   "commands": 46,
-  "watch": 5
+  "watch": 9
  },
  "waiting_plans": [],
  "order_errors": [
