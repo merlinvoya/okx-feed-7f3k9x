@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-18 22:44:26",
+ "ts": "2026-12-18 22:49:42",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 268.38621680041064,
-  "available": 11.721800956788403
+  "total": 257.0932220004106,
+  "available": 30.917839156788403
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 0.8,
    "avg_px": 136.45,
-   "upl": 0.0240000000000009,
+   "upl": -0.2639999999999873,
    "margin": 21.832,
    "algos": [
     {
@@ -45,46 +45,12 @@
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
-   "symbol": "ZECUSDT",
-   "inst_id": "ZEC-USDT-SWAP",
-   "direction": "short",
-   "size": 19.0,
-   "avg_px": 638.17,
-   "upl": -1.7632000000000165,
-   "margin": 24.25046,
-   "algos": [
-    {
-     "sl": 663.29,
-     "tp": null,
-     "sz": 19.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 563.04,
-     "sz": 14.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 582.79,
-     "sz": 5.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "CFXUSDT",
    "inst_id": "CFX-USDT-SWAP",
    "direction": "short",
    "size": 415.0,
    "avg_px": 0.0300681927710844,
-   "upl": -1.1279999999997283,
+   "upl": -2.5804999999997267,
    "margin": 24.9566,
    "algos": [
     {
@@ -118,7 +84,7 @@
    "direction": "short",
    "size": 1683.0,
    "avg_px": 0.7422,
-   "upl": -0.7741800000000082,
+   "upl": -2.1542400000000055,
    "margin": 24.982452,
    "algos": [
     {
@@ -152,7 +118,7 @@
    "direction": "short",
    "size": 1.66,
    "avg_px": 0.7515,
-   "upl": -0.7802000000000062,
+   "upl": -2.5564000000000133,
    "margin": 24.9498,
    "algos": [
     {
@@ -186,7 +152,7 @@
    "direction": "short",
    "size": 13241.0,
    "avg_px": 9.43507038744e-05,
-   "upl": -0.6213949999069669,
+   "upl": -1.9454949999069633,
    "margin": 24.9922177171,
    "algos": [
     {
@@ -220,7 +186,7 @@
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": 3.0239999999999867,
+   "upl": 1.4399999999999948,
    "margin": 24.8472,
    "algos": [
     {
@@ -254,7 +220,7 @@
    "direction": "long",
    "size": 68.0,
    "avg_px": 0.1374,
-   "upl": 4.352000000000011,
+   "upl": 5.100000000000005,
    "margin": 18.679954881621516,
    "algos": [
     {
@@ -281,7 +247,7 @@
    "direction": "long",
    "size": 2.61,
    "avg_px": 35.89,
-   "upl": 14.224500000000006,
+   "upl": 12.1104,
    "margin": 18.73458,
    "algos": [
     {
@@ -308,7 +274,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 4.710519999955085,
+   "upl": 5.8499199999550715,
    "margin": 27.167463244852346,
    "algos": [
     {
@@ -336,6 +302,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "ZECUSDT",
+   "inst_id": "ZEC-USDT-SWAP",
+   "realized_pnl": -5.11504795,
+   "close_px": 664.44,
+   "time": "2026-12-18 22:46:37"
+  },
   {
    "symbol": "AXTIUSDT",
    "inst_id": "AXTI-USDT-SWAP",
@@ -468,13 +441,6 @@
    "realized_pnl": -2.1020316691972916,
    "close_px": 3.5989294118e-06,
    "time": "2026-12-14 19:48:25"
-  },
-  {
-   "symbol": "BTWUSDT",
-   "inst_id": "BTW-USDT-SWAP",
-   "realized_pnl": 0.7653921000000012,
-   "close_px": 3.992509677419355,
-   "time": "2026-12-14 19:34:16"
   }
  ],
  "active_watches": [],
@@ -542,7 +508,7 @@
  ],
  "applied_seqs": {
   "feed": 157,
-  "commands": 47,
+  "commands": 48,
   "watch": 11
  },
  "waiting_plans": [],
