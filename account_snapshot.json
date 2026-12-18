@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-18 17:59:28",
+ "ts": "2026-12-18 18:04:44",
  "version": "2.0.53",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 263.9675767893603,
-  "available": 65.63725555660912
+  "total": 260.7795449059534,
+  "available": 40.58883727310913
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "HMSTRUSDT",
+   "inst_id": "HMSTR-USDT-SWAP",
+   "direction": "short",
+   "size": 13241.0,
+   "avg_px": 9.43507038744e-05,
+   "upl": 0.0141730000930449,
+   "margin": 24.9859534,
+   "algos": [
+    {
+     "sl": 0.00010104,
+     "tp": null,
+     "sz": 13241.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 8.27e-05,
+     "sz": 3310.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 7.812e-05,
+     "sz": 9931.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "long",
    "size": 48.0,
    "avg_px": 0.2555262500000003,
-   "upl": 4.057799999999858,
+   "upl": 1.8257999999998642,
    "margin": 24.53052,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 3.6,
    "avg_px": 34.51,
-   "upl": 0.7919999999999959,
+   "upl": -0.0360000000000184,
    "margin": 24.8472,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "long",
    "size": 80.0,
    "avg_px": 0.1559905000000001,
-   "upl": -1.4884000000000785,
+   "upl": -1.208400000000065,
    "margin": 24.95848,
    "algos": [
     {
@@ -152,7 +186,7 @@
    "direction": "long",
    "size": 3.48,
    "avg_px": 35.89,
-   "upl": 6.159599999999986,
+   "upl": 5.6724000000000085,
    "margin": 24.97944,
    "algos": [
     {
@@ -186,7 +220,7 @@
    "direction": "short",
    "size": 2.0,
    "avg_px": 47.12,
-   "upl": 10.179999999999993,
+   "upl": 10.019999999999996,
    "margin": 18.848,
    "algos": [
     {
@@ -213,7 +247,7 @@
    "direction": "long",
    "size": 3798.0,
    "avg_px": 0.0003292973670354,
-   "upl": 6.419619999955085,
+   "upl": 6.64749999995509,
    "margin": 27.13051631768517,
    "algos": [
     {
@@ -446,7 +480,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 152,
+  "feed": 153,
   "commands": 46,
   "watch": 11
  },
@@ -456,6 +490,11 @@
    "id": "R52-PI-LIMIT-20261218",
    "ts": "2026-12-18 11:32:31",
    "error": "RuntimeError: OKX 拒绝下单：You can't trade this pair or borrow this crypto due to local compliance restrictions. "
+  },
+  {
+   "id": "R53-HMSTR-LIVE",
+   "ts": "2026-12-18 18:03:07",
+   "error": "RuntimeError: 网络错误 POST /api/v5/trade/order: <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1032)>"
   }
  ]
 }
