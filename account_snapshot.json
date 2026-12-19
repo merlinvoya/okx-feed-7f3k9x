@@ -1,5 +1,5 @@
 {
- "ts": "2026-12-20 01:13:17",
+ "ts": "2026-12-20 01:18:36",
  "version": "2.0.56",
  "halted": false,
  "balance": {
@@ -214,11 +214,21 @@
   }
  ],
  "applied_seqs": {
-  "feed": 160,
+  "feed": 161,
   "commands": 51,
   "watch": 11
  },
- "waiting_plans": [],
+ "waiting_plans": [
+  {
+   "id": "ADHOC-20261220-APR-LIVE",
+   "symbol": "APRUSDT",
+   "direction": "long",
+   "entry": 0.02143,
+   "margin_usdt": 25.0,
+   "margin_effective": 25.0,
+   "required_available": 26.0
+  }
+ ],
  "order_errors": [
   {
    "id": "R52-PI-LIMIT-20261218",
