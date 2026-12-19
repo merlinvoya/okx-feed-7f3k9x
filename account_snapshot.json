@@ -1,13 +1,48 @@
 {
- "ts": "2026-12-20 01:18:36",
+ "ts": "2026-12-20 01:23:47",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 274.9743537018224,
-  "available": 274.9743537018224
+  "total": 275.1475786018224,
+  "available": 249.9619386018224
  },
- "positions": [],
+ "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "APRUSDT",
+   "inst_id": "APR-USDT-SWAP",
+   "direction": "long",
+   "size": 589.0,
+   "avg_px": 0.02118,
+   "upl": 0.2355999999999904,
+   "margin": 24.95004,
+   "algos": [
+    {
+     "sl": 0.01993,
+     "tp": null,
+     "sz": 589.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.02443,
+     "sz": 147.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.02593,
+     "sz": 442.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  }
+ ],
  "recent_history": [
   {
    "symbol": "SOXSUSDT",
@@ -218,17 +253,7 @@
   "commands": 51,
   "watch": 11
  },
- "waiting_plans": [
-  {
-   "id": "ADHOC-20261220-APR-LIVE",
-   "symbol": "APRUSDT",
-   "direction": "long",
-   "entry": 0.02143,
-   "margin_usdt": 25.0,
-   "margin_effective": 25.0,
-   "required_available": 26.0
-  }
- ],
+ "waiting_plans": [],
  "order_errors": [
   {
    "id": "R52-PI-LIMIT-20261218",
