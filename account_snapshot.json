@@ -1,47 +1,13 @@
 {
- "ts": "2026-12-20 03:45:39",
+ "ts": "2026-12-20 03:50:41",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 270.1355868518223,
-  "available": 200.0808468518224
+  "total": 270.3207374018223,
+  "available": 222.4452374018224
  },
  "positions": [
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "EGLDUSDT",
-   "inst_id": "EGLD-USDT-SWAP",
-   "direction": "long",
-   "size": 489.0,
-   "avg_px": 2.553,
-   "upl": -2.249399999999991,
-   "margin": 24.96834,
-   "algos": [
-    {
-     "sl": 2.371,
-     "tp": null,
-     "sz": 489.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 3.085,
-     "sz": 367.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 2.907,
-     "sz": 122.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -50,7 +16,7 @@
    "direction": "long",
    "size": 112.0,
    "avg_px": 0.1106623214285715,
-   "upl": -0.5066000000000837,
+   "upl": 0.4341999999999091,
    "margin": 24.78836,
    "algos": [
     {
@@ -84,7 +50,7 @@
    "direction": "long",
    "size": 589.0,
    "avg_px": 0.02118,
-   "upl": -1.884800000000005,
+   "upl": -2.356000000000006,
    "margin": 24.95004,
    "algos": [
     {
@@ -112,6 +78,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "EGLDUSDT",
+   "inst_id": "EGLD-USDT-SWAP",
+   "realized_pnl": -2.6663703,
+   "close_px": 2.501,
+   "time": "2026-12-20 03:48:23"
+  },
   {
    "symbol": "SOXSUSDT",
    "inst_id": "SOXS-USDT-SWAP",
@@ -244,13 +217,6 @@
    "realized_pnl": 13.414191487867747,
    "close_px": 4.771789699570816,
    "time": "2026-12-16 11:29:14"
-  },
-  {
-   "symbol": "KORUUSDT",
-   "inst_id": "KORU-USDT-SWAP",
-   "realized_pnl": 2.29842708,
-   "close_px": 5.5895,
-   "time": "2026-12-16 10:54:42"
   }
  ],
  "active_watches": [],
@@ -318,7 +284,7 @@
  ],
  "applied_seqs": {
   "feed": 164,
-  "commands": 51,
+  "commands": 52,
   "watch": 11
  },
  "waiting_plans": [],
