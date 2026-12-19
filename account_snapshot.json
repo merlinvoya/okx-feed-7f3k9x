@@ -1,13 +1,81 @@
 {
- "ts": "2026-12-20 01:34:04",
+ "ts": "2026-12-20 01:39:27",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 276.1488786018224,
-  "available": 249.9619386018224
+  "total": 274.9986868518223,
+  "available": 200.0808468518224
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "EGLDUSDT",
+   "inst_id": "EGLD-USDT-SWAP",
+   "direction": "long",
+   "size": 489.0,
+   "avg_px": 2.553,
+   "upl": -0.1467000000000056,
+   "margin": 24.96834,
+   "algos": [
+    {
+     "sl": 2.371,
+     "tp": null,
+     "sz": 489.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 3.085,
+     "sz": 367.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 2.907,
+     "sz": 122.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "USELESSUSDT",
+   "inst_id": "USELESS-USDT-SWAP",
+   "direction": "long",
+   "size": 112.0,
+   "avg_px": 0.1106623214285715,
+   "upl": -0.7978000000000796,
+   "margin": 24.78836,
+   "algos": [
+    {
+     "sl": 0.10476,
+     "tp": null,
+     "sz": 112.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.1245,
+     "sz": 84.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.11957,
+     "sz": 28.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +84,7 @@
    "direction": "long",
    "size": 589.0,
    "avg_px": 0.02118,
-   "upl": 1.2368999999999906,
+   "upl": 1.1779999999999928,
    "margin": 24.95004,
    "algos": [
     {
@@ -249,7 +317,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 162,
+  "feed": 163,
   "commands": 51,
   "watch": 11
  },
