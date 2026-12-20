@@ -1,48 +1,20 @@
 {
- "ts": "2026-12-20 20:20:53",
+ "ts": "2026-12-20 20:26:16",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 285.34376256194616,
-  "available": 255.52158219937945
+  "total": 285.9045633619462,
+  "available": 285.9045633619462
  },
- "positions": [
-  {
-   "be_moved": true,
-   "be_trigger_r": 1.0,
-   "symbol": "USELESSUSDT",
-   "inst_id": "USELESS-USDT-SWAP",
-   "direction": "long",
-   "size": 84.0,
-   "avg_px": 0.1106623214285715,
-   "upl": 11.228849999999936,
-   "margin": 18.593330362566803,
-   "algos": [
-    {
-     "sl": 0.11092,
-     "tp": null,
-     "sz": 84.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.1245,
-     "sz": 84.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  }
- ],
+ "positions": [],
  "recent_history": [
   {
    "symbol": "USELESSUSDT",
    "inst_id": "USELESS-USDT-SWAP",
-   "realized_pnl": 2.40670329999998,
-   "close_px": 0.11963,
-   "time": "2026-12-20 19:15:23"
+   "realized_pnl": 14.217560162566723,
+   "close_px": 0.1234775,
+   "time": "2026-12-20 20:22:03"
   },
   {
    "symbol": "APRUSDT",
