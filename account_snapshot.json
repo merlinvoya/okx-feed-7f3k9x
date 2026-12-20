@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-20 19:12:37",
+ "ts": "2026-12-20 19:18:00",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 280.6913046993794,
-  "available": 246.83667229937947
+  "total": 282.0549564993794,
+  "available": 255.52158219937945
  },
  "positions": [
   {
@@ -14,15 +14,15 @@
    "symbol": "USELESSUSDT",
    "inst_id": "USELESS-USDT-SWAP",
    "direction": "long",
-   "size": 112.0,
+   "size": 84.0,
    "avg_px": 0.1106623214285715,
-   "upl": 9.080599999999915,
-   "margin": 24.7628324,
+   "upl": 7.961249999999932,
+   "margin": 18.5721243,
    "algos": [
     {
      "sl": 0.11092,
      "tp": null,
-     "sz": 112.0,
+     "sz": 84.0,
      "sl_type": "mark",
      "tp_type": ""
     },
@@ -32,18 +32,18 @@
      "sz": 84.0,
      "sl_type": "",
      "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.11957,
-     "sz": 28.0,
-     "sl_type": "",
-     "tp_type": "mark"
     }
    ]
   }
  ],
  "recent_history": [
+  {
+   "symbol": "USELESSUSDT",
+   "inst_id": "USELESS-USDT-SWAP",
+   "realized_pnl": 2.40670329999998,
+   "close_px": 0.11963,
+   "time": "2026-12-20 19:15:23"
+  },
   {
    "symbol": "APRUSDT",
    "inst_id": "APR-USDT-SWAP",
@@ -176,13 +176,6 @@
    "realized_pnl": -6.6558829235988,
    "close_px": 0.19,
    "time": "2026-12-17 14:49:22"
-  },
-  {
-   "symbol": "NVDAUSDT",
-   "inst_id": "NVDA-USDT-SWAP",
-   "realized_pnl": -0.1577812442024658,
-   "close_px": 123.43,
-   "time": "2026-12-16 22:33:07"
   }
  ],
  "active_watches": [],
