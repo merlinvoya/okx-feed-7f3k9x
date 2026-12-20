@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-20 13:20:46",
+ "ts": "2026-12-20 13:25:54",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 278.5184978793794,
-  "available": 222.4452374018224
+  "total": 274.3362583793794,
+  "available": 246.83667229937947
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 112.0,
    "avg_px": 0.1106623214285715,
-   "upl": 2.7749999999999186,
+   "upl": 2.7301999999999205,
    "margin": 24.76938608,
    "algos": [
     {
@@ -41,43 +41,16 @@
      "tp_type": "mark"
     }
    ]
-  },
-  {
-   "be_moved": true,
-   "be_trigger_r": 1.0,
-   "symbol": "APRUSDT",
-   "inst_id": "APR-USDT-SWAP",
-   "direction": "long",
-   "size": 589.0,
-   "avg_px": 0.02118,
-   "upl": 3.6517999999999944,
-   "margin": 24.92477439755707,
-   "algos": [
-    {
-     "sl": 0.02121,
-     "tp": null,
-     "sz": 589.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.02443,
-     "sz": 147.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.02593,
-     "sz": 442.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
   }
  ],
  "recent_history": [
+  {
+   "symbol": "APRUSDT",
+   "inst_id": "APR-USDT-SWAP",
+   "realized_pnl": -0.6209802024429291,
+   "close_px": 0.0211,
+   "time": "2026-12-20 13:23:23"
+  },
   {
    "symbol": "EGLDUSDT",
    "inst_id": "EGLD-USDT-SWAP",
@@ -210,13 +183,6 @@
    "realized_pnl": -0.1577812442024658,
    "close_px": 123.43,
    "time": "2026-12-16 22:33:07"
-  },
-  {
-   "symbol": "USARUSDT",
-   "inst_id": "USAR-USDT-SWAP",
-   "realized_pnl": 13.414191487867747,
-   "close_px": 4.771789699570816,
-   "time": "2026-12-16 11:29:14"
   }
  ],
  "active_watches": [],
