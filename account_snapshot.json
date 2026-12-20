@@ -1,26 +1,26 @@
 {
- "ts": "2026-12-20 15:35:57",
+ "ts": "2026-12-20 15:40:59",
  "version": "2.0.56",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 278.1106583793794,
+  "total": 279.0738583793794,
   "available": 246.83667229937947
  },
  "positions": [
   {
-   "be_moved": false,
+   "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "USELESSUSDT",
    "inst_id": "USELESS-USDT-SWAP",
    "direction": "long",
    "size": 112.0,
    "avg_px": 0.1106623214285715,
-   "upl": 6.504599999999918,
+   "upl": 7.456599999999907,
    "margin": 24.76938608,
    "algos": [
     {
-     "sl": 0.10476,
+     "sl": 0.11092,
      "tp": null,
      "sz": 112.0,
      "sl_type": "mark",
