@@ -1,5 +1,5 @@
 {
- "ts": "2026-12-21 09:34:26",
+ "ts": "2026-12-21 09:39:42",
  "version": "2.0.56",
  "halted": false,
  "balance": {
@@ -150,7 +150,16 @@
    "time": "2026-12-17 14:49:22"
   }
  ],
- "active_watches": [],
+ "active_watches": [
+  {
+   "id": "R61-EDENUSDT-short",
+   "symbol": "EDENUSDT",
+   "direction": "short",
+   "trigger_price": 0.06375,
+   "void_price": 0.06516,
+   "expires_at": "2026-12-21T14:45:00+08:00"
+  }
+ ],
  "watch_events": [
   {
    "id": "R53-smallcap-1-FLOKIUSDT",
@@ -216,7 +225,7 @@
  "applied_seqs": {
   "feed": 164,
   "commands": 52,
-  "watch": 11
+  "watch": 12
  },
  "waiting_plans": [],
  "order_errors": [
