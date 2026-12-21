@@ -588,7 +588,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.56"
+VERSION = "2.0.57"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -3349,6 +3349,8 @@ class Executor:
                     note = self._exec_split_tp_command(c)
                 elif c.get("action") == "relayout_tp":
                     note = self._exec_relayout_tp_command(c)
+                elif c.get("action") == "adopt_protect":
+                    note = self._exec_adopt_protect_command(c)
                 else:
                     note = self._exec_close_command(c)
             except Exception as e:
@@ -3747,6 +3749,90 @@ class Executor:
         log(f"补二段止盈 {cid}：{inst} {direction} 已改分段布局（SL {total:g} 张 @ {sl_px_str}／"
             f"TP1 {tp1_sz:g} 张 @ {tp1_px_str}／TP2 {tp2_sz:g} 张 @ {tp2_px_str}），旧 OCO 已撤")
         return "split_tp_done"
+
+    def _exec_adopt_protect_command(self, c):
+        """v2.0.57：给无保护单的手动仓补挂止盈止损并接管跟踪。
+        指令 {"id","action":"adopt_protect","symbol","stop","tp1","tp2"}：
+        SL 全仓＋TP1 25%＋TP2 75%（reduceOnly/mark 触发），成功后建
+        watching 记录（split_tp 口径，保本移位照常）。已有任一待生效
+        algo 保护单即拒绝（防双挂）；价位方向不合法拒绝；挂单任一被拒
+        回滚本轮已挂单。抛异常=未定结果，下轮重试。"""
+        cid = c["id"]
+        try:
+            stop = float(c.get("stop")); tp1 = float(c.get("tp1")); tp2 = float(c.get("tp2"))
+        except (TypeError, ValueError):
+            log(f"跳过补保护单指令 {cid}：stop/tp1/tp2 非法，标记已处理")
+            return "skipped_bad_prices"
+        inst = to_inst_id(str(c["symbol"]))
+        rows = self._find_positions(inst)
+        if not rows:
+            log(f"补保护单指令 {cid}：{inst} 无持仓，跳过（标记已处理）")
+            return "skipped_no_position"
+        p = max(rows, key=lambda x: abs(float(x.get("pos") or 0)))
+        total = abs(float(p.get("pos") or 0))
+        entry = float(p.get("avgPx") or 0)
+        if total <= 0 or entry <= 0:
+            return "skipped_no_position"
+        pos_side = p.get("posSide", "net")
+        direction = pos_side if pos_side in ("long", "short") else \
+            ("long" if float(p.get("pos") or 0) > 0 else "short")
+        is_long = direction == "long"
+        ok = (stop < entry < tp1 < tp2) if is_long else (stop > entry > tp1 > tp2)
+        if not ok:
+            log(f"跳过补保护单指令 {cid}：{inst} {direction} 价位方向不合法"
+                f"（entry={entry} stop={stop} tp1={tp1} tp2={tp2}），零改动")
+            return "skipped_bad_prices"
+        algos = self.client.pending_algos(inst)
+        live = [a for a in algos if a.get("state") in (None, "", "live")
+                and (a.get("slTriggerPx") or a.get("tpTriggerPx"))]
+        if live:
+            log(f"补保护单指令 {cid}：{inst} 已有 {len(live)} 张 algo 保护单，拒绝双挂")
+            return "skipped_already_protected"
+        info = self.client.instrument(inst)
+        lot = float(info["lotSz"]); min_sz = float(info["minSz"]); tick = float(info["tickSz"])
+        tp1_sz, tp2_sz = split_tp_sizes(total, lot, min_sz)
+        if tp2_sz <= 0:
+            tp1_sz, tp2_sz = total, 0
+        side = "sell" if is_long else "buy"
+        targets = [("sl", fmt_px(stop, tick), total,
+                    {"slTriggerPx": fmt_px(stop, tick), "slOrdPx": "-1", "slTriggerPxType": "mark"}),
+                   ("tp1", fmt_px(tp1, tick), tp1_sz,
+                    {"tpTriggerPx": fmt_px(tp1, tick), "tpOrdPx": "-1", "tpTriggerPxType": "mark"})]
+        if tp2_sz > 0:
+            targets.append(("tp2", fmt_px(tp2, tick), tp2_sz,
+                            {"tpTriggerPx": fmt_px(tp2, tick), "tpOrdPx": "-1", "tpTriggerPxType": "mark"}))
+        placed = {}
+        for kind, px_str, sz, trig in targets:
+            body = {"instId": inst, "tdMode": "isolated", "side": side,
+                    "posSide": pos_side, "ordType": "conditional",
+                    "sz": f"{sz:g}", "reduceOnly": True}
+            body.update(trig)
+            r = self.client.place_algo_order(body)
+            d = (r.get("data") or [{}])[0] if isinstance(r, dict) else {}
+            if not (isinstance(r, dict) and r.get("code") == "0"
+                    and d.get("sCode") == "0" and d.get("algoId")):
+                for _aid in placed.values():
+                    try:
+                        self.client.cancel_algos(inst, [_aid])
+                    except Exception as _e:
+                        log(f"补保护单 {cid}：回滚撤 {_aid} 失败：{_e}（须人工核查）")
+                log(f"补保护单指令 {cid}：挂 {kind} 被拒"
+                    f"（{json.dumps(r, ensure_ascii=False)[:200]}），已回滚")
+                return "adopt_protect_failed"
+            placed[kind] = d["algoId"]
+            log(f"补保护单 {cid}：已挂 {kind} algo（{px_str} × {sz:g} 张，algoId={d['algoId']}）")
+        rec = {"plan_id": cid, "inst": inst, "pos_side": pos_side,
+               "risk": None, "entry": entry, "stop": stop, "take_profit": tp1,
+               "direction": direction, "sz": f"{total:g}",
+               "sl_px": fmt_px(stop, tick), "tp_px": fmt_px(tp1, tick),
+               "split_tp": True, "tp1_sz": f"{tp1_sz:g}", "tp2_sz": f"{tp2_sz:g}",
+               "tp2_px": fmt_px(tp2, tick), "sl_sz": f"{total:g}",
+               "be_trigger_r": 1.0, "lock_r": 0, "lock_sz": "0", "lock_px": None,
+               "algo_id": placed.get("sl")}
+        self._watch(rec)
+        log(f"补保护单 {cid}：{inst} {direction} 已接管（SL {total:g}张@{fmt_px(stop,tick)}／"
+            f"TP1 {tp1_sz:g}张@{fmt_px(tp1,tick)}／TP2 {tp2_sz:g}张@{fmt_px(tp2,tick)}）")
+        return "adopt_protect_done"
 
     def _exec_relayout_tp_command(self, c):
         """v2.0.50：在场仓按新出场口径重设（用户令「在场单按新规重设」）。
@@ -5968,6 +6054,29 @@ def _selftest_inner():
     eSPe._process_commands([{"id": "SP-E", "action": "split_tp", "symbol": "CRVUSDT", "tp2": 0.1086}])
     assert eSPe.state["handled_commands"].get("SP-E") == "skipped_no_position"
     assert [c for c in calls if c[0] == "POST"] == [], "无仓位不许发任何 POST"
+
+
+    # ================= v2.0.57 adopt_protect 手动仓补保护单 =================
+    _pos_eden = [{"instId": "EDEN-USDT-SWAP", "posSide": "net", "pos": "-11053", "avgPx": "0.06434"}]
+    calls.clear()
+    _fs_e = FakeSplit(cfg, positions=_pos_eden, algos=[])
+    eAD = fresh_exec(_fs_e)
+    eAD._process_commands([{"id": "AD-1", "action": "adopt_protect", "symbol": "EDENUSDT",
+                            "stop": 0.06662, "tp1": 0.05734, "tp2": 0.05403}])
+    assert eAD.state["handled_commands"].get("AD-1") == "adopt_protect_done", eAD.state["handled_commands"]
+    assert len(_fs_e.algo_posts) == 3, _fs_e.algo_posts
+    assert all(_b.get("reduceOnly") is True and _b.get("side") == "buy" for _b in _fs_e.algo_posts)
+    _wad = [w for w in eAD.state["watching"] if w["plan_id"] == "AD-1"]
+    assert _wad and _wad[0]["split_tp"] is True and _wad[0]["direction"] == "short", eAD.state["watching"]
+    # 已有保护单拒绝双挂
+    _fs_e2 = FakeSplit(cfg, positions=_pos_eden, algos=[
+        {"algoId": "X1", "instId": "EDEN-USDT-SWAP", "state": "live", "posSide": "net",
+         "sz": "11053", "slTriggerPx": "0.06662", "tpTriggerPx": ""}])
+    eAD2 = fresh_exec(_fs_e2)
+    eAD2._process_commands([{"id": "AD-2", "action": "adopt_protect", "symbol": "EDENUSDT",
+                             "stop": 0.06662, "tp1": 0.05734, "tp2": 0.05403}])
+    assert eAD2.state["handled_commands"].get("AD-2") == "skipped_already_protected"
+    assert _fs_e2.algo_posts == []
 
     # ================= v2.0.37 保本已移位仓 split_tp 认领 =================
     # (e) 保本已移位场景：记录 sl_px 仍是原始 0.1394，盘口旧 OCO 止损已改到
