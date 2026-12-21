@@ -1,49 +1,21 @@
 {
- "ts": "2026-12-21 13:52:25",
+ "ts": "2026-12-21 13:57:44",
  "version": "2.0.57",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 287.1003763669476,
-  "available": 143.31818836694617
+  "total": 258.56280072194755,
+  "available": 258.56280072194755
  },
- "positions": [
+ "positions": [],
+ "recent_history": [
   {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "EDENUSDT",
    "inst_id": "EDEN-USDT-SWAP",
-   "direction": "short",
-   "size": 11053.0,
-   "avg_px": 0.0643403591785037,
-   "upl": 1.5513900000014458,
-   "margin": 142.230798,
-   "algos": [
-    {
-     "sl": null,
-     "tp": 0.05403,
-     "sz": 8290.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.05734,
-     "sz": 2763.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": 0.06662,
-     "tp": null,
-     "sz": 11053.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    }
-   ]
-  }
- ],
- "recent_history": [
+   "realized_pnl": -27.34176263999886,
+   "close_px": 0.0667485108115444,
+   "time": "2026-12-21 13:56:00"
+  },
   {
    "symbol": "USELESSUSDT",
    "inst_id": "USELESS-USDT-SWAP",
@@ -176,13 +148,6 @@
    "realized_pnl": 0.907549569460226,
    "close_px": 17.75295128939828,
    "time": "2026-12-18 01:05:22"
-  },
-  {
-   "symbol": "JUPUSDT",
-   "inst_id": "JUP-USDT-SWAP",
-   "realized_pnl": -6.6558829235988,
-   "close_px": 0.19,
-   "time": "2026-12-17 14:49:22"
   }
  ],
  "active_watches": [],
