@@ -1,26 +1,26 @@
 {
- "ts": "2026-12-21 22:05:30",
+ "ts": "2026-12-21 22:10:45",
  "version": "2.0.57",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 268.0856042919479,
+  "total": 269.53600429194796,
   "available": 208.5233941719476
  },
  "positions": [
   {
-   "be_moved": false,
+   "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "XPLUSDT",
    "inst_id": "XPL-USDT-SWAP",
    "direction": "short",
    "size": 1036.0,
    "avg_px": 0.0240900675675676,
-   "upl": 9.739100000000334,
+   "upl": 11.085900000000352,
    "margin": 49.92671012,
    "algos": [
     {
-     "sl": 0.02523,
+     "sl": 0.02411,
      "tp": null,
      "sz": 1036.0,
      "sl_type": "mark",
