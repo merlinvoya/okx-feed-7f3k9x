@@ -1,5 +1,5 @@
 {
- "ts": "2026-12-21 15:01:27",
+ "ts": "2026-12-21 15:06:36",
  "version": "2.0.57",
  "halted": false,
  "balance": {
@@ -150,7 +150,16 @@
    "time": "2026-12-18 01:05:22"
   }
  ],
- "active_watches": [],
+ "active_watches": [
+  {
+   "id": "W62-XPLUSDT",
+   "symbol": "XPLUSDT",
+   "direction": "short",
+   "trigger_price": 0.02413,
+   "void_price": 0.02444,
+   "expires_at": "2026-12-21T21:15:00+08:00"
+  }
+ ],
  "watch_events": [
   {
    "id": "R53-smallcap-1-FLOKIUSDT",
@@ -216,7 +225,7 @@
  "applied_seqs": {
   "feed": 164,
   "commands": 53,
-  "watch": 13
+  "watch": 14
  },
  "waiting_plans": [],
  "order_errors": [
