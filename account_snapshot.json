@@ -1,13 +1,48 @@
 {
- "ts": "2026-12-21 16:29:14",
+ "ts": "2026-12-21 16:34:30",
  "version": "2.0.57",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 258.56280072194755,
-  "available": 258.56280072194755
+  "total": 257.7135141719479,
+  "available": 208.5233941719476
  },
- "positions": [],
+ "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "XPLUSDT",
+   "inst_id": "XPL-USDT-SWAP",
+   "direction": "short",
+   "size": 1036.0,
+   "avg_px": 0.0240900675675676,
+   "upl": -0.7244999999996705,
+   "margin": 49.91462,
+   "algos": [
+    {
+     "sl": 0.02523,
+     "tp": null,
+     "sz": 1036.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.02182,
+     "sz": 259.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.02087,
+     "sz": 777.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  }
+ ],
  "recent_history": [
   {
    "symbol": "EDENUSDT",
@@ -150,29 +185,8 @@
    "time": "2026-12-18 01:05:22"
   }
  ],
- "active_watches": [
-  {
-   "id": "W62-XPLUSDT",
-   "symbol": "XPLUSDT",
-   "direction": "short",
-   "trigger_price": 0.02413,
-   "void_price": 0.02444,
-   "expires_at": "2026-12-21T21:15:00+08:00"
-  }
- ],
+ "active_watches": [],
  "watch_events": [
-  {
-   "id": "R53-smallcap-1-FLOKIUSDT",
-   "event": "fired",
-   "ts": "2026-12-18 15:45:21",
-   "detail": "已按预批单市价执行（保证金 25.00U）"
-  },
-  {
-   "id": "R53-smallcap-7-MSTUUSDT",
-   "event": "void",
-   "ts": "2026-12-18 16:00:31",
-   "detail": "15m 收盘 4.142 命中作废 {\"kind\": \"close_above\", \"price\": 4.1368}"
-  },
   {
    "id": "R53-main-7-SNDKUSDT",
    "event": "void",
@@ -220,6 +234,18 @@
    "event": "skipped_r",
    "ts": "2026-12-21 12:00:10",
    "detail": "15m 收盘 0.06318 触发但复算 R=1.70<1.7，不开火"
+  },
+  {
+   "id": "W62-XPLUSDT",
+   "event": "triggered",
+   "ts": "2026-12-21 16:30:08",
+   "detail": "15m 收盘 0.0241 命中触发 {\"kind\": \"close_below\", \"price\": 0.02413}"
+  },
+  {
+   "id": "W62-XPLUSDT",
+   "event": "fired",
+   "ts": "2026-12-21 16:30:13",
+   "detail": "已按预批单市价执行（保证金 50.00U）"
   }
  ],
  "applied_seqs": {
