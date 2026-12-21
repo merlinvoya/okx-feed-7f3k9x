@@ -1,24 +1,46 @@
 {
- "ts": "2026-12-21 12:33:24",
+ "ts": "2026-12-21 12:38:29",
  "version": "2.0.57",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 289.2004463669476,
+  "total": 288.86885636694757,
   "available": 143.31818836694617
  },
  "positions": [
   {
-   "be_moved": null,
-   "be_trigger_r": null,
+   "be_moved": false,
+   "be_trigger_r": 1.0,
    "symbol": "EDENUSDT",
    "inst_id": "EDEN-USDT-SWAP",
    "direction": "short",
    "size": 11053.0,
    "avg_px": 0.0643403591785037,
-   "upl": 3.7619900000013557,
+   "upl": 3.319870000001374,
    "margin": 142.230798,
-   "algos": []
+   "algos": [
+    {
+     "sl": null,
+     "tp": 0.05403,
+     "sz": 8290.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.05734,
+     "sz": 2763.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": 0.06662,
+     "tp": null,
+     "sz": 11053.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    }
+   ]
   }
  ],
  "recent_history": [
@@ -228,7 +250,7 @@
  ],
  "applied_seqs": {
   "feed": 164,
-  "commands": 52,
+  "commands": 53,
   "watch": 13
  },
  "waiting_plans": [],
