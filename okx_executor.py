@@ -588,7 +588,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.57"
+VERSION = "2.0.58"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -2472,6 +2472,12 @@ class Executor:
                 float(void.get("price"))
             except (TypeError, ValueError):
                 return "void.price 不可解析"
+        if w.get("min_r") is not None:
+            try:
+                if float(w["min_r"]) <= 0:
+                    return "min_r 非正"
+            except (TypeError, ValueError):
+                return "min_r 不可解析"
         od = w.get("order") or {}
         for k in ("entry", "stop", "take_profit", "margin_usdt"):
             try:
@@ -2679,18 +2685,22 @@ class Executor:
             self._watch_finish(w, "void",
                                f"15m 收盘 {candle[4]} 命中作废 {json.dumps(w.get('void'), ensure_ascii=False)}")
         elif verdict == "trigger":
-            # v2.0.54 开火 R 护栏：确认根收盘大幅越过触发价时实际 R 缩水
-            # （FLOKI 案触发价 R1.802、收盘入场 R0.83 照样开火），按收盘价
-            # 复算 R<1.5 不开火、出局记 skipped_r（与实盘硬下限同口径）
+            # v2.0.58 开火 R 护栏抬升：确认根收盘 overshoot 使实际 R 缩水时
+            # 按收盘价复算，R<min_r 不开火记 skipped_r。min_r 为 watch 条目
+            # 字段（武装时按品类下限写入：常规单 2.0、回踩续涨/费率反转
+            # 1.7、强确认续跌 1.5），缺省 2.0（旧条目按常规单口径）。
             try:
                 _close = float(candle[4]); _od = w.get("order") or {}
                 _stop = float(_od.get("stop")); _tp = float(_od.get("take_profit"))
                 _r = abs(_tp - _close) / abs(_close - _stop) if _close != _stop else 0
+                _min_r = float(w.get("min_r") or 2.0)
+                if _min_r <= 0:
+                    _min_r = 2.0
             except (TypeError, ValueError):
-                _r = None
-            if _r is not None and _r < 1.7:
+                _r = None; _min_r = 2.0
+            if _r is not None and _r < _min_r:
                 self._watch_finish(w, "skipped_r",
-                                   f"15m 收盘 {candle[4]} 触发但复算 R={_r:.2f}<1.7，不开火")
+                                   f"15m 收盘 {candle[4]} 触发但复算 R={_r:.2f}<min_r {_min_r:g}，不开火")
                 return
             self._watch_event(w, "triggered",
                               f"15m 收盘 {candle[4]} 命中触发 {json.dumps(w.get('trigger'), ensure_ascii=False)}")
@@ -5714,7 +5724,7 @@ def _selftest_inner():
     _w = {"id": "W0", "symbol": "NESUSDT", "direction": "short",
           "trigger": {"kind": "close_below", "price": 0.30},
           "void": {"kind": "close_above", "price": 0.32},
-          "order": {"entry": 0.30, "stop": 0.32, "take_profit": 0.235,
+          "order": {"entry": 0.30, "stop": 0.32, "take_profit": 0.22,
                     "take_profit2": 0.24, "margin_usdt": 25, "leverage": 5}}
     # 纯判定：收盘跌破触发线 → trigger；作废根在前 → void 优先；
     # 量比门槛未达不触发、达标才触发
@@ -5776,6 +5786,22 @@ def _selftest_inner():
     calls.clear()
     eW5._manage_watches()
     assert eW5.state["watch_done"].get("W7") == "fired", eW5.state.get("watch_done")
+    # v2.0.58 护栏：收盘0.29/stop0.32/tp0.2375 复算R=1.75，常规单缺省
+    # min_r=2.0 不开火记 skipped_r；min_r=1.5（强确认续跌）照常开火
+    _w175 = dict(_w, id="W8", order=dict(_w["order"], take_profit=0.2375))
+    eW6 = fresh_exec(FakeWatch(cfg))
+    eW6.state["watches"] = [_w175]
+    calls.clear()
+    eW6._manage_watches()
+    assert eW6.state["watch_done"].get("W8") == "skipped_r", eW6.state.get("watch_done")
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], calls
+    eW7 = fresh_exec(FakeWatch(cfg))
+    eW7.state["watches"] = [dict(_w175, id="W9", min_r=1.5, last_eval_ts=0)]
+    calls.clear()
+    eW7._manage_watches()
+    assert eW7.state["watch_done"].get("W9") == "fired", eW7.state.get("watch_done")
+    assert Executor._watch_plan_bad(dict(_w, min_r="x")) is not None
+    assert Executor._watch_plan_bad(dict(_w, min_r=1.5)) is None
     # 本地对账：新增、撤线摘除、终局防复活；cancel_watch 无 symbol 分流撤线
     _saved_wp = globals()["WATCH_PATH"]
     try:
