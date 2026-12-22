@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 01:42:50",
+ "ts": "2026-12-23 01:48:02",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 260.38991310203437,
+  "total": 257.9356731020344,
   "available": 21.363469032933462
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 6.82,
    "avg_px": 36.6,
-   "upl": 0.7501999999999962,
+   "upl": -1.0911999999999769,
    "margin": 49.931657063708386,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 16.33139999999999,
+   "upl": 15.742599999999978,
    "margin": 49.8146,
    "algos": [
     {
@@ -105,7 +105,7 @@
    "direction": "short",
    "size": 2434.0,
    "avg_px": 1.0268002875924405,
-   "upl": 2.3123699999999863,
+   "upl": 2.19067,
    "margin": 50.14153795014956,
    "algos": [
     {
@@ -316,6 +316,14 @@
    "trigger_price": 0.03224,
    "void_price": 0.03034,
    "expires_at": "2026-12-23T08:45:00+08:00"
+  },
+  {
+   "id": "MK-SOXS-20261223",
+   "symbol": "SOXSUSDT",
+   "direction": "long",
+   "trigger_price": 39.61,
+   "void_price": 38.2,
+   "expires_at": "2026-12-23T08:45:00+08:00"
   }
  ],
  "watch_events": [
@@ -383,7 +391,7 @@
  "applied_seqs": {
   "feed": 170,
   "commands": 56,
-  "watch": 22
+  "watch": 24
  },
  "waiting_plans": [],
  "order_errors": [
