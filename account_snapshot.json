@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-23 04:55:56",
+ "ts": "2026-12-23 05:01:03",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 225.79605443430097,
-  "available": 40.89194372808304
+  "total": 226.35586153430094,
+  "available": 1.917590828083039
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "LAUSDT",
+   "inst_id": "LA-USDT-SWAP",
+   "direction": "long",
+   "size": 602.0,
+   "avg_px": 0.03229,
+   "upl": -0.1203999999999951,
+   "margin": 38.87716,
+   "algos": [
+    {
+     "sl": 0.02995,
+     "tp": null,
+     "sz": 602.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.0391,
+     "sz": 452.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.03744,
+     "sz": 150.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": true,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 8.826599999999813,
+   "upl": 8.751399999999803,
    "margin": 19.88333684,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "short",
    "size": 6.82,
    "avg_px": 36.6,
-   "upl": -11.4576,
+   "upl": -11.730399999999992,
    "margin": 49.931657063708386,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 12.099399999999996,
+   "upl": 13.22179999999997,
    "margin": 49.8146,
    "algos": [
     {
@@ -139,7 +173,7 @@
    "direction": "short",
    "size": 1036.0,
    "avg_px": 0.0240900675675676,
-   "upl": 6.113100000000339,
+   "upl": 5.698700000000355,
    "margin": 49.930616802509384,
    "algos": [
     {
@@ -308,29 +342,8 @@
    "time": "2026-12-18 22:46:37"
   }
  ],
- "active_watches": [
-  {
-   "id": "R66US-LA",
-   "symbol": "LAUSDT",
-   "direction": "long",
-   "trigger_price": 0.03224,
-   "void_price": 0.03034,
-   "expires_at": "2026-12-23T08:45:00+08:00"
-  }
- ],
+ "active_watches": [],
  "watch_events": [
-  {
-   "id": "W65-NOTUSDT",
-   "event": "skipped_r",
-   "ts": "2026-12-22 15:15:29",
-   "detail": "15m 收盘 0.0002662 触发但复算 R=1.77<min_r 1.9，不开火"
-  },
-  {
-   "id": "W65-FOGOUSDT",
-   "event": "triggered",
-   "ts": "2026-12-22 16:15:22",
-   "detail": "15m 收盘 0.001323 命中触发 {\"kind\": \"close_above\", \"price\": 0.001305}"
-  },
   {
    "id": "W65-FOGOUSDT",
    "event": "fired",
@@ -378,6 +391,18 @@
    "event": "void",
    "ts": "2026-12-23 02:45:13",
    "detail": "15m 收盘 38.05 命中作废 {\"kind\": \"close_below\", \"price\": 38.2}"
+  },
+  {
+   "id": "R66US-LA",
+   "event": "triggered",
+   "ts": "2026-12-23 05:00:27",
+   "detail": "15m 收盘 0.03228 命中触发 {\"kind\": \"close_above\", \"price\": 0.03224}"
+  },
+  {
+   "id": "R66US-LA",
+   "event": "fired",
+   "ts": "2026-12-23 05:00:31",
+   "detail": "已按预批单市价执行（保证金 38.89U）"
   }
  ],
  "applied_seqs": {
