@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-23 06:29:09",
+ "ts": "2026-12-23 06:34:28",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 222.7209142343009,
-  "available": 86.41321739430114
+  "total": 211.762028734301,
+  "available": 61.35653189430114
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "ONDOUSDT",
+   "inst_id": "ONDO-USDT-SWAP",
+   "direction": "long",
+   "size": 77.0,
+   "avg_px": 0.1623,
+   "upl": -3.5419999999999945,
+   "margin": 24.9942,
+   "algos": [
+    {
+     "sl": 0.1523,
+     "tp": null,
+     "sz": 77.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.2036,
+     "sz": 58.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.1943,
+     "sz": 19.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": 2.588599999999999,
+   "upl": 0.6020000000000172,
    "margin": 38.87716,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 12.483199999999805,
+   "upl": 7.106399999999815,
    "margin": 19.88333684,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 12.651399999999965,
+   "upl": 12.6698,
    "margin": 49.8146,
    "algos": [
     {
@@ -276,14 +310,6 @@
  ],
  "active_watches": [
   {
-   "id": "MK-ONDO-20261223",
-   "symbol": "ONDOUSDT",
-   "direction": "long",
-   "trigger_price": 0.1595,
-   "void_price": 0.15232,
-   "expires_at": "2026-12-23T10:08:00+08:00"
-  },
-  {
    "id": "MK-STRK-20261223",
    "symbol": "STRKUSDT",
    "direction": "long",
@@ -301,18 +327,6 @@
   }
  ],
  "watch_events": [
-  {
-   "id": "W65-FOGOUSDT",
-   "event": "fired",
-   "ts": "2026-12-22 16:15:27",
-   "detail": "已按预批单市价执行（保证金 50.00U）"
-  },
-  {
-   "id": "W65-WETUSDT",
-   "event": "skipped_r",
-   "ts": "2026-12-22 16:30:35",
-   "detail": "15m 收盘 0.03261 触发但复算 R=1.81<min_r 1.9，不开火"
-  },
   {
    "id": "W65-ENSOUSDT",
    "event": "void",
@@ -360,6 +374,18 @@
    "event": "fired",
    "ts": "2026-12-23 05:00:31",
    "detail": "已按预批单市价执行（保证金 38.89U）"
+  },
+  {
+   "id": "MK-ONDO-20261223",
+   "event": "triggered",
+   "ts": "2026-12-23 06:30:08",
+   "detail": "15m 收盘 0.1619 命中触发 {\"kind\": \"close_above\", \"price\": 0.1595}"
+  },
+  {
+   "id": "MK-ONDO-20261223",
+   "event": "fired",
+   "ts": "2026-12-23 06:30:12",
+   "detail": "已按预批单市价执行（保证金 25.00U）"
   }
  ],
  "applied_seqs": {
