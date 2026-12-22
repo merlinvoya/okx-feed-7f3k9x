@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-22 22:55:53",
+ "ts": "2026-12-22 23:01:01",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 240.07136540063487,
-  "available": 57.25025818293346
+  "total": 238.61809940063486,
+  "available": 7.203052182933461
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "SOXLUSDT",
+   "inst_id": "SOXL-USDT-SWAP",
+   "direction": "short",
+   "size": 6.82,
+   "avg_px": 36.6,
+   "upl": 0.6138000000000233,
+   "margin": 49.9224,
+   "algos": [
+    {
+     "sl": 38.76,
+     "tp": null,
+     "sz": 6.82,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 29.88,
+     "sz": 1.7,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 29.19,
+     "sz": 5.12,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 10.590599999999956,
+   "upl": 9.872999999999982,
    "margin": 49.8146,
    "algos": [
     {
@@ -71,7 +105,7 @@
    "direction": "short",
    "size": 2434.0,
    "avg_px": 1.0268002875924405,
-   "upl": 6.0850700000000035,
+   "upl": 5.160149999999997,
    "margin": 50.12923408014956,
    "algos": [
     {
@@ -105,7 +139,7 @@
    "direction": "short",
    "size": 1036.0,
    "avg_px": 0.0240900675675676,
-   "upl": 16.265900000000357,
+   "upl": 16.05870000000033,
    "margin": 49.93570313755154,
    "algos": [
     {
@@ -276,14 +310,6 @@
  ],
  "active_watches": [
   {
-   "id": "R66US-SOXL",
-   "symbol": "SOXLUSDT",
-   "direction": "short",
-   "trigger_price": 37.06,
-   "void_price": 39.85,
-   "expires_at": "2026-12-23T08:45:00+08:00"
-  },
-  {
    "id": "R66US-LA",
    "symbol": "LAUSDT",
    "direction": "long",
@@ -293,18 +319,6 @@
   }
  ],
  "watch_events": [
-  {
-   "id": "W65-ANTHROPICUSDT",
-   "event": "void",
-   "ts": "2026-12-22 15:15:21",
-   "detail": "15m 收盘 147.65 命中作废 {\"kind\": \"close_above\", \"price\": 147.23}"
-  },
-  {
-   "id": "W65-CBRSUSDT",
-   "event": "triggered",
-   "ts": "2026-12-22 15:15:22",
-   "detail": "15m 收盘 135.5 命中触发 {\"kind\": \"close_below\", \"price\": 136.45}"
-  },
   {
    "id": "W65-CBRSUSDT",
    "event": "fired",
@@ -351,6 +365,18 @@
    "id": "R66US-JELLYJELLY",
    "event": "fired",
    "ts": "2026-12-22 22:00:35",
+   "detail": "已按预批单市价执行（保证金 50.00U）"
+  },
+  {
+   "id": "R66US-SOXL",
+   "event": "triggered",
+   "ts": "2026-12-22 23:00:27",
+   "detail": "15m 收盘 36.76 命中触发 {\"kind\": \"close_below\", \"price\": 37.06}"
+  },
+  {
+   "id": "R66US-SOXL",
+   "event": "fired",
+   "ts": "2026-12-22 23:00:30",
    "detail": "已按预批单市价执行（保证金 50.00U）"
   }
  ],
