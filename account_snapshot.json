@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-23 05:52:18",
+ "ts": "2026-12-23 05:57:39",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 221.44831993430097,
-  "available": 51.413166030592755
+  "total": 221.57831423430096,
+  "available": 86.41321739430114
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": 1.3846000000000063,
+   "upl": 1.023400000000021,
    "margin": 38.87716,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 11.834599999999808,
+   "upl": 12.877999999999808,
    "margin": 19.88333684,
    "algos": [
     {
@@ -79,46 +79,12 @@
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
-   "symbol": "SOXLUSDT",
-   "inst_id": "SOXL-USDT-SWAP",
-   "direction": "short",
-   "size": 6.82,
-   "avg_px": 36.6,
-   "upl": -14.185599999999988,
-   "margin": 49.931657063708386,
-   "algos": [
-    {
-     "sl": 38.76,
-     "tp": null,
-     "sz": 6.82,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 29.88,
-     "sz": 1.7,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 29.19,
-     "sz": 5.12,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "CBRSUSDT",
    "inst_id": "CBRS-USDT-SWAP",
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 12.485799999999958,
+   "upl": 12.651399999999965,
    "margin": 49.8146,
    "algos": [
     {
@@ -167,6 +133,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "SOXLUSDT",
+   "inst_id": "SOXL-USDT-SWAP",
+   "realized_pnl": -15.047154636291614,
+   "close_px": 38.77,
+   "time": "2026-12-23 05:52:39"
+  },
   {
    "symbol": "XPLUSDT",
    "inst_id": "XPL-USDT-SWAP",
@@ -299,13 +272,6 @@
    "realized_pnl": 12.538174815111114,
    "close_px": 0.1513373626373626,
    "time": "2026-12-19 00:31:37"
-  },
-  {
-   "symbol": "HMSTRUSDT",
-   "inst_id": "HMSTR-USDT-SWAP",
-   "realized_pnl": -2.42468134806276,
-   "close_px": 9.6096200438e-05,
-   "time": "2026-12-19 00:17:36"
   }
  ],
  "active_watches": [],
