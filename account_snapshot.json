@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-22 15:17:21",
+ "ts": "2026-12-22 15:22:31",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 283.0986095675344,
+  "total": 280.47222956753444,
   "available": 133.43678777694757
  },
  "positions": [
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 2434.0,
    "avg_px": 1.0268002875924405,
-   "upl": 5.792990000000036,
+   "upl": 3.7484299999999906,
    "margin": 50.077809436808366,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 1036.0,
    "avg_px": 0.0240900675675676,
-   "upl": 18.85590000000032,
+   "upl": 18.337900000000342,
    "margin": 49.9293223537782,
    "algos": [
     {
@@ -342,11 +342,21 @@
   }
  ],
  "applied_seqs": {
-  "feed": 164,
+  "feed": 165,
   "commands": 53,
   "watch": 17
  },
- "waiting_plans": [],
+ "waiting_plans": [
+  {
+   "id": "CBRS-TOPUP-20261222",
+   "symbol": "CBRSUSDT",
+   "direction": "short",
+   "entry": 135.38,
+   "margin_usdt": 25.0,
+   "margin_effective": 25.0,
+   "required_available": 26.0
+  }
+ ],
  "order_errors": [
   {
    "id": "R52-PI-LIMIT-20261218",
