@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-22 15:22:31",
+ "ts": "2026-12-22 15:27:58",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 280.47222956753444,
-  "available": 133.43678777694757
+  "total": 280.1635398675345,
+  "available": 108.47465807694758
  },
  "positions": [
   {
@@ -14,11 +14,32 @@
    "symbol": "CBRSUSDT",
    "inst_id": "CBRS-USDT-SWAP",
    "direction": "short",
-   "size": 0.92,
-   "avg_px": 135.40608695652173,
-   "upl": 0.0423999999999819,
-   "margin": 24.91472,
+   "size": 1.84,
+   "avg_px": 135.3657608695652,
+   "upl": 0.2129999999999814,
+   "margin": 49.8146,
    "algos": [
+    {
+     "sl": 146.13,
+     "tp": null,
+     "sz": 0.92,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 101.45,
+     "sz": 0.69,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 104.5,
+     "sz": 0.23,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
     {
      "sl": 146.13,
      "tp": null,
@@ -50,7 +71,7 @@
    "direction": "short",
    "size": 2434.0,
    "avg_px": 1.0268002875924405,
-   "upl": 3.7484299999999906,
+   "upl": 3.334650000000036,
    "margin": 50.077809436808366,
    "algos": [
     {
@@ -346,17 +367,7 @@
   "commands": 53,
   "watch": 17
  },
- "waiting_plans": [
-  {
-   "id": "CBRS-TOPUP-20261222",
-   "symbol": "CBRSUSDT",
-   "direction": "short",
-   "entry": 135.38,
-   "margin_usdt": 25.0,
-   "margin_effective": 25.0,
-   "required_available": 26.0
-  }
- ],
+ "waiting_plans": [],
  "order_errors": [
   {
    "id": "R52-PI-LIMIT-20261218",
