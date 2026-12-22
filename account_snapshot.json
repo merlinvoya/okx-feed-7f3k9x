@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 02:40:29",
+ "ts": "2026-12-23 02:45:48",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 253.8305531020344,
+  "total": 249.03749310203435,
   "available": 21.363469032933462
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 6.82,
    "avg_px": 36.6,
-   "upl": -7.297400000000002,
+   "upl": -8.797799999999995,
    "margin": 49.931657063708386,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 13.847399999999976,
+   "upl": 13.166599999999967,
    "margin": 49.8146,
    "algos": [
     {
@@ -105,7 +105,7 @@
    "direction": "short",
    "size": 2434.0,
    "avg_px": 1.0268002875924405,
-   "upl": 6.377150000000025,
+   "upl": 4.697689999999994,
    "margin": 50.14153795014956,
    "algos": [
     {
@@ -139,7 +139,7 @@
    "direction": "short",
    "size": 1036.0,
    "avg_px": 0.0240900675675676,
-   "upl": 19.89190000000035,
+   "upl": 18.85590000000032,
    "margin": 49.93203905524263,
    "algos": [
     {
@@ -316,23 +316,9 @@
    "trigger_price": 0.03224,
    "void_price": 0.03034,
    "expires_at": "2026-12-23T08:45:00+08:00"
-  },
-  {
-   "id": "MK-SOXS-20261223",
-   "symbol": "SOXSUSDT",
-   "direction": "long",
-   "trigger_price": 39.61,
-   "void_price": 38.2,
-   "expires_at": "2026-12-23T08:45:00+08:00"
   }
  ],
  "watch_events": [
-  {
-   "id": "W65-CBRSUSDT",
-   "event": "fired",
-   "ts": "2026-12-22 15:15:26",
-   "detail": "已按预批单市价执行（保证金 25.00U）"
-  },
   {
    "id": "W65-NOTUSDT",
    "event": "skipped_r",
@@ -386,6 +372,12 @@
    "event": "fired",
    "ts": "2026-12-22 23:00:30",
    "detail": "已按预批单市价执行（保证金 50.00U）"
+  },
+  {
+   "id": "MK-SOXS-20261223",
+   "event": "void",
+   "ts": "2026-12-23 02:45:13",
+   "detail": "15m 收盘 38.05 命中作废 {\"kind\": \"close_below\", \"price\": 38.2}"
   }
  ],
  "applied_seqs": {
