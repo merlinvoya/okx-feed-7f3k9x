@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-23 05:47:09",
+ "ts": "2026-12-23 05:52:18",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 223.55546153430095,
-  "available": 1.917590828083039
+  "total": 221.44831993430097,
+  "available": 51.413166030592755
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": 1.5652000000000197,
+   "upl": 1.3846000000000063,
    "margin": 38.87716,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 11.533799999999808,
+   "upl": 11.834599999999808,
    "margin": 19.88333684,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 6.82,
    "avg_px": 36.6,
-   "upl": -13.50359999999998,
+   "upl": -14.185599999999988,
    "margin": 49.931657063708386,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 12.57779999999998,
+   "upl": 12.485799999999958,
    "margin": 49.8146,
    "algos": [
     {
@@ -164,43 +164,16 @@
      "tp_type": "mark"
     }
    ]
-  },
-  {
-   "be_moved": true,
-   "be_trigger_r": 1.0,
-   "symbol": "XPLUSDT",
-   "inst_id": "XPL-USDT-SWAP",
-   "direction": "short",
-   "size": 1036.0,
-   "avg_px": 0.0240900675675676,
-   "upl": 1.0367000000003297,
-   "margin": 49.930616802509384,
-   "algos": [
-    {
-     "sl": 0.02411,
-     "tp": null,
-     "sz": 1036.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.02182,
-     "sz": 259.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.02087,
-     "sz": 777.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
   }
  ],
  "recent_history": [
+  {
+   "symbol": "XPLUSDT",
+   "inst_id": "XPL-USDT-SWAP",
+   "realized_pnl": -0.5438313474902816,
+   "close_px": 0.02412,
+   "time": "2026-12-23 05:50:50"
+  },
   {
    "symbol": "RIVERUSDT",
    "inst_id": "RIVER-USDT-SWAP",
@@ -333,13 +306,6 @@
    "realized_pnl": -2.42468134806276,
    "close_px": 9.6096200438e-05,
    "time": "2026-12-19 00:17:36"
-  },
-  {
-   "symbol": "ZECUSDT",
-   "inst_id": "ZEC-USDT-SWAP",
-   "realized_pnl": -5.11504795,
-   "close_px": 664.44,
-   "time": "2026-12-18 22:46:37"
   }
  ],
  "active_watches": [],
