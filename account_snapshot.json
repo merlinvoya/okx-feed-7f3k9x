@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-22 08:49:55",
+ "ts": "2026-12-22 08:55:04",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 269.117705128906,
+  "total": 269.53210512890604,
   "available": 208.5233941719476
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 1036.0,
    "avg_px": 0.0240900675675676,
-   "upl": 10.671500000000332,
+   "upl": 11.085900000000352,
    "margin": 49.92281095695805,
    "algos": [
     {
@@ -185,7 +185,16 @@
    "time": "2026-12-18 01:05:22"
   }
  ],
- "active_watches": [],
+ "active_watches": [
+  {
+   "id": "W64-RIVERUSDT",
+   "symbol": "RIVERUSDT",
+   "direction": "short",
+   "trigger_price": 1.0269,
+   "void_price": 1.0692,
+   "expires_at": "2026-12-22T14:45:00+08:00"
+  }
+ ],
  "watch_events": [
   {
    "id": "R53-main-7-SNDKUSDT",
@@ -251,7 +260,7 @@
  "applied_seqs": {
   "feed": 164,
   "commands": 53,
-  "watch": 14
+  "watch": 16
  },
  "waiting_plans": [],
  "order_errors": [
