@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-22 21:57:59",
+ "ts": "2026-12-22 22:03:29",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 241.66965290063712,
-  "available": 71.7640856829357
+  "total": 238.60580540063486,
+  "available": 21.5398381829357
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "JELLYJELLYUSDT",
+   "inst_id": "JELLYJELLY-USDT-SWAP",
+   "direction": "long",
+   "size": 96.0,
+   "avg_px": 0.0260932291666669,
+   "upl": -0.2230000000022603,
+   "margin": 50.099,
+   "algos": [
+    {
+     "sl": 0.02453,
+     "tp": null,
+     "sz": 96.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.03999,
+     "sz": 24.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.04153,
+     "sz": 72.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 3.8745999999999983,
+   "upl": 3.0833999999999855,
    "margin": 49.8146,
    "algos": [
     {
@@ -71,7 +105,7 @@
    "direction": "short",
    "size": 2434.0,
    "avg_px": 1.0268002875924405,
-   "upl": -0.730130000000003,
+   "upl": -1.703730000000004,
    "margin": 50.12923408014956,
    "algos": [
     {
@@ -105,7 +139,7 @@
    "direction": "short",
    "size": 1036.0,
    "avg_px": 0.0240900675675676,
-   "upl": 16.88750000000033,
+   "upl": 16.05870000000033,
    "margin": 49.93570313755154,
    "algos": [
     {
@@ -276,14 +310,6 @@
  ],
  "active_watches": [
   {
-   "id": "R66US-JELLYJELLY",
-   "symbol": "JELLYJELLYUSDT",
-   "direction": "long",
-   "trigger_price": 0.02582,
-   "void_price": 0.02394,
-   "expires_at": "2026-12-23T08:45:00+08:00"
-  },
-  {
    "id": "R66US-SOXL",
    "symbol": "SOXLUSDT",
    "direction": "short",
@@ -301,18 +327,6 @@
   }
  ],
  "watch_events": [
-  {
-   "id": "W64-RIVERUSDT",
-   "event": "fired",
-   "ts": "2026-12-22 10:15:12",
-   "detail": "已按预批单市价执行（保证金 50.00U）"
-  },
-  {
-   "id": "W65-ASTSUSDT",
-   "event": "void",
-   "ts": "2026-12-22 15:15:20",
-   "detail": "15m 收盘 31.88 命中作废 {\"kind\": \"close_below\", \"price\": 31.98}"
-  },
   {
    "id": "W65-ANTHROPICUSDT",
    "event": "void",
@@ -360,6 +374,18 @@
    "event": "void",
    "ts": "2026-12-22 21:00:14",
    "detail": "15m 收盘 0.3197 命中作废 {\"kind\": \"close_below\", \"price\": 0.3215}"
+  },
+  {
+   "id": "R66US-JELLYJELLY",
+   "event": "triggered",
+   "ts": "2026-12-22 22:00:31",
+   "detail": "15m 收盘 0.02605 命中触发 {\"kind\": \"close_above\", \"price\": 0.02582}"
+  },
+  {
+   "id": "R66US-JELLYJELLY",
+   "event": "fired",
+   "ts": "2026-12-22 22:00:35",
+   "detail": "已按预批单市价执行（保证金 50.00U）"
   }
  ],
  "applied_seqs": {
