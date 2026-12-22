@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 06:55:24",
+ "ts": "2026-12-23 07:00:38",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 216.48062873430092,
+  "total": 215.52122873430093,
   "available": 61.35653189430114
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 77.0,
    "avg_px": 0.1623,
-   "upl": -1.84800000000001,
+   "upl": -2.771999999999994,
    "margin": 24.9942,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": 1.7457999999999916,
+   "upl": 1.1438000000000161,
    "margin": 38.87716,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 9.879399999999809,
+   "upl": 10.142599999999812,
    "margin": 19.88333684,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 11.768199999999984,
+   "upl": 12.11779999999998,
    "margin": 49.8146,
    "algos": [
     {
@@ -310,14 +310,6 @@
  ],
  "active_watches": [
   {
-   "id": "MK-STRK-20261223",
-   "symbol": "STRKUSDT",
-   "direction": "long",
-   "trigger_price": 0.05554,
-   "void_price": 0.053041,
-   "expires_at": "2026-12-23T10:08:00+08:00"
-  },
-  {
    "id": "MK-AKE-20261223",
    "symbol": "AKEUSDT",
    "direction": "long",
@@ -327,12 +319,6 @@
   }
  ],
  "watch_events": [
-  {
-   "id": "W65-ENSOUSDT",
-   "event": "void",
-   "ts": "2026-12-22 21:00:14",
-   "detail": "15m 收盘 0.3197 命中作废 {\"kind\": \"close_below\", \"price\": 0.3215}"
-  },
   {
    "id": "R66US-JELLYJELLY",
    "event": "triggered",
@@ -386,6 +372,12 @@
    "event": "fired",
    "ts": "2026-12-23 06:30:12",
    "detail": "已按预批单市价执行（保证金 25.00U）"
+  },
+  {
+   "id": "MK-STRK-20261223",
+   "event": "skipped_r",
+   "ts": "2026-12-23 07:00:06",
+   "detail": "15m 收盘 0.05705 触发但复算 R=1.63<min_r 1.9，不开火"
   }
  ],
  "applied_seqs": {
