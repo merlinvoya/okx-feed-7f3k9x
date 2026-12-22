@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 06:13:41",
+ "ts": "2026-12-23 06:18:45",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 222.08191423430094,
+  "total": 222.0405142343009,
   "available": 86.41321739430114
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": 2.468200000000004,
+   "upl": 2.588599999999999,
    "margin": 38.87716,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 12.783999999999805,
+   "upl": 12.483199999999805,
    "margin": 19.88333684,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 11.860200000000004,
+   "upl": 11.952199999999973,
    "margin": 49.8146,
    "algos": [
     {
@@ -274,7 +274,32 @@
    "time": "2026-12-19 00:31:37"
   }
  ],
- "active_watches": [],
+ "active_watches": [
+  {
+   "id": "MK-ONDO-20261223",
+   "symbol": "ONDOUSDT",
+   "direction": "long",
+   "trigger_price": 0.1595,
+   "void_price": 0.15232,
+   "expires_at": "2026-12-23T10:08:00+08:00"
+  },
+  {
+   "id": "MK-STRK-20261223",
+   "symbol": "STRKUSDT",
+   "direction": "long",
+   "trigger_price": 0.05554,
+   "void_price": 0.053041,
+   "expires_at": "2026-12-23T10:08:00+08:00"
+  },
+  {
+   "id": "MK-AKE-20261223",
+   "symbol": "AKEUSDT",
+   "direction": "long",
+   "trigger_price": 0.0004044,
+   "void_price": 0.00037609,
+   "expires_at": "2026-12-23T10:08:00+08:00"
+  }
+ ],
  "watch_events": [
   {
    "id": "W65-FOGOUSDT",
@@ -340,7 +365,7 @@
  "applied_seqs": {
   "feed": 172,
   "commands": 56,
-  "watch": 26
+  "watch": 28
  },
  "waiting_plans": [],
  "order_errors": [
