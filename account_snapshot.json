@@ -1,47 +1,13 @@
 {
- "ts": "2026-12-22 22:29:38",
+ "ts": "2026-12-22 22:35:00",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 237.8428654006349,
-  "available": 11.529378182935702
+  "total": 229.96608540063494,
+  "available": 57.25025818293346
  },
  "positions": [
-  {
-   "be_moved": true,
-   "be_trigger_r": 1.0,
-   "symbol": "JELLYJELLYUSDT",
-   "inst_id": "JELLYJELLY-USDT-SWAP",
-   "direction": "long",
-   "size": 96.0,
-   "avg_px": 0.0260932291666669,
-   "upl": 4.6729999999977405,
-   "margin": 50.099,
-   "algos": [
-    {
-     "sl": 0.02602,
-     "tp": null,
-     "sz": 96.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.03999,
-     "sz": 24.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.04153,
-     "sz": 72.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -50,7 +16,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 2.1633999999999856,
+   "upl": 5.107399999999975,
    "margin": 49.8146,
    "algos": [
     {
@@ -105,7 +71,7 @@
    "direction": "short",
    "size": 2434.0,
    "avg_px": 1.0268002875924405,
-   "upl": 5.281849999999984,
+   "upl": 3.845790000000034,
    "margin": 50.12923408014956,
    "algos": [
     {
@@ -139,7 +105,7 @@
    "direction": "short",
    "size": 1036.0,
    "avg_px": 0.0240900675675676,
-   "upl": 14.504700000000357,
+   "upl": 13.883100000000345,
    "margin": 49.93570313755154,
    "algos": [
     {
@@ -167,6 +133,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "JELLYJELLYUSDT",
+   "inst_id": "JELLYJELLY-USDT-SWAP",
+   "realized_pnl": -4.50336750000224,
+   "close_px": 0.02565,
+   "time": "2026-12-22 22:32:28"
+  },
   {
    "symbol": "ASTSUSDT",
    "inst_id": "ASTS-USDT-SWAP",
@@ -299,13 +272,6 @@
    "realized_pnl": -3.976333569810208,
    "close_px": 0.151174625,
    "time": "2026-12-18 21:18:01"
-  },
-  {
-   "symbol": "INITUSDT",
-   "inst_id": "INIT-USDT-SWAP",
-   "realized_pnl": -0.41130820000016,
-   "close_px": 0.2549245833333333,
-   "time": "2026-12-18 19:01:57"
   }
  ],
  "active_watches": [
