@@ -1,13 +1,47 @@
 {
- "ts": "2026-12-23 11:12:37",
+ "ts": "2026-12-23 11:18:21",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 200.81541701129072,
-  "available": 53.58151333407094
+  "total": 200.43450876129072,
+  "available": 28.53174508407094
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "TRUSTUSDT",
+   "inst_id": "TRUST-USDT-SWAP",
+   "direction": "short",
+   "size": 149.0,
+   "avg_px": 0.08385,
+   "upl": -0.2980000000000085,
+   "margin": 24.9873,
+   "algos": [
+    {
+     "sl": 0.08991,
+     "tp": null,
+     "sz": 149.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.04798,
+     "sz": 112.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.06539,
+     "sz": 37.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +50,7 @@
    "direction": "long",
    "size": 2214.0,
    "avg_px": 0.05636,
-   "upl": -2.280420000000007,
+   "upl": -1.3062600000000006,
    "margin": 24.964526617219985,
    "algos": [
     {
@@ -50,7 +84,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": -5.959799999999987,
+   "upl": -6.2005999999999775,
    "margin": 38.86740459,
    "algos": [
     {
@@ -84,7 +118,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 4.182999999999813,
+   "upl": 3.7787999999998134,
    "margin": 19.87799247,
    "algos": [
     {
@@ -118,7 +152,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 17.748199999999983,
+   "upl": 17.416999999999973,
    "margin": 49.8146,
    "algos": [
     {
@@ -318,14 +352,6 @@
    "expires_at": "2026-12-23T14:45:00+08:00"
   },
   {
-   "id": "R67AS-TRUSTUSDT",
-   "symbol": "TRUSTUSDT",
-   "direction": "short",
-   "trigger_price": 0.08395,
-   "void_price": 0.08687,
-   "expires_at": "2026-12-23T14:45:00+08:00"
-  },
-  {
    "id": "R67AS-ENSOUSDT",
    "symbol": "ENSOUSDT",
    "direction": "long",
@@ -335,18 +361,6 @@
   }
  ],
  "watch_events": [
-  {
-   "id": "MK-SOXS-20261223",
-   "event": "void",
-   "ts": "2026-12-23 02:45:13",
-   "detail": "15m 收盘 38.05 命中作废 {\"kind\": \"close_below\", \"price\": 38.2}"
-  },
-  {
-   "id": "R66US-LA",
-   "event": "triggered",
-   "ts": "2026-12-23 05:00:27",
-   "detail": "15m 收盘 0.03228 命中触发 {\"kind\": \"close_above\", \"price\": 0.03224}"
-  },
   {
    "id": "R66US-LA",
    "event": "fired",
@@ -394,6 +408,18 @@
    "event": "skipped_r",
    "ts": "2026-12-23 10:15:24",
    "detail": "15m 收盘 348.17 触发但复算 R=1.87<min_r 1.9，不开火"
+  },
+  {
+   "id": "R67AS-TRUSTUSDT",
+   "event": "triggered",
+   "ts": "2026-12-23 11:15:20",
+   "detail": "15m 收盘 0.08385 命中触发 {\"kind\": \"close_below\", \"price\": 0.08395}"
+  },
+  {
+   "id": "R67AS-TRUSTUSDT",
+   "event": "fired",
+   "ts": "2026-12-23 11:15:24",
+   "detail": "已按预批单市价执行（保证金 25.00U）"
   }
  ],
  "applied_seqs": {
