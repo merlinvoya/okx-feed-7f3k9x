@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-23 10:21:56",
+ "ts": "2026-12-23 10:27:04",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 201.3965325112907,
-  "available": 36.337933374301144
+  "total": 197.9688970112907,
+  "available": 53.58151333407094
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 2214.0,
    "avg_px": 0.05636,
-   "upl": -4.007339999999998,
+   "upl": -4.892940000000008,
    "margin": 24.964526617219985,
    "algos": [
     {
@@ -45,46 +45,12 @@
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
-   "symbol": "ONDOUSDT",
-   "inst_id": "ONDO-USDT-SWAP",
-   "direction": "long",
-   "size": 77.0,
-   "avg_px": 0.1623,
-   "upl": -6.776000000000002,
-   "margin": 25.0022154597698,
-   "algos": [
-    {
-     "sl": 0.1523,
-     "tp": null,
-     "sz": 77.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.2036,
-     "sz": 58.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.1943,
-     "sz": 19.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "LAUSDT",
    "inst_id": "LA-USDT-SWAP",
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": -5.598600000000002,
+   "upl": -6.3209999999999935,
    "margin": 38.86740459,
    "algos": [
     {
@@ -118,7 +84,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 4.96319999999981,
+   "upl": 4.107799999999803,
    "margin": 19.87799247,
    "algos": [
     {
@@ -152,7 +118,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 17.950599999999984,
+   "upl": 17.968999999999994,
    "margin": 49.8146,
    "algos": [
     {
@@ -201,6 +167,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "ONDOUSDT",
+   "inst_id": "ONDO-USDT-SWAP",
+   "realized_pnl": -7.813105540230201,
+   "close_px": 0.1523,
+   "time": "2026-12-23 10:23:10"
+  },
   {
    "symbol": "SOXLUSDT",
    "inst_id": "SOXL-USDT-SWAP",
@@ -333,13 +306,6 @@
    "realized_pnl": -3.1224634789058676,
    "close_px": 0.7696,
    "time": "2026-12-19 00:47:42"
-  },
-  {
-   "symbol": "MMTUSDT",
-   "inst_id": "MMT-USDT-SWAP",
-   "realized_pnl": 12.538174815111114,
-   "close_px": 0.1513373626373626,
-   "time": "2026-12-19 00:31:37"
   }
  ],
  "active_watches": [
