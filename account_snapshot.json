@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 08:51:34",
+ "ts": "2026-12-23 08:56:47",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 202.0161925112907,
+  "total": 203.7857525112907,
   "available": 36.337933374301144
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 2214.0,
    "avg_px": 0.05636,
-   "upl": -3.4095599999999995,
+   "upl": -1.4833799999999933,
    "margin": 24.964526617219985,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": -1.6253999999999964,
+   "upl": -2.1671999999999954,
    "margin": 38.86740459,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 5.574199999999808,
+   "upl": 6.025399999999803,
    "margin": 19.87799247,
    "algos": [
     {
@@ -152,7 +152,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 12.6698,
+   "upl": 12.651399999999965,
    "margin": 49.8146,
    "algos": [
     {
@@ -344,12 +344,60 @@
  ],
  "active_watches": [
   {
-   "id": "MK-AKE-20261223",
-   "symbol": "AKEUSDT",
+   "id": "R67AS-MINIMAXUSDT",
+   "symbol": "MINIMAXUSDT",
+   "direction": "short",
+   "trigger_price": 28.71,
+   "void_price": 29.3,
+   "expires_at": "2026-12-23T14:45:00+08:00"
+  },
+  {
+   "id": "R67AS-PONSUSDT",
+   "symbol": "PONSUSDT",
+   "direction": "short",
+   "trigger_price": 0.12727,
+   "void_price": 0.1402,
+   "expires_at": "2026-12-23T14:45:00+08:00"
+  },
+  {
+   "id": "R67AS-ZHIPUUSDT",
+   "symbol": "ZHIPUUSDT",
+   "direction": "short",
+   "trigger_price": 60.45,
+   "void_price": 61.99,
+   "expires_at": "2026-12-23T14:45:00+08:00"
+  },
+  {
+   "id": "R67AS-TRUSTUSDT",
+   "symbol": "TRUSTUSDT",
+   "direction": "short",
+   "trigger_price": 0.08395,
+   "void_price": 0.08687,
+   "expires_at": "2026-12-23T14:45:00+08:00"
+  },
+  {
+   "id": "R67AS-ENSOUSDT",
+   "symbol": "ENSOUSDT",
    "direction": "long",
-   "trigger_price": 0.0004044,
-   "void_price": 0.00037609,
-   "expires_at": "2026-12-23T10:08:00+08:00"
+   "trigger_price": 0.3348,
+   "void_price": 0.322,
+   "expires_at": "2026-12-23T14:45:00+08:00"
+  },
+  {
+   "id": "R67AS-USARUSDT",
+   "symbol": "USARUSDT",
+   "direction": "long",
+   "trigger_price": 5.696,
+   "void_price": 5.531,
+   "expires_at": "2026-12-23T14:45:00+08:00"
+  },
+  {
+   "id": "R67AS-WDCUSDT",
+   "symbol": "WDCUSDT",
+   "direction": "short",
+   "trigger_price": 348.67,
+   "void_price": 354.34,
+   "expires_at": "2026-12-23T14:45:00+08:00"
   }
  ],
  "watch_events": [
@@ -417,7 +465,7 @@
  "applied_seqs": {
   "feed": 173,
   "commands": 56,
-  "watch": 28
+  "watch": 29
  },
  "waiting_plans": [],
  "order_errors": [
