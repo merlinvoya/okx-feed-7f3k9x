@@ -592,9 +592,39 @@ v2.0.60（2026-12-23，执行链审计第四轮高严重度 H1/H2/H4/H5/H8/H9/H1
     计划被跳过/暂缓时不再污染同标的存量仓杠杆
   - H1 配套：快照 active_watches 增 margin 字段（生效保证金），供
     feed_push 发布前扣减武装线潜在占用
+
+v2.0.61（2026-12-23，执行链审计第四轮中低严重度 M1/M2/M4/M5/M6/
+L6/L8 执行器侧；H1-H6/H8-H10 现行口径不回退）：
+  - M1：pending_fire 重试（及触发首发）开火前复核——void 被已收盘
+    15m 根穿越记 void 出局、按现价复算 R<min_r（序关系/min_r 钳制
+    同 H4 fail-closed）记 skipped_r 出局；现价/K 线取不到本轮不开火
+    保持 pending。halt 期间 fire_deadline 按 halt 时长顺延（resume
+    时统一平移），不再 resume 即 fire_failed
+  - M2：限价挂单实际超时＝min(entry_timeout_hours 钳制 ≤4h,
+    expires_at 剩余)；placed 记录带 expires_at，manage_placed 对存量
+    记录同样钳制 ≤4h 且不越 expires_at，placed 后不超 4h
+  - M4：order_errors 扩收 SkipPlan/BudgetWait/InsufficientBalance/
+    InstrumentMissing/skipped_*/同 seq 异内容拒绝（orders/commands/
+    watch 三通道）；同 id 同因去重、暂缓类同 id 同 kind 30 分钟节流，
+    保留最近 30 条防膨胀
+  - M5/L6：快照补字段——waiting_plans 加 market/limit/expires_at/
+    waiting_sec/waiting_since/reason/reason_kind，active_watches 加
+    min_r/margin/pending_fire/armed_at/fire_deadline，watch_events
+    与 order_errors 扩到 30 条；commands 终局失败进快照
+    command_errors＋handled_commands_failed（split_tp_failed 等
+    不再只活在 handled_commands 里不可见）
+  - M6：state 并发锁——全局 RLock 串行化 ntfy 线程与主线程
+    save_json，save_json 持锁深拷贝后落盘（dump 不再与并发加键
+    撞 RuntimeError、seq 推进不被整表落盘覆盖）；_ntfy_apply 的
+    state_seq 改在锁内读、拒绝/推进与落盘同锁
+  - L8：自更新版本文件可带 sha256（"2.0.62 <hex>"/"sha256:<hex>"/
+    两行格式），拉代码后校验哈希不符不换文件不重启；旧纯版本
+    格式照常兼容。本版 executor_version.txt 仍写纯版本——手机上
+    旧版执行器不认带哈希格式，先升到本版后下一版才可带哈希
 """
 
 import base64
+import copy
 import gzip
 import hashlib
 import hmac
@@ -613,7 +643,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.60"
+VERSION = "2.0.61"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -699,13 +729,31 @@ def load_json(path, default):
         return default
 
 
+# M6：state 并发锁——ntfy 订阅线程（改 state 序号/锚点）与主线程
+# （tick 整表 save_json）共用同一把可重入锁；save_json 持锁深拷贝
+# 后落盘，json.dump 迭代的是副本、不与并发加键撞 RuntimeError，
+# 且整表写入与 ntfy 的 seq 推进串行、last-writer 不覆盖新序号
+_STATE_LOCK = threading.RLock()
+
+
 def save_json(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.flush()
-        os.fsync(f.fileno())  # v2.0.17（F16）：落盘前先刷盘，防断电/进程被杀时 tmp 是空/半截文件
-    os.replace(tmp, path)
+    with _STATE_LOCK:
+        # 深拷贝在锁内做：ntfy 侧改 state 同样持锁（_ntfy_apply/
+        # _ntfy_note_msg_id），拷贝期间字典结构稳定；主线程自身
+        # 并发改动理论上仍可撞拷贝，撞上重试几次而非崩掉落盘
+        for _attempt in range(5):
+            try:
+                snapshot = copy.deepcopy(data)
+                break
+            except RuntimeError:
+                if _attempt == 4:
+                    raise
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(snapshot, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())  # v2.0.17（F16）：落盘前先刷盘，防断电/进程被杀时 tmp 是空/半截文件
+        os.replace(tmp, path)
     try:
         # replace 后再对所在目录 best-effort fsync，让改名本身也落盘（失败不抛）
         dfd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
@@ -1114,6 +1162,38 @@ def _parse_feed_seq(txt):
         return None, None
 
 
+def _parse_version_file(txt):
+    """L8：解析 executor_version.txt，返回 (版本, sha256 或 None)。
+    兼容旧纯版本格式 "2.0.61"；新格式可带代码 sha256：
+    "2.0.62 <64hex>"/"2.0.62:sha256:<64hex>"/两行 "2.0.62\nsha256=<64hex>"。
+    带了 sha 字段但格式非法 → (版本, "INVALID")，调用方 fail-closed
+    拒绝更新；完全解析不出版本 → (None, None)。"""
+    if not txt or not str(txt).strip():
+        return None, None
+    tokens = re.split(r"[\s,;]+", str(txt).strip())
+    version = None
+    sha = None
+    for tok in tokens:
+        if not tok:
+            continue
+        m = re.fullmatch(r"(\d+(?:\.\d+)+)(?::sha256:([0-9a-fA-F]{64}))?", tok)
+        if m and version is None:
+            version = m.group(1)
+            if m.group(2):
+                sha = m.group(2).lower()
+            continue
+        m = re.fullmatch(r"sha256[:=]([0-9a-fA-F]{64})", tok)
+        if m:
+            sha = m.group(1).lower()
+            continue
+        if re.fullmatch(r"[0-9a-fA-F]{64}", tok):
+            sha = tok.lower()
+            continue
+        if "sha256" in tok.lower() or re.fullmatch(r"[0-9a-fA-F]{32,}", tok):
+            sha = "INVALID"
+    return version, sha
+
+
 def _content_sha256(txt):
     """v2.0.35：序号同值幂等判定用内容哈希——对 strip 后的文本取 sha256
     （与各通道落盘/比对的 strip 口径一致）；同序号重送时，新内容哈希与
@@ -1191,6 +1271,36 @@ def order_max_loss(o):
     return float(o["margin_usdt"]) * float(o.get("leverage", 5)) * dist
 
 
+def _placed_timeout_hours(plan, now=None):
+    """M2：限价挂单实际超时（小时）＝min(entry_timeout_hours 钳制
+    ≤4, expires_at 剩余)。旧口径 placed 后从 placed_at 按
+    entry_timeout_hours（可任意大）计、与 expires_at 脱钩，实际
+    挂单可超预挂 4h 口径。entry_timeout_hours 缺失/非法/非有限
+    按默认 4、负值钳 0；expires_at 解析失败按已过期（剩余 0，
+    fail-closed 同 H2）；无 expires_at 只受 ≤4h 钳制。"""
+    raw = (plan or {}).get("entry_timeout_hours", 4)
+    try:
+        if isinstance(raw, bool):
+            raise ValueError
+        timeout = float(raw)
+    except (TypeError, ValueError):
+        timeout = 4.0
+    if not math.isfinite(timeout):
+        timeout = 4.0
+    timeout = min(max(timeout, 0.0), 4.0)
+    exp = (plan or {}).get("expires_at")
+    if exp:
+        try:
+            exp_dt = datetime.fromisoformat(str(exp))
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.astimezone()
+            remain_h = (exp_dt.timestamp() - (now or time.time())) / 3600.0
+        except (ValueError, TypeError, OverflowError, OSError):
+            remain_h = 0.0
+        timeout = min(timeout, max(remain_h, 0.0))
+    return timeout
+
+
 # ---------------- 执行核心 ----------------
 
 class Executor:
@@ -1203,12 +1313,17 @@ class Executor:
         self.state.setdefault("watches", [])  # v2.0.31：活动 watch 计划（机械型武装线）
         self.state.setdefault("watch_done", {})  # v2.0.31：watch 终局记录（防落盘文件残留复活）
         self.state.setdefault("watch_events", [])  # v2.0.31：watch 事件流水（快照上报用）
+        self.state.setdefault("order_errors", [])  # M4：订单处置/拒绝流水（快照上报）
+        self.state.setdefault("command_errors", [])  # L6：commands 终局失败流水（快照上报）
+        self.state.setdefault("waiting_reasons", {})  # M5：waiting 计划等待原因/起始时刻
         self._throttle = {}
         self._last_beat = 0.0
         self._last_sync = 0.0
         self._last_snapshot = 0.0  # v2.0.19：快照上报节流（内存时间戳，重启后首轮可立即报）
         self._ntfy_thread = None  # v2.0.23：ntfy 订阅线程（无密钥时不启、恒为 None）
-        self._ntfy_lock = threading.Lock()  # v2.0.23：订阅线程落盘/state 推进的串行锁
+        # M6：与主线程 save_json 共用全局 state 锁（旧 _ntfy_lock 名保留）
+        self._state_lock = _STATE_LOCK
+        self._ntfy_lock = _STATE_LOCK
         self._ntfy_last_id = self.state.get("ntfy_last_msg_id")  # v2.0.38：ntfy since 回放锚点（最后成功消费的消息 id，持久化在 state）
         self._no_exec = False  # 自测时置 True：自更新只校验换文件、不真的重启进程
         self.breakeven_enabled = True  # v2.0.12：保本移位开关；--once 模式由 main() 关掉
@@ -1221,17 +1336,64 @@ class Executor:
             log(msg)
             self._throttle[key] = now
 
-    def _record_order_error(self, oid, reason):
-        """记一条 order_errors 随快照上报（最近 10 条）。同 id 同原因
-        已在最近 10 条内则不重复记——H5 组同步失败逐轮重试时防刷满
-        10 条把其他告警挤掉；原因变化才再记。返回是否新记。"""
+    # M4：暂缓/冲突类同 id 同 kind 节流窗（秒）——BudgetWait 等逐轮
+    # 重试且原因带变动数字，不节流会刷满 order_errors 挤掉终局告警
+    _ORDER_ERROR_THROTTLE_KINDS = frozenset(
+        ("BudgetWait", "InsufficientBalance", "seq_conflict"))
+
+    def _record_order_error(self, oid, reason, kind=None):
+        """记一条 order_errors 随快照上报（最近 30 条，M4/M5）。
+        去重/节流防膨胀：同 id 同原因已在册不重复记；暂缓类
+        （BudgetWait/InsufficientBalance/seq_conflict）同 id 同 kind
+        30 分钟内只记一条。返回是否新记。"""
         errs = self.state.setdefault("order_errors", [])
         reason = str(reason)[:300]
-        if any(e.get("id") == oid and e.get("error") == reason for e in errs[-10:]):
-            return False
-        errs.append({"id": oid, "ts": _bj_now_str(), "error": reason})
-        del errs[:-10]
+        now = time.time()
+        for e in errs:
+            if e.get("id") != oid:
+                continue
+            if e.get("error") == reason:
+                return False
+            if (kind in self._ORDER_ERROR_THROTTLE_KINDS
+                    and e.get("kind") == kind
+                    and now - float(e.get("ts_epoch") or 0) < 1800):
+                return False
+        errs.append({"id": oid, "ts": _bj_now_str(), "ts_epoch": now,
+                     "kind": kind, "error": reason})
+        del errs[:-30]
         return True
+
+    def _record_command_error(self, cid, action, note):
+        """L6：commands 终局失败记 command_errors 随快照上报（最近
+        30 条，同 id 同备注去重）——旧口径 split_tp_failed 等只进
+        handled_commands、快照不可见，主代理无从知晓失败。"""
+        errs = self.state.setdefault("command_errors", [])
+        note = str(note)[:300]
+        if any(e.get("id") == cid and e.get("error") == note for e in errs):
+            return False
+        errs.append({"id": cid, "action": action, "ts": _bj_now_str(),
+                     "ts_epoch": time.time(), "error": note})
+        del errs[:-30]
+        return True
+
+    @staticmethod
+    def _command_note_failed(note):
+        """handled_commands 备注是否终局失败（L6/M5 快照口径）：
+        *_failed 与 skipped_*（skipped_target 是别实例的单、非失败）"""
+        note = str(note or "")
+        return note.endswith("_failed") or (
+            note.startswith("skipped_") and note != "skipped_target")
+
+    def _note_waiting(self, oid, kind, reason):
+        """M5：记 waiting 计划等待原因与起始时刻（快照 waiting_plans
+        带 waiting_sec/reason）；已在等只更新原因、不重置起始时刻"""
+        wr = self.state.setdefault("waiting_reasons", {})
+        cur = wr.get(oid) or {}
+        wr[oid] = {"kind": kind, "reason": str(reason)[:300],
+                   "since_epoch": cur.get("since_epoch") or time.time()}
+
+    def _clear_waiting(self, oid):
+        self.state.setdefault("waiting_reasons", {}).pop(oid, None)
 
     def _roll_day(self):
         today = datetime.now().strftime("%Y-%m-%d")
@@ -1508,7 +1670,9 @@ class Executor:
             self.state["placed"].append({
                 "plan_id": o["id"], "inst": inst, "ordId": ord_id,
                 "placed_at": time.time(), "leg": "tp1", "pos_side": pos_side,
-                "timeout_hours": float(o.get("entry_timeout_hours", 4)),
+                # M2：实际超时=min(entry_timeout_hours 钳制≤4, expires 剩余)
+                "timeout_hours": _placed_timeout_hours(o),
+                "expires_at": o.get("expires_at"),
                 "risk": ml,
                 # v2.0.12 保本移位所需：入场（市价单为折算张数用的现价）/止损/止盈/
                 # 方向/张数，以及实际发送的触发价字符串（事后在 algo 列表里对位认单）
@@ -1643,6 +1807,11 @@ class Executor:
         # 仓位管理、保本移位、快照上报全部照常（见 _exec_halt_command）
         if self.state.get("halted"):
             self._log_throttled("halted", "已暂停（halt），本轮跳过新单（resume 后自动恢复）", minutes=5)
+            # M5：halt 期间 waiting 计划记原因/起始，快照带等待时长
+            for _o in orders if isinstance(orders, list) else []:
+                if isinstance(_o, dict) and _o.get("id") \
+                        and _o["id"] not in self.state.get("handled", {}):
+                    self._note_waiting(_o["id"], "halted", "halted 暂停中")
             _pending = []
         else:
             _pending = orders
@@ -1663,26 +1832,41 @@ class Executor:
                     _bad = "margin_usdt/margin_final 不可解析或非正"
             if _bad:
                 log(f"跳过畸形计划 {oid or '（无 id）'}：{_bad}")
+                # M4：skipped_* 进 order_errors（旧口径只记日志不可见）
+                self._record_order_error(oid or "（无 id）",
+                                         f"skipped_malformed：{_bad}",
+                                         kind="skipped_malformed")
                 if oid:
                     self.state["handled"][oid] = "skipped_malformed"
+                    self._clear_waiting(oid)
                 continue
             if oid in self.state["handled"]:
                 continue
             _tm = self._target_mismatch(o)
             if _tm:
                 log(f"跳过 {oid}：{_tm}，标记已处理")
+                self._record_order_error(oid, f"skipped_target：{_tm}",
+                                         kind="skipped_target")
                 self.state["handled"][oid] = "skipped_target"
+                self._clear_waiting(oid)
                 continue
             skip = self._policy_skip(o)
             if skip:
                 log(f"跳过 {oid}：{skip}，标记已处理")
+                self._record_order_error(oid, f"skipped_policy：{skip}",
+                                         kind="skipped_policy")
                 self.state["handled"][oid] = "skipped_policy"
+                self._clear_waiting(oid)
                 continue
             # v2.0.47⑨：按生效保证金（放大/margin_final 后）对本实例上限校验
             _eff_m = self._effective_margin(o)
             if _eff_m > self._max_margin():
                 log(f"跳过 {oid}：生效保证金 {_eff_m:g}U 超本实例上限 {self._max_margin():g}U，标记已处理（调小保证金后再删 state 中该条）")
+                self._record_order_error(
+                    oid, f"skipped_margin：生效保证金 {_eff_m:g}U 超本实例"
+                         f"上限 {self._max_margin():g}U", kind="skipped_margin")
                 self.state["handled"][oid] = "skipped_margin"
+                self._clear_waiting(oid)
                 continue
             exp = o.get("expires_at")
             if exp:
@@ -1700,8 +1884,10 @@ class Executor:
                     _exp_reason = f"expires_at 无法解析（{exp}），按已过期丢弃"
                 if _expired:
                     log(f"跳过 {oid}：{_exp_reason}，手机关机/脚本停机期间不补下旧单")
-                    self._record_order_error(oid, _exp_reason)
+                    self._record_order_error(oid, _exp_reason,
+                                             kind="expired_plan")
                     self.state["handled"][oid] = "expired_plan"
+                    self._clear_waiting(oid)
                     if not dry:
                         save_json(STATE_PATH, self.state)
                     continue
@@ -1714,20 +1900,39 @@ class Executor:
                     self.state["handled"][oid] = "placed"
                 else:
                     self.state["handled"][oid] = "skipped"
+                    self._record_order_error(oid, "skipped：place_plan 返回未下单",
+                                             kind="skipped")
+                self._clear_waiting(oid)
             except InstrumentMissing as e:
                 log(f"跳过 {oid}：OKX 未上架 {e}，该单实盘下不了（只记实验账）")
+                # M4：InstrumentMissing 进 order_errors
+                self._record_order_error(oid, f"InstrumentMissing：OKX 未上架 {e}",
+                                         kind="InstrumentMissing")
                 self.state["handled"][oid] = "skipped_no_instrument"
+                self._clear_waiting(oid)
             except SkipPlan as e:
                 log(f"跳过 {oid}：{e}")
+                # M4：SkipPlan 进 order_errors
+                self._record_order_error(oid, f"SkipPlan：{e}", kind="SkipPlan")
                 self.state["handled"][oid] = "skipped"
+                self._clear_waiting(oid)
             except BudgetWait as e:
+                # M4/M5：BudgetWait 进 order_errors（节流）＋waiting 原因
+                self._record_order_error(oid, f"BudgetWait：{e}", kind="BudgetWait")
+                self._note_waiting(oid, "BudgetWait", str(e))
                 self._log_throttled(f"bud:{oid}", f"等预算 {oid}：{e}，跨日重置或预算释放后自动重试")
             except InsufficientBalance as e:
+                # M4/M5：InsufficientBalance 进 order_errors（节流）＋waiting 原因
+                self._record_order_error(oid, f"InsufficientBalance：{e}",
+                                         kind="InsufficientBalance")
+                self._note_waiting(oid, "InsufficientBalance", str(e))
                 self._log_throttled(f"bal:{oid}",
                                     f"等待 {oid}：{e}，资金释放后自动下单，计划过期则作罢")
             except Exception as e:
                 # v2.0.51：下单失败原因记入 order_errors 随快照上报，不只进日志
-                self._record_order_error(oid, f"{type(e).__name__}: {e}")
+                self._record_order_error(oid, f"{type(e).__name__}: {e}",
+                                         kind=type(e).__name__)
+                self._note_waiting(oid, type(e).__name__, str(e))
                 self._log_throttled(f"err:{oid}", f"处理 {oid} 出错：{e}（下一轮重试）", minutes=5)
             if not dry:
                 save_json(STATE_PATH, self.state)
@@ -1800,14 +2005,20 @@ class Executor:
                 return full, frac
 
             if state == "live" or state == "partially_filled":
-                if now - p["placed_at"] > p["timeout_hours"] * 3600:
+                # M2：存量 placed 记录同样钳制——timeout_hours≤4 且
+                # 不越 expires_at（旧记录可带任意大 timeout/无 expires）
+                _timeout_h = _placed_timeout_hours(
+                    {"entry_timeout_hours": p.get("timeout_hours", 4),
+                     "expires_at": p.get("expires_at")},
+                    now=float(p.get("placed_at") or now))
+                if now - p["placed_at"] > _timeout_h * 3600:
                     try:
                         cr = self.client.cancel_order(p["inst"], p["ordId"])
                         cd = (cr.get("data") or [{}])[0] if isinstance(cr, dict) else {}
                         # v2.0.17（F13）：撤单响应 sCode 非 0 = 没撤掉，保留
                         # placed 下轮重试，不许凭“发过请求”就摘除跟踪
                         if isinstance(cr, dict) and cr.get("code") == "0" and cd.get("sCode") == "0":
-                            log(f"撤单 {p['plan_id']}({p['leg']})：挂单超 {p['timeout_hours']}h 未成交")
+                            log(f"撤单 {p['plan_id']}({p['leg']})：挂单超 {_timeout_h:g}h 未成交")
                             if state == "partially_filled":
                                 # v2.0.25（F14a）：只有已成交部分是真实仓位，
                                 # watching 只记这部分的风险
@@ -2604,6 +2815,14 @@ class Executor:
                                     "喂单源缺序号，无法验新鲜，已忽略本轮", minutes=30)
             elif _feed_eseq_reject:
                 # v2.0.35：同序号异内容——整对拒绝，不覆盖落盘、不推进序号
+                # M4：拒绝进 order_errors（旧口径只记日志，applied 保持
+                # 旧值可假报落地、主代理快照上看不见冲突）
+                if self._record_order_error(
+                        f"seq:orders:{seq}",
+                        f"同 seq 异内容拒绝：orders seq={seq} 内容与上次"
+                        f"落盘不一致，整对拒绝（applied 仍为 {state_seq}）",
+                        kind="seq_conflict") and not self.client.dry_run:
+                    save_json(STATE_PATH, self.state)
                 self._log_throttled("feedeseq",
                                     f"喂单同序号 {seq} 内容与上次落盘不一致，整对拒绝",
                                     minutes=30)
@@ -2623,8 +2842,12 @@ class Executor:
                         os.replace(tmp, ORDERS_PATH)
                         log(f"已同步最新 orders.json（{len(data)} 条计划）")
                     if seq is not None and seq != state_seq:
-                        self.state["feed_seq"] = seq
-                        save_json(STATE_PATH, self.state)
+                        # M6：锁内单调推进——ntfy 已先行推进更高序号时
+                        # 主线程旧值不许覆盖回退
+                        with _STATE_LOCK:
+                            if seq > (self.state.get("feed_seq") or -1):
+                                self.state["feed_seq"] = seq
+                                save_json(STATE_PATH, self.state)
                 except Exception as e:
                     self._log_throttled("feedfmt", f"远端 orders.json 格式不对，已忽略：{e}", minutes=30)
         # v2.0.18：平仓指令与喂单同周期（60 秒）同步＋执行；指令通道自身
@@ -2635,27 +2858,35 @@ class Executor:
             self._log_throttled("cmdex", f"平仓指令同步出错：{e}", minutes=30)
         vtxt = self._fetch_text("executor_version.txt")
         if vtxt and vtxt.strip():
-            remote_v = vtxt.strip()
-            # v2.0.17（F3）：语义版本比较，只接受严格更新——远端版本须同时
-            # 大于本机 VERSION 与历史见过的最高版本 max_seen_version（缺省视为
-            # 本机版本）；CDN 缓存吐回旧版本号时记日志忽略，绝不降级
-            rt = _ver_tuple(remote_v)
-            ct = _ver_tuple(VERSION)
-            max_seen = self.state.get("max_seen_version") or VERSION
-            mt = _ver_tuple(max_seen) or ct
-            if rt is None or ct is None or mt is None:
-                self._log_throttled("updver",
-                                    f"自更新：版本号无法解析（远端 {remote_v}／本机 {VERSION}），忽略",
+            # L8：版本文件可带 sha256（旧纯版本兼容）；带哈希但格式
+            # 非法 fail-closed 不更新
+            remote_v, remote_sha = _parse_version_file(vtxt)
+            if remote_sha == "INVALID":
+                self._log_throttled("updsha",
+                                    "自更新：版本文件 sha256 字段格式非法，拒绝更新",
                                     minutes=30)
-            elif rt > ct and rt > mt:
-                if self._self_update(remote_v):
-                    self.state["max_seen_version"] = remote_v
-                    save_json(STATE_PATH, self.state)
-            elif remote_v != VERSION:
-                self._log_throttled("upddown",
-                                    f"自更新：远端版本 {remote_v} 不高于本机 {VERSION}"
-                                    f"／历史最高 {max_seen}，忽略（防降级）",
-                                    minutes=30)
+                remote_v = None
+            if remote_v:
+                # v2.0.17（F3）：语义版本比较，只接受严格更新——远端版本须同时
+                # 大于本机 VERSION 与历史见过的最高版本 max_seen_version（缺省视为
+                # 本机版本）；CDN 缓存吐回旧版本号时记日志忽略，绝不降级
+                rt = _ver_tuple(remote_v)
+                ct = _ver_tuple(VERSION)
+                max_seen = self.state.get("max_seen_version") or VERSION
+                mt = _ver_tuple(max_seen) or ct
+                if rt is None or ct is None or mt is None:
+                    self._log_throttled("updver",
+                                        f"自更新：版本号无法解析（远端 {remote_v}／本机 {VERSION}），忽略",
+                                        minutes=30)
+                elif rt > ct and rt > mt:
+                    if self._self_update(remote_v, expected_sha256=remote_sha):
+                        self.state["max_seen_version"] = remote_v
+                        save_json(STATE_PATH, self.state)
+                elif remote_v != VERSION:
+                    self._log_throttled("upddown",
+                                        f"自更新：远端版本 {remote_v} 不高于本机 {VERSION}"
+                                        f"／历史最高 {max_seen}，忽略（防降级）",
+                                        minutes=30)
 
     # ---- v2.0.18 平仓指令通道 ----
     def _sync_commands(self):
@@ -2694,6 +2925,13 @@ class Executor:
                 with open(COMMANDS_PATH, "r", encoding="utf-8") as f:
                     _cur_cmd = f.read()
             if _content_sha256(txt) != _content_sha256(_cur_cmd):
+                # M4：同 seq 异内容拒绝进 order_errors
+                if self._record_order_error(
+                        f"seq:commands:{seq}",
+                        f"同 seq 异内容拒绝：commands seq={seq} 内容与上次"
+                        f"落盘不一致，不采用远端这份（applied 仍为 {state_seq}）",
+                        kind="seq_conflict") and not self.client.dry_run:
+                    save_json(STATE_PATH, self.state)
                 self._log_throttled("cmdeseq",
                                     f"指令同序号 {seq} 内容与上次落盘不一致，不采用远端这份，改处理本地 commands.json",
                                     minutes=30)
@@ -2717,8 +2955,10 @@ class Executor:
             os.replace(tmp, COMMANDS_PATH)
             log(f"已同步最新 commands.json（{len(data)} 条指令）")
         if seq is not None and seq != state_seq:
-            self.state["commands_seq"] = seq
-            save_json(STATE_PATH, self.state)
+            with _STATE_LOCK:  # M6：同 feed_seq 单调推进
+                if seq > (self.state.get("commands_seq") or -1):
+                    self.state["commands_seq"] = seq
+                    save_json(STATE_PATH, self.state)
         self._process_commands(data)
 
     def _process_local_commands(self):
@@ -2867,12 +3107,16 @@ class Executor:
         ev = {"id": w.get("id"), "event": event, "ts": _bj_now_str(), "detail": detail}
         evs = self.state.setdefault("watch_events", [])
         evs.append(ev)
-        del evs[:-20]
+        del evs[:-30]  # M5：watch_events 扩到最近 30 条
         log(f"watch {w.get('id')} 事件 {event}：{detail}")
 
     def _watch_finish(self, w, status, detail=""):
-        """watch 出局：记终局＋事件，并从活动列表摘除（落盘由调用方负责）"""
+        """watch 出局：记终局＋事件，并从活动列表摘除（落盘由调用方负责）。
+        M4：skipped_*/fire_failed 终局同步进 order_errors，快照双面可见"""
         self.state.setdefault("watch_done", {})[w["id"]] = status
+        if status.startswith("skipped_") or status == "fire_failed":
+            self._record_order_error(w["id"], f"watch {status}：{detail}",
+                                     kind=status)
         self._watch_event(w, status, detail)
         self.state["watches"] = [x for x in self.state.get("watches", [])
                                  if x.get("id") != w["id"]]
@@ -2928,6 +3172,13 @@ class Executor:
         if self.client.dry_run or self.state.get("recovered_corrupt"):
             return
         if self.state.get("halted"):
+            # M1：记 halt 起始时刻，resume 时 pending_fire deadline
+            # 按 halt 时长顺延（旧口径 deadline 不顺延、resume 后
+            # 可能直接 fire_failed）；存量 halted 无起始时刻时以
+            # 首次观察到为准
+            if not self.state.get("halted_since"):
+                self.state["halted_since"] = time.time()
+                save_json(STATE_PATH, self.state)
             self._log_throttled("watchhalt", "已暂停（halt），watch 盯线暂停评估（resume 后续评）", minutes=5)
             return
         if not self.state.get("watches"):
@@ -3055,6 +3306,112 @@ class Executor:
             w["fire_deadline"] = time.time() + 900
             self._fire_watch(w)
 
+    def _pending_fire_recheck(self, w):
+        """M1：pending_fire 开火前复核，返回 True 才许开火。
+        ① void 收盘穿越：触发后新收盘的 15m 根（>last_eval_ts）
+        任一收盘越过作废位 → 记 void 出局（旧口径重试只调
+        _fire_watch、反抽越作废位仍市价开火）；
+        ② 现价 R 护栏：按现价复算 R，序关系/min_r 钳制同 H4
+        fail-closed，R<min_r → 记 skipped_r 出局；
+        ③ 现价/K 线取不到 → 本轮不开火、保持 pending 窗口内重试
+        （不 fail-open）。复核通过同步推进 last_eval_ts。"""
+        wid = w.get("id")
+        inst = to_inst_id(str(w.get("symbol") or ""))
+        void = w.get("void") or {}
+        if void.get("kind") in ("close_above", "close_below") \
+                and void.get("price") is not None:
+            try:
+                rows = self.client.candles_15m(inst, 40)
+            except Exception as e:
+                self._log_throttled(f"pfvoid:{wid}",
+                                    f"watch {wid} pending 复核拉 K 线失败（{e}），本轮不开火",
+                                    minutes=5)
+                return False
+            closed = []
+            for c in rows or []:
+                if len(c) > 8 and c[8] == "1":
+                    try:
+                        int(c[0]); float(c[4])
+                    except (TypeError, ValueError, IndexError):
+                        continue
+                    closed.append(c)
+            closed.sort(key=lambda c: int(c[0]))
+            # 评估下限：last_eval_ts（触发根）优先；缺失时用武装时刻/
+            # deadline 反推，避免拿触发前的旧根误判作废
+            floors = []
+            try:
+                if int(w.get("last_eval_ts") or 0):
+                    floors.append(int(w["last_eval_ts"]))
+            except (TypeError, ValueError):
+                pass
+            try:
+                if int(w.get("armed_at") or 0):
+                    floors.append(int(w["armed_at"]) - 900000)
+            except (TypeError, ValueError):
+                pass
+            try:
+                if float(w.get("fire_deadline") or 0):
+                    floors.append(int((float(w["fire_deadline"]) - 1800) * 1000))
+            except (TypeError, ValueError):
+                pass
+            # last_eval_ts 在位时以它为准（触发根），其余下限只作缺失兜底
+            floor_ts = floors[0] if floors else 0
+            try:
+                vp = float(void["price"])
+            except (TypeError, ValueError):
+                vp = None
+            if vp is not None and math.isfinite(vp):
+                for c in closed:
+                    if int(c[0]) <= floor_ts:
+                        continue
+                    close = float(c[4])
+                    if (void["kind"] == "close_above" and close > vp) or \
+                            (void["kind"] == "close_below" and close < vp):
+                        self._watch_finish(
+                            w, "void",
+                            f"pending_fire 复核：15m 收盘 {c[4]} 已穿越作废位 "
+                            f"{json.dumps(void, ensure_ascii=False)}，不开火")
+                        return False
+            if closed and int(closed[-1][0]) > floor_ts:
+                w["last_eval_ts"] = int(closed[-1][0])
+        live = self.client.last_price(inst)
+        if not live:
+            self._log_throttled(f"pfr:{wid}",
+                                f"watch {wid} pending 复核拉不到现价，本轮不开火（窗口内重试）",
+                                minutes=5)
+            return False
+        try:
+            _od = w.get("order") or {}
+            _stop = float(_od.get("stop")); _tp = float(_od.get("take_profit"))
+            if isinstance(w.get("min_r"), bool):
+                raise ValueError("min_r 为 bool")
+            _min_r = float(w.get("min_r"))
+            if not all(math.isfinite(_v) and _v > 0 for _v in (live, _stop, _tp)):
+                raise ValueError("现价/stop/take_profit 非有限正数")
+            if not math.isfinite(_min_r) or not (1.5 <= _min_r <= 2.5):
+                raise ValueError(f"min_r={w.get('min_r')!r} 不在 [1.5,2.5]")
+            if w.get("direction") == "long":
+                _ok = _stop < live < _tp
+            elif w.get("direction") == "short":
+                _ok = _tp < live < _stop
+            else:
+                _ok = False
+            if not _ok:
+                raise ValueError(f"现价序关系不成立（direction={w.get('direction')} "
+                                 f"live={live:g} stop={_stop:g} tp={_tp:g}）")
+            _r = abs(_tp - live) / abs(live - _stop)
+        except (TypeError, ValueError) as _e:
+            self._watch_finish(w, "skipped_r",
+                               f"pending_fire 复核：现价 {live:g} R 护栏复算失败"
+                               f"（{_e}），fail-closed 不开火")
+            return False
+        if _r < _min_r:
+            self._watch_finish(w, "skipped_r",
+                               f"pending_fire 复核：现价 {live:g} 复算 "
+                               f"R={_r:.2f}<min_r {_min_r:g}，不开火")
+            return False
+        return True
+
     def _fire_watch(self, w):
         """按预批单市价执行（复用 place_plan 全套校验）。成功 → 出局记
         fired；SkipPlan → 出局记 skipped_plan；暂缓类（BudgetWait/
@@ -3065,6 +3422,10 @@ class Executor:
         od = w.get("order") or {}
         if wid in self.state.get("handled", {}):
             self._watch_finish(w, "fired", "同 id 已处理（handled 在位），不重复下")
+            return
+        # M1：开火前复核 void 收盘穿越与现价 R（pending 重试与触发
+        # 首发同口径；复核出局/暂缓时 _pending_fire_recheck 已处置）
+        if not self._pending_fire_recheck(w):
             return
         # v2.0.47⑨：watch order 带 margin_final 按该值定额，否则按 scale 放大
         try:
@@ -3101,7 +3462,10 @@ class Executor:
         except SkipPlan as e:
             self._watch_finish(w, "skipped_plan", str(e))
             return
-        except (BudgetWait, InsufficientBalance):
+        except (BudgetWait, InsufficientBalance) as e:
+            # M4：watch 开火暂缓同样进 order_errors（节流去重）
+            self._record_order_error(wid, f"{type(e).__name__}（watch 开火暂缓）：{e}",
+                                     kind=type(e).__name__)
             log(f"watch {wid} 触发下单暂缓（pending_fire 窗口内逐轮重试）")
             return
         except Exception as e:
@@ -3215,29 +3579,21 @@ class Executor:
         """v2.0.38：推进 ntfy since 回放锚点——内存 _ntfy_last_id 与
         state["ntfy_last_msg_id"] 双写（state 落盘使进程重启/自更新
         execv 后锚点不丢、重连仍可回放断线窗口）。dry_run 只推内存
-        锚点、不动 state 文件（演练口径同 _ntfy_apply）。落盘在
-        _ntfy_lock 内、用 .ntfy.tmp 与主线程 save_json 的 .tmp 错开，
-        与 _ntfy_apply 的 state 推进串行（本方法在 _ntfy_handle_message
-        返回后才被调用、锁已释放，不存在嵌套持锁）；写失败只记节流
+        锚点、不动 state 文件（演练口径同 _ntfy_apply）。M6：state
+        改动与落盘全程持全局 state 锁、走 save_json 深拷贝落盘，与
+        主线程整表落盘串行（本方法在 _ntfy_handle_message 返回后才
+        被调用、锁已释放，RLock 亦容嵌套）；写失败只记节流
         日志——内存锚点已推进，本进程内重连仍可回放，最坏退化为
         旧版行为，绝不因锚点落盘失败打断订阅流"""
         self._ntfy_last_id = mid
         if self.client.dry_run:
             return
-        if self.state.get("ntfy_last_msg_id") == mid:
-            return
-        self.state["ntfy_last_msg_id"] = mid
-        lock = getattr(self, "_ntfy_lock", None)
-        if lock is None:
-            lock = self._ntfy_lock = threading.Lock()
         try:
-            with lock:
-                tmp = STATE_PATH + ".ntfy.tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(self.state, f, ensure_ascii=False, indent=1)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, STATE_PATH)
+            with _STATE_LOCK:
+                if self.state.get("ntfy_last_msg_id") == mid:
+                    return
+                self.state["ntfy_last_msg_id"] = mid
+                save_json(STATE_PATH, self.state)
         except Exception as e:
             self._log_throttled("ntfyanchor", f"ntfy 回放锚点落盘失败（内存锚点已推进）：{e}", minutes=30)
 
@@ -3265,6 +3621,13 @@ class Executor:
         self._ntfy_apply(kind, seq, data)
 
     def _ntfy_apply(self, kind, seq, data):
+        # M6：全程持全局 state 锁——state_seq 在锁内读、序号闸判定/
+        # 数据落盘/state 推进与主线程 save_json 串行，旧口径
+        # state_seq 锁外读＋主线程无锁整表落盘可覆盖 seq 推进
+        with _STATE_LOCK:
+            self._ntfy_apply_locked(kind, seq, data)
+
+    def _ntfy_apply_locked(self, kind, seq, data):
         """序号闸＋落盘（与 _sync_feed/_sync_commands 同口径）：
         seq 为合法整数时——小于已同步序号整条忽略，通过后落盘并推进
         state 序号；等于已同步序号时仅当内容 sha256 与上次落盘完全
@@ -3276,8 +3639,9 @@ class Executor:
         于本地已同步序号时改读本地落盘文件按 handled_commands 去重执行
         （ntfy 送达即执行，不再等 GitHub 同序号触发；GitHub 同步到同一
         份指令时去重、不重复执行）。
-        dry_run 只记日志、不落文件、不动 state。落盘 tmp 名带 .ntfy
-        后缀，与主线程 _sync_feed 的 .tmp 错开，防两线程并发写坏文件。"""
+        dry_run 只记日志、不落文件、不动 state。数据文件落盘 tmp 名
+        带 .ntfy 后缀与主线程错开；state 落盘走 save_json（M6 全局
+        锁＋深拷贝）。本方法只由 _ntfy_apply 持锁调用。"""
         _routes = {"orders": ("feed_seq", ORDERS_PATH, "orders.json"),
                    "commands": ("commands_seq", COMMANDS_PATH, "commands.json"),
                    "watch": ("watch_seq", WATCH_PATH, "watch.json")}  # v2.0.31
@@ -3298,39 +3662,39 @@ class Executor:
             log(f"演练模式：ntfy 收到 {label}（序号 {seq}，{len(data)} 条），只记日志不落文件")
             return
         txt = json.dumps(data, ensure_ascii=False)
-        lock = getattr(self, "_ntfy_lock", None)
-        if lock is None:
-            lock = self._ntfy_lock = threading.Lock()
-        with lock:
-            cur = ""
-            if os.path.exists(path):
-                with open(path, "r", encoding="utf-8") as f:
-                    cur = f.read()
-            # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与
-            # 上次落盘内容完全一致才幂等接受（下方落盘比对无变化、执行靠
-            # handled 去重不重复发生）；内容不同整条拒绝并记日志。
-            # orders/commands/watch 三通道共用本函数，此处一改三通道同口径
-            if seq_ok and state_seq is not None and seq == state_seq \
-                    and _content_sha256(txt) != _content_sha256(cur):
-                self._log_throttled(f"ntfyeseq:{kind}",
-                                    f"ntfy {label} 同序号 {seq} 内容与上次落盘不一致，整条拒绝",
-                                    minutes=30)
-                return
-            if txt.strip() != cur.strip():
-                tmp = path + ".ntfy.tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    f.write(txt)
-                os.replace(tmp, path)
-                log(f"ntfy 已同步最新 {label}（{len(data)} 条，序号 {seq}）")
-            if seq_ok and seq != state_seq:
-                self.state[state_key] = seq
-                # state 落盘同样用 .ntfy.tmp，与主线程 save_json 的 .tmp 错开
-                tmp = STATE_PATH + ".ntfy.tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(self.state, f, ensure_ascii=False, indent=1)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, STATE_PATH)
+        # 以下全程在 _ntfy_apply 的 state 锁内（M6）
+        cur = ""
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                cur = f.read()
+        # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与
+        # 上次落盘内容完全一致才幂等接受（下方落盘比对无变化、执行靠
+        # handled 去重不重复发生）；内容不同整条拒绝并记日志。
+        # orders/commands/watch 三通道共用本函数，此处一改三通道同口径
+        if seq_ok and state_seq is not None and seq == state_seq \
+                and _content_sha256(txt) != _content_sha256(cur):
+            # M4：同 seq 异内容拒绝进 order_errors 并落盘（快照可见，
+            # applied 保持旧值不再假报落地无痕）
+            if self._record_order_error(
+                    f"seq:{kind}:{seq}",
+                    f"同 seq 异内容拒绝：ntfy {label} seq={seq} 内容与上次"
+                    f"落盘不一致，整条拒绝（applied 仍为 {state_seq}）",
+                    kind="seq_conflict"):
+                save_json(STATE_PATH, self.state)
+            self._log_throttled(f"ntfyeseq:{kind}",
+                                f"ntfy {label} 同序号 {seq} 内容与上次落盘不一致，整条拒绝",
+                                minutes=30)
+            return
+        if txt.strip() != cur.strip():
+            tmp = path + ".ntfy.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(txt)
+            os.replace(tmp, path)
+            log(f"ntfy 已同步最新 {label}（{len(data)} 条，序号 {seq}）")
+        if seq_ok and seq != state_seq:
+            self.state[state_key] = seq
+            # M6：走 save_json（持锁深拷贝落盘），不再手写 .ntfy.tmp
+            save_json(STATE_PATH, self.state)
 
     # ---- v2.0.44 双实例（第二账号镜像）参数 ----
     def _margin_scale(self):
@@ -3538,13 +3902,20 @@ class Executor:
                 _w_margin = self._effective_margin(w.get("order") or {})
             except (TypeError, ValueError):
                 _w_margin = _num((w.get("order") or {}).get("margin_usdt"))
+            # M5：补 min_r/pending_fire/armed_at/fire_deadline——
+            # 旧快照判读不出武装线门槛与是否已触发待开火
             active_watches.append({"id": w.get("id"), "symbol": w.get("symbol"),
                                    "direction": w.get("direction"),
                                    "trigger_price": trig.get("price"),
                                    "void_price": void.get("price"),
                                    "margin": _w_margin,
+                                   "min_r": _num(w.get("min_r")),
+                                   "pending_fire": bool(w.get("pending_fire")),
+                                   "armed_at": w.get("armed_at"),
+                                   "fire_deadline": w.get("fire_deadline"),
+                                   "last_fire_error": w.get("last_fire_error"),
                                    "expires_at": w.get("expires_at")})
-        watch_events = list(self.state.get("watch_events", []))[-10:]
+        watch_events = list(self.state.get("watch_events", []))[-30:]  # M5 扩到 30
         # v2.0.41：顶层带已应用喂单序号与等待中计划——orders.json 里尚未
         # handled 的条目即「已消费但还没下单」（多为等资金释放）；带上
         # required_available（资金校验真实门槛），主代理一帧即可判明
@@ -3568,9 +3939,35 @@ class Executor:
                     _eff = self._effective_margin(_o)
                 except (TypeError, ValueError):
                     _eff = None
+                # M5：补 market/limit/expires_at/等待时长/原因——旧
+                # 快照判读不出市价还是限价、等了多久、为什么等
+                _wr = (self.state.get("waiting_reasons") or {}).get(_oid) or {}
+                _since = _wr.get("since_epoch")
+                try:
+                    _since_f = float(_since) if _since else None
+                except (TypeError, ValueError):
+                    _since_f = None
+                _reason = _wr.get("reason")
+                _reason_kind = _wr.get("kind")
+                if not _reason:
+                    if self.state.get("halted"):
+                        _reason, _reason_kind = "halted 暂停中", "halted"
+                    elif self.state.get("recovered_corrupt"):
+                        _reason, _reason_kind = "状态文件曾损坏停单", "recovered_corrupt"
+                    else:
+                        _reason, _reason_kind = "待下一轮 tick 处理", "pending_tick"
                 waiting_plans.append({
                     "id": _oid, "symbol": _o.get("symbol"),
                     "direction": _o.get("direction"),
+                    "market": bool(_o.get("market")),
+                    "limit": bool(_o.get("limit")),
+                    "expires_at": _o.get("expires_at"),
+                    "waiting_sec": (round(max(0.0, time.time() - _since_f), 1)
+                                    if _since_f else None),
+                    "waiting_since": (datetime.fromtimestamp(_since_f, _BJ_TZ)
+                                      .strftime("%Y-%m-%d %H:%M:%S")
+                                      if _since_f else None),
+                    "reason": _reason, "reason_kind": _reason_kind,
                     "entry": _num(_o.get("entry")), "margin_usdt": _m,
                     "margin_effective": _eff,
                     "required_available": (round(_eff + max(1.0, _eff * 0.04), 4)
@@ -3580,12 +3977,21 @@ class Executor:
                         "watch": self.state.get("watch_seq")}
         # v2.0.29：顶层带 halted 远程开关状态，主代理读快照即可确认
         # v2.0.36：顶层加 version（执行器版本号），供远程核对自更新是否落地
+        # M5/L6：commands 终局失败进快照——command_errors 流水
+        # （含时间/动作）＋ handled_commands_failed 终局映射（覆盖
+        # 升级前已失败、流水里还没有的存量），最近 30 条
+        _hc = self.state.get("handled_commands") or {}
+        _hc_failed = {k: v for k, v in _hc.items()
+                      if self._command_note_failed(v)}
+        _hc_failed = dict(list(_hc_failed.items())[-30:])
         return {"ts": _bj_now_str(), "version": VERSION, "halted": bool(self.state.get("halted")),
                 "balance": balance, "positions": positions,
                 "recent_history": history,
                 "active_watches": active_watches, "watch_events": watch_events,
                 "applied_seqs": applied_seqs, "waiting_plans": waiting_plans,
-                "order_errors": list(self.state.get("order_errors", []))[-10:]}
+                "command_errors": list(self.state.get("command_errors", []))[-30:],
+                "handled_commands_failed": _hc_failed,
+                "order_errors": list(self.state.get("order_errors", []))[-30:]}
 
     def _gh_http(self, method, url, token, body_obj=None):
         """GitHub API 请求（快照上报专用）：返回 (status, 解析后的 JSON 或
@@ -3724,9 +4130,19 @@ class Executor:
                 else:
                     note = self._exec_close_command(c)
             except Exception as e:
+                # L6：执行异常（下轮重试、非终局）也记 command_errors
+                # 可见化，同 id 同因去重防刷
+                self._record_command_error(cid, c.get("action"),
+                                           f"exception（重试中）：{type(e).__name__}: {e}")
                 self._log_throttled(f"cmderr:{cid}", f"平仓指令 {cid} 执行出错：{e}（下一轮重试）", minutes=5)
+                if not self.client.dry_run:
+                    save_json(STATE_PATH, self.state)
                 continue
             handled[cid] = note
+            # L6：终局失败（*_failed/skipped_*）记 command_errors 进
+            # 快照——旧口径只进 handled_commands、主代理不可见
+            if self._command_note_failed(note):
+                self._record_command_error(cid, c.get("action"), note)
             save_json(STATE_PATH, self.state)
 
     def _exec_close_command(self, c):
@@ -4315,6 +4731,9 @@ class Executor:
         TP/SL、保本移位、快照上报全部不受影响。与 STOP 文件的区别：
         STOP 是本机急停（撤单＋退出进程）；halt 不退出、可远程 resume。"""
         cid = c["id"]
+        if not self.state.get("halted"):
+            # M1：记 halt 起始，resume 时 pending deadline 顺延
+            self.state["halted_since"] = time.time()
         self.state["halted"] = True
         save_json(STATE_PATH, self.state)
         log(f"远程暂停（halt）{cid}：已停止新单，正在撤销全部未成交挂单"
@@ -4332,16 +4751,47 @@ class Executor:
         新单——halt 期间跳过的计划未标 handled、未被作废，会按原样
         继续处理。"""
         cid = c["id"]
+        # M1：halt 期间 pending_fire deadline 顺延 halt 时长——
+        # 旧口径 _manage_watches 整段跳过、deadline 不顺延，resume
+        # 后可能直接 fire_failed，触发成果被暂停时长吃掉
+        _since = self.state.pop("halted_since", None)
+        if _since:
+            try:
+                _shift = max(0.0, time.time() - float(_since))
+            except (TypeError, ValueError):
+                _shift = 0.0
+            if _shift:
+                for _w in self.state.get("watches", []):
+                    if isinstance(_w, dict) and _w.get("pending_fire"):
+                        try:
+                            _w["fire_deadline"] = float(
+                                _w.get("fire_deadline") or 0) + _shift
+                        except (TypeError, ValueError):
+                            pass
+                log(f"resume：pending_fire deadline 顺延 halt 时长 {_shift:.0f} 秒")
         self.state["halted"] = False
         save_json(STATE_PATH, self.state)
         log(f"远程恢复（resume）{cid}：暂停已解除，新单处理恢复")
         return "resumed"
 
-    def _self_update(self, new_version):
-        """下载新版脚本 → 编译＋自测校验 → 换文件（不留旧版）→ 重启生效；不过校验继续跑旧版"""
+    def _self_update(self, new_version, expected_sha256=None):
+        """下载新版脚本 → （L8 带哈希时先验 sha256）→ 编译＋自测校验
+        → 换文件（不留旧版）→ 重启生效；不过校验继续跑旧版。
+        expected_sha256 为 None＝旧纯版本格式、跳过哈希校验（兼容）；
+        给了哈希则拉到的代码字节 sha256 不符直接拒绝、不写文件不重启
+        （防版本文件与代码分两 commit 推送中间窗拉到错配代码）。"""
         new_path = SELF_PATH + ".new"
         try:
             code = self._fetch_text("okx_executor.py")
+            if expected_sha256:
+                actual = hashlib.sha256((code or "").encode("utf-8")).hexdigest()
+                if not code or actual != str(expected_sha256).lower():
+                    self._log_throttled(
+                        "updsha",
+                        f"自更新：新版 v{new_version} 代码 sha256 不符"
+                        f"（期望 {str(expected_sha256)[:12]}… 实际 {actual[:12]}…），"
+                        f"拒绝更新、保持旧版 v{VERSION}", minutes=30)
+                    return False
             m = re.search(r'^VERSION\s*=\s*"([^"]+)"', code or "", re.M)
             if not code or not m:
                 self._log_throttled("upd", "自更新：新版脚本拉取失败或内容不对，保持旧版", minutes=30)
@@ -5475,7 +5925,7 @@ def _selftest_inner():
             eV = fresh_exec(Fake(cfg))
             eV._no_exec = True
             _upd = []
-            eV._self_update = lambda v: _upd.append(v) or True
+            eV._self_update = lambda v, **_kw: _upd.append(v) or True
             _vmap = {"orders.json": "[]", "feed_seq.txt": "1", "executor_version.txt": "1.0"}
             eV._fetch_url = lambda url: next((v for k, v in _vmap.items()
                                               if url.endswith("/" + k)), None)
@@ -6980,7 +7430,223 @@ def _selftest_inner():
     _aw60 = [x for x in _snap60["active_watches"] if x["id"] == "W60SNAP"]
     assert _aw60 and _aw60[0].get("margin") == 25, _snap60["active_watches"]
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）、v2.0.46（net_mode 归一化：config 原值 net_mode 时空单 set-leverage 不带 posSide、下单体 posSide=net）、v2.0.47（CPI 后九项：split_tp 尾零数值认领、cancel 等待/watch/未知如实回报且等待单封死、waiting required 按生效保证金、外部 _margin_final 忽略而内部参数强制、新单 mark 且存量不迁移、be_trigger_r=0.5 移位而普通仓不变、事件 IOC 0.5R 封顶多空镜像、双实例同帧保本一致＋快照 be 对照字段、margin_final=100 不放大且一号超上限拦截）、v2.0.60（H2 过期 fail-closed、H4 min_r 钳制与 R 护栏 fail-closed、H5 双笔逐条同步与告警、H8 request 默认判 code 与 avail 暂缓、H9 杠杆恰 5/lock_r 强制 0/set_leverage 后移、H1 快照 margin）全部通过")
+    # ===== v2.0.61 M1/M2/M4/M5/M6/L6/L8 专项 =====
+    # M1 pending 复核 void：触发后新收盘根越作废位 → void 出局零下单
+    class FakePendVoid(Fake):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
+            if "candles" in path:
+                return {"code": "0", "data": [_wc(3000, 0.33), _wc(2000, 0.29)]}
+            if "market/ticker" in path:
+                return {"code": "0", "data": [{"last": "0.29"}]}
+            return super().request(method, path, body_obj, signed)
+    e61v = fresh_exec(FakePendVoid(cfg))
+    e61v.state["watches"] = [dict(_w, id="W61V", pending_fire=True,
+                                  last_eval_ts=2000,
+                                  fire_deadline=time.time() + 600)]
+    e61v.state["watch_done"] = {}; e61v.state["watch_events"] = []
+    calls.clear()
+    e61v._manage_watches()
+    assert e61v.state["watch_done"].get("W61V") == "void", e61v.state
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], calls
+    # M1 pending 复核现价 R：现价 0.24 复算 R=0.25<1.9 → skipped_r
+    class FakePendR(Fake):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
+            if "candles" in path:
+                return {"code": "0", "data": [_wc(3000, 0.25), _wc(2000, 0.29)]}
+            if "market/ticker" in path:
+                return {"code": "0", "data": [{"last": "0.24"}]}
+            return super().request(method, path, body_obj, signed)
+    e61r = fresh_exec(FakePendR(cfg))
+    e61r.state["watches"] = [dict(_w, id="W61R", pending_fire=True,
+                                  last_eval_ts=2000,
+                                  fire_deadline=time.time() + 600)]
+    e61r.state["watch_done"] = {}; e61r.state["watch_events"] = []
+    calls.clear()
+    e61r._manage_watches()
+    assert e61r.state["watch_done"].get("W61R") == "skipped_r", e61r.state
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], calls
+    assert any(e.get("id") == "W61R" and e.get("kind") == "skipped_r"
+               for e in e61r.state.get("order_errors", [])), e61r.state.get("order_errors")
+    # M1 pending 复核通过照常开火
+    e61ok = fresh_exec(FakeWatch(cfg))
+    e61ok.state["watches"] = [dict(_w, id="W61OK", pending_fire=True,
+                                   last_eval_ts=2000,
+                                   fire_deadline=time.time() + 600)]
+    e61ok.state["watch_done"] = {}; e61ok.state["watch_events"] = []
+    calls.clear()
+    e61ok._manage_watches()
+    assert e61ok.state["watch_done"].get("W61OK") == "fired", e61ok.state
+    # M1 halt 顺延：halt 600 秒，resume 后 deadline 平移约 600 秒
+    e61h = fresh_exec(Fake(cfg))
+    _dl61 = time.time() + 60
+    e61h.state["watches"] = [dict(_w, id="W61H", pending_fire=True,
+                                  fire_deadline=_dl61)]
+    e61h.state["halted"] = True
+    e61h.state["halted_since"] = time.time() - 600
+    e61h._process_commands([{"id": "RESUME-61", "action": "resume"}])
+    assert e61h.state["watches"][0]["fire_deadline"] >= _dl61 + 590, e61h.state["watches"]
+    assert not e61h.state.get("halted_since"), e61h.state
+    # M2 超时口径：钳制 ≤4、expires 剩余取小、坏 expires=0
+    assert _placed_timeout_hours({"entry_timeout_hours": 100}) == 4
+    assert _placed_timeout_hours({"entry_timeout_hours": 2}) == 2
+    _exp61 = datetime.fromtimestamp(time.time() + 3600, timezone.utc).isoformat()
+    assert 0.98 < _placed_timeout_hours(
+        {"entry_timeout_hours": 100, "expires_at": _exp61}) <= 1.0
+    assert _placed_timeout_hours({"expires_at": "垃圾"}) == 0
+    e61l = fresh_exec(Fake(cfg))
+    assert e61l.place_plan(dict(plan, id="T61L", limit=True, entry=0.28,
+                                stop=0.26, take_profit=0.32, take_profit2=0.34,
+                                entry_timeout_hours=100, expires_at=_exp61))
+    _rec61 = [x for x in e61l.state["placed"] if x["plan_id"] == "T61L"][0]
+    assert _rec61["timeout_hours"] <= 1.0 and _rec61["expires_at"] == _exp61, _rec61
+    # M2 存量 placed timeout=100、placed 5 小时前 → manage 钳制 4h 撤单
+    class FakePlacedLive(Fake):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
+            calls.append((method, path, body_obj))
+            if "cancel-order" in path:
+                return {"code": "0", "data": [{"sCode": "0"}]}
+            if "trade/order?" in path:
+                return {"code": "0", "data": [{"state": "live", "accFillSz": "0"}]}
+            return {"code": "0", "data": [{"ordId": "X1"}]}
+    e61m = fresh_exec(FakePlacedLive(cfg))
+    e61m.state["placed"] = [{"plan_id": "P61", "inst": "NES-USDT-SWAP",
+                             "ordId": "O61", "leg": "tp1", "pos_side": "long",
+                             "placed_at": time.time() - 5 * 3600,
+                             "timeout_hours": 100, "risk": 5.0}]
+    calls.clear()
+    e61m.manage_placed()
+    assert e61m.state["placed"] == [], e61m.state["placed"]
+    assert [c for c in calls if "cancel-order" in c[1]], calls
+    # M4 去重/节流：同因不重复、BudgetWait 同 kind 30 分钟节流、保留 30
+    e61e = fresh_exec(Fake(cfg))
+    assert e61e._record_order_error("E61", "SkipPlan：x", kind="SkipPlan")
+    assert not e61e._record_order_error("E61", "SkipPlan：x", kind="SkipPlan")
+    assert e61e._record_order_error("E61", "BudgetWait：avail 1", kind="BudgetWait")
+    assert not e61e._record_order_error("E61", "BudgetWait：avail 2", kind="BudgetWait")
+    for _i in range(40):
+        e61e._record_order_error(f"E61-{_i}", f"SkipPlan：{_i}", kind="SkipPlan")
+    assert len(e61e.state["order_errors"]) == 30, e61e.state["order_errors"]
+    # M4 tick skipped_policy 进 order_errors
+    _saved_op61, _saved_wp61 = globals()["ORDERS_PATH"], globals()["WATCH_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td61:
+            globals()["ORDERS_PATH"] = os.path.join(_td61, "orders.json")
+            globals()["WATCH_PATH"] = os.path.join(_td61, "watch.json")
+            with open(globals()["WATCH_PATH"], "w", encoding="utf-8") as f:
+                json.dump([], f)
+            with open(globals()["ORDERS_PATH"], "w", encoding="utf-8") as f:
+                json.dump([dict(plan, id="T61POL"),
+                           dict(plan, id="T61SKIP", market=True, stop=0.31)], f)
+            e61t = fresh_exec(Fake(cfg))
+            e61t.state["placed"] = []; e61t.state["watching"] = []
+            e61t.state["watches"] = []; e61t.state["watch_done"] = {}
+            e61t._last_sync = time.time(); e61t._last_snapshot = time.time()
+            e61t._last_beat = time.time(); e61t.breakeven_enabled = False
+            e61t.tick()
+            _kinds61 = {(e.get("id"), e.get("kind"))
+                        for e in e61t.state.get("order_errors", [])}
+            assert ("T61POL", "skipped_policy") in _kinds61, _kinds61
+            assert ("T61SKIP", "SkipPlan") in _kinds61, _kinds61
+            # M4 同 seq 异内容（ntfy）：拒绝进 order_errors、文件不覆盖
+            with open(globals()["ORDERS_PATH"], "w", encoding="utf-8") as f:
+                f.write(json.dumps([{"id": "OLD61"}]))
+            e61t.state["feed_seq"] = 5
+            e61t._ntfy_apply("orders", 5, [{"id": "NEW61"}])
+            assert any(e.get("id") == "seq:orders:5"
+                       and e.get("kind") == "seq_conflict"
+                       for e in e61t.state.get("order_errors", [])), \
+                e61t.state.get("order_errors")
+            with open(globals()["ORDERS_PATH"], encoding="utf-8") as f:
+                assert "OLD61" in f.read(), "同 seq 异内容不许覆盖落盘"
+            # M5 快照 waiting/active/watch_events/command 字段
+            with open(globals()["ORDERS_PATH"], "w", encoding="utf-8") as f:
+                json.dump([dict(plan, id="WAIT61", limit=True,
+                                expires_at=_exp61)], f)
+            e61s = fresh_exec(FakeSnap(cfg))
+            e61s.state["waiting_reasons"] = {
+                "WAIT61": {"kind": "InsufficientBalance",
+                           "reason": "可用不足", "since_epoch": time.time() - 120}}
+            e61s.state["watches"] = [dict(_w, id="W61S", pending_fire=True,
+                                          armed_at=1700000000000,
+                                          fire_deadline=time.time() + 300)]
+            e61s.state["watch_events"] = [
+                {"id": f"W{i}", "event": "triggered", "ts": "t", "detail": ""}
+                for i in range(35)]
+            e61s.state["handled_commands"] = {"C61F": "split_tp_failed",
+                                             "C61T": "skipped_target",
+                                             "C61OK": "closed_full"}
+            _snap61 = e61s._collect_snapshot()
+            _wp61 = [x for x in _snap61["waiting_plans"] if x["id"] == "WAIT61"][0]
+            assert _wp61["limit"] is True and _wp61["market"] is False, _wp61
+            assert _wp61["expires_at"] == _exp61 and _wp61["waiting_sec"] >= 119, _wp61
+            assert _wp61["reason_kind"] == "InsufficientBalance", _wp61
+            _aw61 = _snap61["active_watches"][0]
+            assert _aw61["min_r"] == 1.9 and _aw61["margin"] == 25, _aw61
+            assert _aw61["pending_fire"] is True
+            assert _aw61["armed_at"] == 1700000000000, _aw61
+            assert len(_snap61["watch_events"]) == 30, len(_snap61["watch_events"])
+            assert _snap61["handled_commands_failed"] == {"C61F": "split_tp_failed"}, \
+                _snap61["handled_commands_failed"]
+    finally:
+        globals()["ORDERS_PATH"] = _saved_op61
+        globals()["WATCH_PATH"] = _saved_wp61
+    # L6 commands 终局失败进 command_errors
+    e61c = fresh_exec(Fake(cfg))
+    e61c._process_commands([{"id": "CMD61", "action": "bogus",
+                             "symbol": "NESUSDT"}])
+    assert e61c.state["handled_commands"].get("CMD61") == "skipped_action"
+    assert any(e.get("id") == "CMD61"
+               for e in e61c.state.get("command_errors", [])), e61c.state
+    # M6 save_json 深拷贝隔离＋并发落盘不崩、文件恒为合法 JSON
+    with _tfv.TemporaryDirectory() as _td61b:
+        _sp61 = os.path.join(_td61b, "state.json")
+        _data61 = {"a": [1], "seq": 1}
+        save_json(_sp61, _data61)
+        _data61["a"].append(2); _data61["seq"] = 99
+        with open(_sp61, encoding="utf-8") as f:
+            assert json.load(f) == {"a": [1], "seq": 1}, "深拷贝后落盘须与源隔离"
+        import threading as _th61
+        _errs61 = []
+        def _hammer61(n):
+            try:
+                for i in range(30):
+                    save_json(_sp61, {"n": n, "i": i, "x": list(range(20))})
+            except Exception as _e:  # noqa
+                _errs61.append(_e)
+        _ths61 = [_th61.Thread(target=_hammer61, args=(n,)) for n in range(4)]
+        [t.start() for t in _ths61]; [t.join() for t in _ths61]
+        assert not _errs61, _errs61
+        with open(_sp61, encoding="utf-8") as f:
+            json.load(f)
+    # L8 版本文件解析：纯版本兼容、带 sha 三格式、坏 sha fail-closed
+    _sha61 = "a" * 64
+    assert _parse_version_file("2.0.61") == ("2.0.61", None)
+    assert _parse_version_file(f"2.0.62 {_sha61}") == ("2.0.62", _sha61)
+    assert _parse_version_file(f"2.0.62\nsha256={_sha61}") == ("2.0.62", _sha61)
+    assert _parse_version_file(f"2.0.62:sha256:{_sha61}") == ("2.0.62", _sha61)
+    assert _parse_version_file("2.0.62 sha256:xyz")[1] == "INVALID"
+    # L8 哈希不符不换文件、相符才换（_no_exec 不真重启）
+    _saved_sp61 = globals()["SELF_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td61c:
+            globals()["SELF_PATH"] = os.path.join(_td61c, "okx_executor.py")
+            with open(globals()["SELF_PATH"], "w", encoding="utf-8") as f:
+                f.write('VERSION = "2.0.61"\n')
+            e61u = fresh_exec(Fake(cfg))
+            e61u._no_exec = True
+            _code61 = 'VERSION = "9.9"\n'
+            e61u._fetch_text = lambda path: _code61
+            assert e61u._self_update("9.9", expected_sha256="b" * 64) is False
+            with open(globals()["SELF_PATH"], encoding="utf-8") as f:
+                assert "2.0.61" in f.read(), "哈希不符不许换文件"
+            _good61 = hashlib.sha256(_code61.encode("utf-8")).hexdigest()
+            assert e61u._self_update("9.9", expected_sha256=_good61) is True
+            with open(globals()["SELF_PATH"], encoding="utf-8") as f:
+                assert "9.9" in f.read(), "哈希相符应换文件"
+    finally:
+        globals()["SELF_PATH"] = _saved_sp61
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）、v2.0.46（net_mode 归一化：config 原值 net_mode 时空单 set-leverage 不带 posSide、下单体 posSide=net）、v2.0.47（CPI 后九项：split_tp 尾零数值认领、cancel 等待/watch/未知如实回报且等待单封死、waiting required 按生效保证金、外部 _margin_final 忽略而内部参数强制、新单 mark 且存量不迁移、be_trigger_r=0.5 移位而普通仓不变、事件 IOC 0.5R 封顶多空镜像、双实例同帧保本一致＋快照 be 对照字段、margin_final=100 不放大且一号超上限拦截）、v2.0.60（H2 过期 fail-closed、H4 min_r 钳制与 R 护栏 fail-closed、H5 双笔逐条同步与告警、H8 request 默认判 code 与 avail 暂缓、H9 杠杆恰 5/lock_r 强制 0/set_leverage 后移、H1 快照 margin）、v2.0.61（M1 pending 复核 void/现价 R 与 halt deadline 顺延、M2 限价超时 min(钳制≤4,expires 剩余)、M4 order_errors 扩收与节流去重及同 seq 异内容、M5 快照 waiting/active/watch_events30 字段、M6 state 锁深拷贝并发落盘、L6 commands 终局失败入快照、L8 自更新 sha256 校验与旧格式兼容）全部通过")
 
 
 def snapshot(client):
