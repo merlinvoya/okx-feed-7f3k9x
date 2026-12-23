@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 11:29:14",
+ "ts": "2026-12-23 11:39:43",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 197.84494876129068,
+  "total": 197.35676876129068,
   "available": 28.53174508407094
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": -0.3427000000000119,
+   "upl": 0.417199999999983,
    "margin": 24.9873,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 2214.0,
    "avg_px": 0.05636,
-   "upl": -3.077460000000005,
+   "upl": -4.649399999999995,
    "margin": 24.964526617219985,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": -7.103600000000003,
+   "upl": -6.922999999999989,
    "margin": 38.86740459,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 2.7635999999998027,
+   "upl": 3.186599999999808,
    "margin": 19.87799247,
    "algos": [
     {
@@ -152,7 +152,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 18.539399999999972,
+   "upl": 18.30019999999998,
    "margin": 49.8146,
    "algos": [
     {
@@ -350,14 +350,6 @@
    "trigger_price": 0.12727,
    "void_price": 0.1402,
    "expires_at": "2026-12-23T14:45:00+08:00"
-  },
-  {
-   "id": "R67AS-ENSOUSDT",
-   "symbol": "ENSOUSDT",
-   "direction": "long",
-   "trigger_price": 0.3348,
-   "void_price": 0.322,
-   "expires_at": "2026-12-23T14:45:00+08:00"
   }
  ],
  "watch_events": [
@@ -425,7 +417,7 @@
  "applied_seqs": {
   "feed": 173,
   "commands": 56,
-  "watch": 29
+  "watch": 30
  },
  "waiting_plans": [],
  "order_errors": [
