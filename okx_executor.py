@@ -621,6 +621,47 @@ L6/L8 执行器侧；H1-H6/H8-H10 现行口径不回退）：
     两行格式），拉代码后校验哈希不符不换文件不重启；旧纯版本
     格式照常兼容。本版 executor_version.txt 仍写纯版本——手机上
     旧版执行器不认带哈希格式，先升到本版后下一版才可带哈希
+
+v2.0.62（2026-12-23，执行链审计第五轮 executor/halt 侧：高7/高8/
+中5/中6/中11/中12/中13/低4/低5/低6/低7；halt 三件套同轮改）：
+  - 高8：watch 触发根 ts 记 trigger_ts、last_eval_ts 只推进到
+    触发根（旧口径推进到同批最新根，同批后续 void 根被 pending
+    复核 floor 跳过照常开火）；pending 复核 floor 用触发根 ts，
+    trigger 后同批 void 根继续扫
+  - 中5：_sync_feed/_sync_commands 的 seq 复核＋数据文件写回＋
+    state 序号推进全程持全局 state 锁（旧口径锁外读 seq/写文件，
+    ntfy 窗口内推进新 seq 后主线程可把旧内容写回搁置新单/清场）
+  - 中11：回滚撤单（split_tp/adopt/relayout）逐条判 code＋全部
+    sCode，失败/异常进 order_errors 告警孤儿 algo（旧口径不查
+    返回值、无日志无快照痕）
+  - 中12：order_errors 异常类（非终局 kind）同 id 同 kind 30
+    分钟节流、节流/去重命中刷新 ts 与最新原因并移至队尾（旧口径
+    异常类带变动数字逐轮追加刷满 30 条、去重不刷新 ts）；pending
+    复核 void 坏值（kind 非法/price 非有限正数）fail-closed 出局
+    不开火（旧口径跳过 void 检查继续开火）
+  - 中13：H5 双笔同步分组键按实际仓位侧归一（net 仓位在场时
+    net/long/short 记录同组，旧口径拆两组各对齐 cur 可合计
+    2×cur 超覆盖）；余数补 lot 循环补至 remainder<lot、补不到
+    整组不动告警（旧口径至多一 lot 可欠覆盖）；张数字符串改
+    fmt_sz 全精度（旧 {t:g} 六位有效数字可舍入到非 lot 步进）；
+    坏 watch 进 order_errors 快照（旧口径静默当撤线摘除无痕）
+  - 低4：be_trigger_r 只许恰 1.0（事件仓 +0.5R 保本口径已改
+    +1R、执行器只支持 +1R；显式写 0.5 等非 1.0 值 SkipPlan，
+    存量记录 0.5 按 1.0 移位）；entry/stop/take_profit 有限正数
+    校验（tp=inf 旧口径进 fmt_px 抛错逐轮重试）；placed_at 坏值
+    修复为当前时刻继续跟踪（旧口径整轮抛错）
+  - 低5：resume 顺延一致——pending fire_deadline 与全部 watch
+    expires_at 同按 halt 时长顺延；halted_since 缺失（重启后
+    resume 先于 manage）时 pending 至少给满 15 分钟窗、expires
+    至少顺延到 now+15 分钟；非 halted 时 resume 不顺延清残留
+  - 低6：快照 _num 滤 NaN/inf/bool、整帧递归清洗非有限浮点
+    （旧口径 NaN 字面量作废消费端整帧）；waiting_reasons 按
+    在册 waiting 清理孤儿；watches/watching 非 dict 条目不拖垮
+    整帧快照
+  - 低7：版本文件解析严格化——全文只认纯版本/版本＋单 sha256
+    两种形态，garbage 尾巴/双 sha/坏 sha 混好 sha 一律 INVALID
+    拒绝更新（旧口径 "2.0.62 garbage" 无哈希照常更新、双 sha
+    后者胜）
 """
 
 import base64
@@ -643,7 +684,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.61"
+VERSION = "2.0.62"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -1054,9 +1095,23 @@ def round_step(value, step):
     return math.floor(q + max(1e-9, abs(q) * 1e-12)) * step
 
 
+def fmt_sz(value):
+    """张数字符串全精度格式化（中13）：旧 {t:g} 只有六位有效数字，
+    大张数/细 lot 时可舍入到非 lot 步进（如 1234567 张印成
+    1.23457e+06、0.000123456 印成 0.000123456 的近似）。先按
+    10 位小数 round 去浮点噪声，再 Decimal 归一去尾零。"""
+    from decimal import Decimal
+    v = round(float(value), 10)
+    return format(Decimal(str(v)).normalize(), "f")
+
+
 def fmt_px(value, tick):
     # 按 tickSz 向下取整并格式化。小数位数从 tick 的十进制指数推：
     # 旧写法用 log10 取整，tick=0.5/0.05/0.25 时位数算错（0.5 会把 95.5 印成 "96"），v2.0.1 修
+    # 低4：非有限 value/tick 明确抛 ValueError（旧口径 inf 进
+    # round_step floor 抛 OverflowError 逐轮重试无终局）
+    if not (math.isfinite(float(value)) and math.isfinite(float(tick))):
+        raise ValueError(f"fmt_px 非有限输入 value={value!r} tick={tick!r}")
     from decimal import Decimal
     v = round_step(value, tick)
     dec = max(0, -Decimal(str(tick)).as_tuple().exponent)
@@ -1163,35 +1218,30 @@ def _parse_feed_seq(txt):
 
 
 def _parse_version_file(txt):
-    """L8：解析 executor_version.txt，返回 (版本, sha256 或 None)。
-    兼容旧纯版本格式 "2.0.61"；新格式可带代码 sha256：
-    "2.0.62 <64hex>"/"2.0.62:sha256:<64hex>"/两行 "2.0.62\nsha256=<64hex>"。
-    带了 sha 字段但格式非法 → (版本, "INVALID")，调用方 fail-closed
-    拒绝更新；完全解析不出版本 → (None, None)。"""
+    """L8＋低7：解析 executor_version.txt，返回 (版本, sha256 或 None)。
+    全文严格只认两种形态（strip 后整串匹配）：
+      纯版本 "2.0.62"
+      版本＋单 sha256："2.0.62 <64hex>"/"2.0.62 sha256:<64hex>"/
+        "2.0.62 sha256=<64hex>"/"2.0.62:sha256:<64hex>"/
+        两行 "2.0.62\nsha256=<64hex>"（分隔符同上）
+    其余一律 fail-closed：能认出版本号但带 garbage 尾巴/双 sha/
+    坏 sha 混好 sha → (版本, "INVALID") 调用方拒绝更新（旧口径
+    "2.0.62 garbage" 无哈希照常更新、坏 sha 后跟好 sha 被接受、
+    双 sha 后者胜）；完全认不出版本 → (None, None)。"""
     if not txt or not str(txt).strip():
         return None, None
-    tokens = re.split(r"[\s,;]+", str(txt).strip())
-    version = None
-    sha = None
-    for tok in tokens:
-        if not tok:
-            continue
-        m = re.fullmatch(r"(\d+(?:\.\d+)+)(?::sha256:([0-9a-fA-F]{64}))?", tok)
-        if m and version is None:
-            version = m.group(1)
-            if m.group(2):
-                sha = m.group(2).lower()
-            continue
-        m = re.fullmatch(r"sha256[:=]([0-9a-fA-F]{64})", tok)
-        if m:
-            sha = m.group(1).lower()
-            continue
-        if re.fullmatch(r"[0-9a-fA-F]{64}", tok):
-            sha = tok.lower()
-            continue
-        if "sha256" in tok.lower() or re.fullmatch(r"[0-9a-fA-F]{32,}", tok):
-            sha = "INVALID"
-    return version, sha
+    s = str(txt).strip()
+    m = re.fullmatch(
+        r"(\d+(?:\.\d+)+)"
+        r"(?:(?::sha256:|\s+(?:sha256[:=])?)([0-9a-fA-F]{64}))?",
+        s)
+    if m:
+        sha = m.group(2).lower() if m.group(2) else None
+        return m.group(1), sha
+    m = re.match(r"(\d+(?:\.\d+)+)", s)
+    if m:
+        return m.group(1), "INVALID"
+    return None, None
 
 
 def _content_sha256(txt):
@@ -1336,27 +1386,46 @@ class Executor:
             log(msg)
             self._throttle[key] = now
 
-    # M4：暂缓/冲突类同 id 同 kind 节流窗（秒）——BudgetWait 等逐轮
-    # 重试且原因带变动数字，不节流会刷满 order_errors 挤掉终局告警
-    _ORDER_ERROR_THROTTLE_KINDS = frozenset(
-        ("BudgetWait", "InsufficientBalance", "seq_conflict"))
+    # M4＋中12：order_errors 节流口径——终局类（SkipPlan/
+    # InstrumentMissing/skipped_*/expired_plan/fire_failed）同 id
+    # 同原因去重、不同原因照记；非终局类（BudgetWait/
+    # InsufficientBalance/seq_conflict 及一切异常类 kind，如
+    # RuntimeError/ConnectionError/None）同 id 同 kind 30 分钟
+    # 节流——旧口径异常类原因带变动数字时逐轮追加、30 条上限被
+    # 刷满挤掉终局告警。节流/去重命中刷新 ts＋最新原因并移至
+    # 队尾（旧口径去重不刷新 ts，持续数日快照显示旧时间）。
+    _ORDER_ERROR_TERMINAL_KINDS = frozenset(
+        ("SkipPlan", "InstrumentMissing", "expired_plan", "fire_failed"))
+
+    @classmethod
+    def _order_error_throttled_kind(cls, kind):
+        if kind in cls._ORDER_ERROR_TERMINAL_KINDS:
+            return False
+        if isinstance(kind, str) and kind.startswith("skipped_"):
+            return False
+        return True
 
     def _record_order_error(self, oid, reason, kind=None):
-        """记一条 order_errors 随快照上报（最近 30 条，M4/M5）。
-        去重/节流防膨胀：同 id 同原因已在册不重复记；暂缓类
-        （BudgetWait/InsufficientBalance/seq_conflict）同 id 同 kind
-        30 分钟内只记一条。返回是否新记。"""
+        """记一条 order_errors 随快照上报（最近 30 条，M4/M5/中12）。
+        返回是否新记（节流/去重命中只刷新不算新记）。"""
         errs = self.state.setdefault("order_errors", [])
         reason = str(reason)[:300]
         now = time.time()
-        for e in errs:
-            if e.get("id") != oid:
+        throttled = self._order_error_throttled_kind(kind)
+        for i, e in enumerate(errs):
+            if not isinstance(e, dict) or e.get("id") != oid:
                 continue
-            if e.get("error") == reason:
-                return False
-            if (kind in self._ORDER_ERROR_THROTTLE_KINDS
-                    and e.get("kind") == kind
-                    and now - float(e.get("ts_epoch") or 0) < 1800):
+            same_reason = e.get("error") == reason
+            same_kind_window = (
+                throttled and e.get("kind") == kind
+                and now - float(e.get("ts_epoch") or 0) < 1800)
+            if same_reason or same_kind_window:
+                e["ts"] = _bj_now_str()
+                e["ts_epoch"] = now
+                e["error"] = reason
+                if kind is not None:
+                    e["kind"] = kind
+                errs.append(errs.pop(i))  # 移至队尾，快照按最近排序
                 return False
         errs.append({"id": oid, "ts": _bj_now_str(), "ts_epoch": now,
                      "kind": kind, "error": reason})
@@ -1369,8 +1438,13 @@ class Executor:
         handled_commands、快照不可见，主代理无从知晓失败。"""
         errs = self.state.setdefault("command_errors", [])
         note = str(note)[:300]
-        if any(e.get("id") == cid and e.get("error") == note for e in errs):
-            return False
+        for i, e in enumerate(errs):
+            if isinstance(e, dict) and e.get("id") == cid \
+                    and e.get("error") == note:
+                e["ts"] = _bj_now_str()
+                e["ts_epoch"] = time.time()
+                errs.append(errs.pop(i))
+                return False
         errs.append({"id": cid, "action": action, "ts": _bj_now_str(),
                      "ts_epoch": time.time(), "error": note})
         del errs[:-30]
@@ -1448,7 +1522,22 @@ class Executor:
             raise BudgetWait("状态文件曾损坏（recovered_corrupt），已停下新单，等待人工处理")
         # v2.0.17（F8）：方向序关系校验（计划价）——多单 stop<entry<tp、
         # 空单 tp<entry<stop，任一不成立说明计划本身写错，永久跳过不重试
-        _e = float(o["entry"]); _s = float(o["stop"]); _t = float(o["take_profit"])
+        # 低4：entry/stop/take_profit 须有限正数——tp=inf 旧口径
+        # 过序关系后进 fmt_px 抛错逐轮重试无终局，NaN 序关系恒
+        # False 报序关系错位；不可解析旧口径裸抛 ValueError 进
+        # tick 异常类逐轮重试。一律 SkipPlan 终局留痕。
+        try:
+            if any(isinstance(o.get(k), bool)
+                   for k in ("entry", "stop", "take_profit")):
+                raise ValueError("bool")
+            _e = float(o["entry"]); _s = float(o["stop"]); _t = float(o["take_profit"])
+        except (TypeError, ValueError, KeyError):
+            raise SkipPlan(f"entry/stop/take_profit 不可解析："
+                           f"entry={o.get('entry')!r} stop={o.get('stop')!r} "
+                           f"take_profit={o.get('take_profit')!r}")
+        if not all(math.isfinite(_v) and _v > 0 for _v in (_e, _s, _t)):
+            raise SkipPlan(f"entry/stop/take_profit 非有限正数："
+                           f"entry={_e} stop={_s} take_profit={_t}")
         if o["direction"] == "long":
             if not (_s < _e < _t):
                 raise SkipPlan(f"多单价格序关系不成立：止损 {_s} < 入场 {_e} < 止盈 {_t} 不满足")
@@ -1482,7 +1571,7 @@ class Executor:
         # v2.0.47⑥：逐单保本触发 R（事件仓 0.5、普通仓缺省 1.0）
         be_r = self._valid_be_trigger_r(o.get("be_trigger_r"))
         if o.get("be_trigger_r") is not None and be_r is None:
-            raise SkipPlan(f"be_trigger_r={o.get('be_trigger_r')!r} 非法（须在 (0,3]）")
+            raise SkipPlan(f"be_trigger_r={o.get('be_trigger_r')!r} 非法（只许恰 1.0，保本 +1R）")
         if be_r is None:
             be_r = 1.0
         # H9：lock_r 强制 0（2026-12-15 裁定取消锁利段、feed_push 已
@@ -1588,8 +1677,13 @@ class Executor:
         tp1_sz, tp2_sz = split_tp_sizes(total_contracts, lot, min_sz)
         tp2 = None
         try:
+            if isinstance(o.get("take_profit2"), bool):
+                raise ValueError("bool")
             _t2 = float(o.get("take_profit2"))
-            if (is_long and _t2 > tp) or (not is_long and _t2 < tp):
+            # 低4：tp2=inf/nan 不采纳走回退（旧口径 inf 过序关系
+            # 进 fmt_px 抛错逐轮重试）
+            if math.isfinite(_t2) and _t2 > 0 and \
+                    ((is_long and _t2 > tp) or (not is_long and _t2 < tp)):
                 tp2 = _t2
         except (TypeError, ValueError):
             tp2 = None
@@ -1635,23 +1729,23 @@ class Executor:
         # v2.0.47⑤：新单保护单触发价类型 mark（存量仓不迁移，见 changelog）
         attach = [
             {"slTriggerPx": fmt_px(float(o["stop"]), tick), "slOrdPx": "-1",
-             "slTriggerPxType": "mark", "sz": f"{total_contracts:g}"},
+             "slTriggerPxType": "mark", "sz": fmt_sz(total_contracts)},
         ]
         if lock_sz > 0 and lock_px is not None:
             attach.append({"tpTriggerPx": fmt_px(lock_px, tick), "tpOrdPx": "-1",
-                           "tpTriggerPxType": "mark", "sz": f"{lock_sz:g}"})
+                           "tpTriggerPxType": "mark", "sz": fmt_sz(lock_sz)})
         attach.append({"tpTriggerPx": fmt_px(tp, tick), "tpOrdPx": "-1",
-                       "tpTriggerPxType": "mark", "sz": f"{tp1_sz:g}"})
+                       "tpTriggerPxType": "mark", "sz": fmt_sz(tp1_sz)})
         if tp2_sz > 0:
             attach.append({"tpTriggerPx": fmt_px(tp2, tick), "tpOrdPx": "-1",
-                           "tpTriggerPxType": "mark", "sz": f"{tp2_sz:g}"})
+                           "tpTriggerPxType": "mark", "sz": fmt_sz(tp2_sz)})
         body = {
             "instId": inst,
             "tdMode": "isolated",
             "side": side,
             "posSide": pos_side,
             "ordType": ord_type,
-            "sz": f"{total_contracts:g}",
+            "sz": fmt_sz(total_contracts),
             # OKX 的 clOrdId 只许字母数字，连字符会报 51000 Parameter clOrdId error
             "clOrdId": _clordid_for(o["id"]),
             "attachAlgoOrds": attach,
@@ -1682,10 +1776,10 @@ class Executor:
                 # v2.0.33：分段止盈跟踪字段——保本认 SL-only 单（_find_algo
                 # 的 split 路径）与 TP1 部分成交后止损张数同步用；
                 # sl_sz＝止损 algo 当前覆盖张数（初始＝总张数）
-                "split_tp": True, "tp1_sz": f"{tp1_sz:g}", "tp2_sz": f"{tp2_sz:g}",
+                "split_tp": True, "tp1_sz": fmt_sz(tp1_sz), "tp2_sz": fmt_sz(tp2_sz),
                 "tp2_px": fmt_px(tp2, tick), "sl_sz": sz_str,
                 "be_trigger_r": be_r, "event_ioc": event_ioc,
-                "lock_r": lock_r, "lock_sz": f"{lock_sz:g}",
+                "lock_r": lock_r, "lock_sz": fmt_sz(lock_sz),
                 "lock_px": fmt_px(lock_px, tick) if lock_px is not None else None,
             })
             self.state["handled"][o["id"]] = ("placed_after_trigger"
@@ -1972,6 +2066,31 @@ class Executor:
         now = time.time()
         keep = []
         for p in self.state["placed"]:
+            if not isinstance(p, dict) or not p.get("inst") or not p.get("ordId"):
+                # 畸形 placed 条目不拖垮整轮（低4 同口径容错）
+                self._log_throttled("placedbad",
+                                    f"placed 畸形条目跳过保留：{str(p)[:80]}",
+                                    minutes=30)
+                keep.append(p)
+                continue
+            # 低4：placed_at 坏值（字符串/None/NaN/未来值）修复为
+            # 当前时刻继续跟踪——旧口径 float()/减法整轮抛错、
+            # manage_placed 之后环节全停。修复后超时从现在起算，
+            # 不凭坏值误撤挂单。
+            try:
+                _placed_at = float(p.get("placed_at"))
+                # 0/负值是合法旧 epoch（立即超时撤单语义），不修
+                if not math.isfinite(_placed_at) \
+                        or _placed_at > now + 3600:
+                    raise ValueError
+            except (TypeError, ValueError):
+                self._log_throttled(
+                    f"placedat:{p.get('plan_id')}",
+                    f"placed {p.get('plan_id')} placed_at 坏值"
+                    f"（{p.get('placed_at')!r}），修复为当前时刻继续跟踪",
+                    minutes=30)
+                p["placed_at"] = now
+                _placed_at = now
             try:
                 st = self.client.order_status(p["inst"], p["ordId"])
             except Exception as e:
@@ -2010,8 +2129,8 @@ class Executor:
                 _timeout_h = _placed_timeout_hours(
                     {"entry_timeout_hours": p.get("timeout_hours", 4),
                      "expires_at": p.get("expires_at")},
-                    now=float(p.get("placed_at") or now))
-                if now - p["placed_at"] > _timeout_h * 3600:
+                    now=_placed_at)
+                if now - _placed_at > _timeout_h * 3600:
                     try:
                         cr = self.client.cancel_order(p["inst"], p["ordId"])
                         cd = (cr.get("data") or [{}])[0] if isinstance(cr, dict) else {}
@@ -2109,16 +2228,33 @@ class Executor:
         split_groups = {}
         for w in keep:
             if w.get("split_tp"):
-                split_groups.setdefault((w["inst"], w.get("pos_side", "net")), []).append(w)
+                # 中13：分组键按实际仓位侧归一——net 仓位在场时
+                # 记录 pos_side 无论 net/long/short 都是同一聚合
+                # 仓位，旧口径按记录 pos_side 拆两组、每组各对齐
+                # cur，合计可达 2×cur 超覆盖。无 net 仓位时按
+                # 记录侧分组（双向持仓 long/short 分开）；记录侧
+                # 无仓位且只有一侧仓位时归该侧。
+                _sides = [sd for sd in ("net", "long", "short")
+                          if (w["inst"], sd) in pos_sz]
+                if "net" in _sides:
+                    _gkey = (w["inst"], "net")
+                elif w.get("pos_side", "net") in _sides:
+                    _gkey = (w["inst"], w.get("pos_side", "net"))
+                elif len(_sides) == 1:
+                    _gkey = (w["inst"], _sides[0])
+                else:
+                    _gkey = (w["inst"], w.get("pos_side", "net"))
+                split_groups.setdefault(_gkey, []).append(w)
         sync_changed = False
         _grouped = set()
-        for g_members in split_groups.values():
+        for (_g_inst, _g_side), g_members in split_groups.items():
             if len(g_members) <= 1:
                 continue
             _grouped.update(id(m) for m in g_members)
             _errs_before = len(self.state.get("order_errors", []))
             try:
-                if self._sync_split_sl_sz_group(g_members, pos_sz):
+                if self._sync_split_sl_sz_group(g_members, pos_sz,
+                                                group_side=_g_side):
                     sync_changed = True
             except Exception as e:
                 _g_ids = "/".join(str(m.get("plan_id", "?")) for m in g_members)
@@ -2202,8 +2338,8 @@ class Executor:
             return False
         aid = self._find_sl_algo_split(w, set(), algos)
         if aid:
-            if self.client.amend_algo_sz(w["inst"], aid, f"{cur:g}"):
-                w["sl_sz"] = f"{cur:g}"
+            if self.client.amend_algo_sz(w["inst"], aid, fmt_sz(cur)):
+                w["sl_sz"] = fmt_sz(cur)
                 log(f"分段止盈 {w['plan_id']}：仓位已缩至 {cur:g} 张，"
                     f"止损单张数 {covered:g} → {cur:g}（algoId={aid}）")
                 return True
@@ -2214,7 +2350,7 @@ class Executor:
         # 按原覆盖张数没找到 → 探测交易所是否已自动缩量到余仓张数
         aid2 = self._find_sl_algo_split(w, set(), algos, sz_override=cur)
         if aid2:
-            w["sl_sz"] = f"{cur:g}"
+            w["sl_sz"] = fmt_sz(cur)
             log(f"分段止盈 {w['plan_id']}：止损单已随部分成交自动缩量至 {cur:g} 张，"
                 f"账面 sl_sz 同步（algoId={aid2}，未重复 amend）")
             return True
@@ -2224,7 +2360,7 @@ class Executor:
                             minutes=5)
         return False
 
-    def _sync_split_sl_sz_group(self, members, pos_sz):
+    def _sync_split_sl_sz_group(self, members, pos_sz, group_side=None):
         """H5：同 (inst,pos_side) 多条 split_tp 记录的止损张数同步。
         OKX 仓位是聚合值、无法归属单条记录，但止损单合计覆盖必须对齐
         聚合余仓——旧口径整组跳过只记日志，TP1 部分平仓后两张 SL 合计
@@ -2239,7 +2375,7 @@ class Executor:
         ④ amend 逐条执行、成功才更新该条 sl_sz，失败记 order_errors
         下一轮按新覆盖重算续同步。返回账面是否有更新。"""
         inst = members[0]["inst"]
-        side = members[0].get("pos_side", "net")
+        side = group_side or members[0].get("pos_side", "net")
         g_ids = "/".join(str(m.get("plan_id", "?")) for m in members)
         cur = pos_sz.get((inst, side))
         if cur is None:
@@ -2279,12 +2415,27 @@ class Executor:
             remainder = cur - sum(floored)
             order = sorted(range(len(members)),
                            key=lambda i: targets[i] - floored[i], reverse=True)
-            for i in order:
-                if remainder < lot - 1e-9:
+            # 中13：余数循环补 lot 至 remainder<lot——旧口径每条
+            # 至多补一 lot，cap 绑定时合计可欠覆盖一截。补到
+            # 无人可补（各自 covered cap）仍欠 ≥lot 时整组不动
+            # 告警待人工，不把止损合计改到欠覆盖。
+            while remainder >= lot - 1e-9:
+                progressed = False
+                for i in order:
+                    if remainder < lot - 1e-9:
+                        break
+                    if floored[i] + lot <= covered[i] + 1e-9:
+                        floored[i] += lot
+                        remainder -= lot
+                        progressed = True
+                if not progressed:
                     break
-                if floored[i] + lot <= covered[i] + 1e-9:
-                    floored[i] += lot
-                    remainder -= lot
+            if remainder >= lot - 1e-9:
+                self._record_order_error(
+                    g_ids, f"双笔止损同步分配欠覆盖：lot={lot:g} 时目标合计 "
+                           f"{sum(floored):g} 张补不到聚合余仓 {cur:g} 张"
+                           f"（各条覆盖 {covered}），整组未动待人工处置")
+                return False
             targets = floored
         for w, t in zip(members, targets):
             if t <= 0 or (min_sz is not None and t < min_sz - 1e-9):
@@ -2350,7 +2501,7 @@ class Executor:
             changed = False
             for w, c, t, aid, actual in plan:
                 if abs(actual - c) > 1e-9:
-                    w["sl_sz"] = f"{actual:g}"
+                    w["sl_sz"] = fmt_sz(actual)
                     changed = True
                     log(f"双笔止损同步 {w['plan_id']}：止损单已随部分成交自动"
                         f"缩量至 {actual:g} 张，账面 sl_sz 同步"
@@ -2360,11 +2511,11 @@ class Executor:
         for w, c, t, aid, actual in plan:
             if abs(t - actual) <= 1e-9:
                 if abs(actual - c) > 1e-9:
-                    w["sl_sz"] = f"{actual:g}"
+                    w["sl_sz"] = fmt_sz(actual)
                     changed = True
                 continue
-            if self.client.amend_algo_sz(inst, aid, f"{t:g}"):
-                w["sl_sz"] = f"{t:g}"
+            if self.client.amend_algo_sz(inst, aid, fmt_sz(t)):
+                w["sl_sz"] = fmt_sz(t)
                 changed = True
                 log(f"双笔止损同步 {w['plan_id']}：聚合余仓 {cur:g} 张，止损单张数 "
                     f"{actual:g} → {t:g}（algoId={aid}，合计覆盖对齐余仓）")
@@ -2793,63 +2944,66 @@ class Executor:
         if txt is None:
             self._log_throttled("feed", "喂单同步失败：两个源都拉不到 orders.json（不影响在跑的单）", minutes=30)
         else:
-            state_seq = self.state.get("feed_seq")
-            # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与
-            # 上次落盘内容完全一致才幂等接受；内容不同整对拒绝（走下方
-            # eseq 分支整轮忽略数据部分，指令同步与版本检查照常进行）
-            _feed_eseq_reject = False
-            if seq is not None and state_seq is not None and seq == state_seq:
-                _cur_feed = ""
-                if os.path.exists(ORDERS_PATH):
-                    with open(ORDERS_PATH, "r", encoding="utf-8") as f:
-                        _cur_feed = f.read()
-                _feed_eseq_reject = _content_sha256(txt) != _content_sha256(_cur_feed)
-            if seq is not None and state_seq is not None and seq < state_seq:
-                # 序号回退 = 拿到的是缓存里的旧喂单（可能含已清掉的计划），整轮忽略
-                self._log_throttled("feedstale",
-                                    f"喂单源数据过期（序号 {seq} < 已同步 {state_seq}），已忽略本轮",
-                                    minutes=30)
-            elif seq is None and state_seq is not None:
-                # 已启用序号后又碰到无序号的源：无法验新鲜，宁可跳过本轮
-                self._log_throttled("feednoseq",
-                                    "喂单源缺序号，无法验新鲜，已忽略本轮", minutes=30)
-            elif _feed_eseq_reject:
-                # v2.0.35：同序号异内容——整对拒绝，不覆盖落盘、不推进序号
-                # M4：拒绝进 order_errors（旧口径只记日志，applied 保持
-                # 旧值可假报落地、主代理快照上看不见冲突）
-                if self._record_order_error(
-                        f"seq:orders:{seq}",
-                        f"同 seq 异内容拒绝：orders seq={seq} 内容与上次"
-                        f"落盘不一致，整对拒绝（applied 仍为 {state_seq}）",
-                        kind="seq_conflict") and not self.client.dry_run:
-                    save_json(STATE_PATH, self.state)
-                self._log_throttled("feedeseq",
-                                    f"喂单同序号 {seq} 内容与上次落盘不一致，整对拒绝",
-                                    minutes=30)
-            else:
-                try:
-                    data = json.loads(txt)
-                    if not isinstance(data, list):
-                        raise ValueError("orders.json 不是数组")
-                    cur = ""
+            # 中5：seq 复核＋orders 文件写回＋state 序号推进全程
+            # 持全局 state 锁——旧口径锁外读 state_seq/覆盖写文件，
+            # ntfy 线程窗口内推进新 seq 并落盘新表后，主线程可把
+            # 旧内容写回（applied=新、文件=旧，新单/清场被搁置到
+            # 下一个 seq）。拉取在锁外，判定与写回在锁内重读 seq。
+            with _STATE_LOCK:
+                state_seq = self.state.get("feed_seq")
+                # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与
+                # 上次落盘内容完全一致才幂等接受；内容不同整对拒绝（走下方
+                # eseq 分支整轮忽略数据部分，指令同步与版本检查照常进行）
+                _feed_eseq_reject = False
+                if seq is not None and state_seq is not None and seq == state_seq:
+                    _cur_feed = ""
                     if os.path.exists(ORDERS_PATH):
                         with open(ORDERS_PATH, "r", encoding="utf-8") as f:
-                            cur = f.read()
-                    if txt.strip() != cur.strip():
-                        tmp = ORDERS_PATH + ".tmp"
-                        with open(tmp, "w", encoding="utf-8") as f:
-                            f.write(txt)
-                        os.replace(tmp, ORDERS_PATH)
-                        log(f"已同步最新 orders.json（{len(data)} 条计划）")
-                    if seq is not None and seq != state_seq:
-                        # M6：锁内单调推进——ntfy 已先行推进更高序号时
-                        # 主线程旧值不许覆盖回退
-                        with _STATE_LOCK:
-                            if seq > (self.state.get("feed_seq") or -1):
-                                self.state["feed_seq"] = seq
-                                save_json(STATE_PATH, self.state)
-                except Exception as e:
-                    self._log_throttled("feedfmt", f"远端 orders.json 格式不对，已忽略：{e}", minutes=30)
+                            _cur_feed = f.read()
+                    _feed_eseq_reject = _content_sha256(txt) != _content_sha256(_cur_feed)
+                if seq is not None and state_seq is not None and seq < state_seq:
+                    # 序号回退 = 拿到的是缓存里的旧喂单（可能含已清掉的计划），整轮忽略
+                    self._log_throttled("feedstale",
+                                        f"喂单源数据过期（序号 {seq} < 已同步 {state_seq}），已忽略本轮",
+                                        minutes=30)
+                elif seq is None and state_seq is not None:
+                    # 已启用序号后又碰到无序号的源：无法验新鲜，宁可跳过本轮
+                    self._log_throttled("feednoseq",
+                                        "喂单源缺序号，无法验新鲜，已忽略本轮", minutes=30)
+                elif _feed_eseq_reject:
+                    # v2.0.35：同序号异内容——整对拒绝，不覆盖落盘、不推进序号
+                    # M4：拒绝进 order_errors（旧口径只记日志，applied 保持
+                    # 旧值可假报落地、主代理快照上看不见冲突）
+                    if self._record_order_error(
+                            f"seq:orders:{seq}",
+                            f"同 seq 异内容拒绝：orders seq={seq} 内容与上次"
+                            f"落盘不一致，整对拒绝（applied 仍为 {state_seq}）",
+                            kind="seq_conflict") and not self.client.dry_run:
+                        save_json(STATE_PATH, self.state)
+                    self._log_throttled("feedeseq",
+                                        f"喂单同序号 {seq} 内容与上次落盘不一致，整对拒绝",
+                                        minutes=30)
+                else:
+                    try:
+                        data = json.loads(txt)
+                        if not isinstance(data, list):
+                            raise ValueError("orders.json 不是数组")
+                        cur = ""
+                        if os.path.exists(ORDERS_PATH):
+                            with open(ORDERS_PATH, "r", encoding="utf-8") as f:
+                                cur = f.read()
+                        if txt.strip() != cur.strip():
+                            tmp = ORDERS_PATH + ".tmp"
+                            with open(tmp, "w", encoding="utf-8") as f:
+                                f.write(txt)
+                            os.replace(tmp, ORDERS_PATH)
+                            log(f"已同步最新 orders.json（{len(data)} 条计划）")
+                        if seq is not None and seq > (state_seq or -1):
+                            # 中5：已在全局锁内，序号与文件同临界区推进
+                            self.state["feed_seq"] = seq
+                            save_json(STATE_PATH, self.state)
+                    except Exception as e:
+                        self._log_throttled("feedfmt", f"远端 orders.json 格式不对，已忽略：{e}", minutes=30)
         # v2.0.18：平仓指令与喂单同周期（60 秒）同步＋执行；指令通道自身
         # 失败只记日志，绝不拖垮喂单同步与版本检查
         try:
@@ -2894,72 +3048,85 @@ class Executor:
         序号闸与喂单同构：序号回退整轮忽略；已启用序号后又碰到无序号的源，
         无法验新鲜、整轮忽略（防 CDN 缓存里的旧指令复活重复平仓）。"""
         seq, txt = self._fetch_commands_pair()
-        if txt is None:
-            self._log_throttled("cmdfeed", "平仓指令同步失败：两个源都拉不到 commands.json（不影响在跑的单）", minutes=30)
-            self._process_local_commands()
-            return
-        state_seq = self.state.get("commands_seq")
-        if seq is not None and state_seq is not None and seq < state_seq:
-            # v2.0.30：GitHub 序号落后于本地已同步序号，多为 ntfy 已先行
-            # 落盘——本地 commands.json 才是最新指令集，改走本地处理口
-            # （ntfy 送达即执行，不再等 GitHub 同序号触发）
-            self._log_throttled("cmdstale",
-                                f"指令源序号 {seq} 落后于本地已同步 {state_seq}，改处理本地 commands.json",
-                                minutes=30)
-            self._process_local_commands()
-            return
-        if seq is None and state_seq is not None:
-            self._log_throttled("cmdnoseq",
-                                "指令源缺序号，无法验新鲜，改处理本地 commands.json", minutes=30)
-            self._process_local_commands()
-            return
-        # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与上次
-        # 落盘内容完全一致才幂等接受（下方 _process_commands 靠
-        # handled_commands 去重、不重复执行）；内容不同不采用远端这份——
-        # v2.0.40 口径对齐：与其余分支（序号回退/无序号）同口径，记冲突
-        # 日志后回退处理本地落盘 commands（ntfy 已送达并落盘的那份为准），
-        # 不再直接 return 搁置（防 ntfy 已送达的平仓指令被无限期搁置）
-        if seq is not None and state_seq is not None and seq == state_seq:
-            _cur_cmd = ""
+        # 中5：seq 复核＋commands 文件写回＋state 序号推进全程
+        # 持全局 state 锁（同 _sync_feed，防 ntfy 新 seq 落盘后
+        # 主线程旧内容写回搁置 halt/平仓指令）；指令执行在锁外
+        # （网络调用不阻塞 ntfy 线程），判定结果以 _todo 带出。
+        def _decide():
+            _todo = (None, None)
+            if txt is None:
+                self._log_throttled("cmdfeed", "平仓指令同步失败：两个源都拉不到 commands.json（不影响在跑的单）", minutes=30)
+                _todo = ("local", None)
+                return _todo
+            state_seq = self.state.get("commands_seq")
+            if seq is not None and state_seq is not None and seq < state_seq:
+                # v2.0.30：GitHub 序号落后于本地已同步序号，多为 ntfy 已先行
+                # 落盘——本地 commands.json 才是最新指令集，改走本地处理口
+                # （ntfy 送达即执行，不再等 GitHub 同序号触发）
+                self._log_throttled("cmdstale",
+                                    f"指令源序号 {seq} 落后于本地已同步 {state_seq}，改处理本地 commands.json",
+                                    minutes=30)
+                _todo = ("local", None)
+                return _todo
+            if seq is None and state_seq is not None:
+                self._log_throttled("cmdnoseq",
+                                    "指令源缺序号，无法验新鲜，改处理本地 commands.json", minutes=30)
+                _todo = ("local", None)
+                return _todo
+            # v2.0.35 序号闸收紧：seq 等于已同步值时，仅当内容 sha256 与上次
+            # 落盘内容完全一致才幂等接受（下方 _process_commands 靠
+            # handled_commands 去重、不重复执行）；内容不同不采用远端这份——
+            # v2.0.40 口径对齐：与其余分支（序号回退/无序号）同口径，记冲突
+            # 日志后回退处理本地落盘 commands（ntfy 已送达并落盘的那份为准），
+            # 不再直接 return 搁置（防 ntfy 已送达的平仓指令被无限期搁置）
+            if seq is not None and state_seq is not None and seq == state_seq:
+                _cur_cmd = ""
+                if os.path.exists(COMMANDS_PATH):
+                    with open(COMMANDS_PATH, "r", encoding="utf-8") as f:
+                        _cur_cmd = f.read()
+                if _content_sha256(txt) != _content_sha256(_cur_cmd):
+                    # M4：同 seq 异内容拒绝进 order_errors
+                    if self._record_order_error(
+                            f"seq:commands:{seq}",
+                            f"同 seq 异内容拒绝：commands seq={seq} 内容与上次"
+                            f"落盘不一致，不采用远端这份（applied 仍为 {state_seq}）",
+                            kind="seq_conflict") and not self.client.dry_run:
+                        save_json(STATE_PATH, self.state)
+                    self._log_throttled("cmdeseq",
+                                        f"指令同序号 {seq} 内容与上次落盘不一致，不采用远端这份，改处理本地 commands.json",
+                                        minutes=30)
+                    _todo = ("local", None)
+                    return _todo
+            try:
+                data = json.loads(txt)
+                if not isinstance(data, list):
+                    raise ValueError("commands.json 不是数组")
+            except Exception as e:
+                self._log_throttled("cmdfmt", f"远端 commands.json 格式不对，已忽略：{e}", minutes=30)
+                return _todo
+            cur = ""
             if os.path.exists(COMMANDS_PATH):
                 with open(COMMANDS_PATH, "r", encoding="utf-8") as f:
-                    _cur_cmd = f.read()
-            if _content_sha256(txt) != _content_sha256(_cur_cmd):
-                # M4：同 seq 异内容拒绝进 order_errors
-                if self._record_order_error(
-                        f"seq:commands:{seq}",
-                        f"同 seq 异内容拒绝：commands seq={seq} 内容与上次"
-                        f"落盘不一致，不采用远端这份（applied 仍为 {state_seq}）",
-                        kind="seq_conflict") and not self.client.dry_run:
-                    save_json(STATE_PATH, self.state)
-                self._log_throttled("cmdeseq",
-                                    f"指令同序号 {seq} 内容与上次落盘不一致，不采用远端这份，改处理本地 commands.json",
-                                    minutes=30)
-                self._process_local_commands()
-                return
-        try:
-            data = json.loads(txt)
-            if not isinstance(data, list):
-                raise ValueError("commands.json 不是数组")
-        except Exception as e:
-            self._log_throttled("cmdfmt", f"远端 commands.json 格式不对，已忽略：{e}", minutes=30)
-            return
-        cur = ""
-        if os.path.exists(COMMANDS_PATH):
-            with open(COMMANDS_PATH, "r", encoding="utf-8") as f:
-                cur = f.read()
-        if txt.strip() != cur.strip():
-            tmp = COMMANDS_PATH + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(txt)
-            os.replace(tmp, COMMANDS_PATH)
-            log(f"已同步最新 commands.json（{len(data)} 条指令）")
-        if seq is not None and seq != state_seq:
-            with _STATE_LOCK:  # M6：同 feed_seq 单调推进
-                if seq > (self.state.get("commands_seq") or -1):
-                    self.state["commands_seq"] = seq
-                    save_json(STATE_PATH, self.state)
-        self._process_commands(data)
+                    cur = f.read()
+            if txt.strip() != cur.strip():
+                tmp = COMMANDS_PATH + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(txt)
+                os.replace(tmp, COMMANDS_PATH)
+                log(f"已同步最新 commands.json（{len(data)} 条指令）")
+            if seq is not None and seq > (state_seq or -1):
+                # 中5：已在全局锁内，序号与文件同临界区推进
+                self.state["commands_seq"] = seq
+                save_json(STATE_PATH, self.state)
+            _todo = ("data", data)
+
+            return _todo
+        with _STATE_LOCK:
+            _todo = _decide()
+        if _todo[0] == "local":
+            self._process_local_commands()
+        elif _todo[0] == "data":
+            self._process_commands(_todo[1])
 
     def _process_local_commands(self):
         """v2.0.30：处理已落盘的本地 commands.json（ntfy 快车道落盘口）。
@@ -3071,8 +3238,15 @@ class Executor:
         cur = {w.get("id"): w for w in self.state.setdefault("watches", [])
                if isinstance(w, dict) and w.get("id")}
         want = {}
+        _bad_recorded = False
         for w in data:
             if not isinstance(w, dict) or not w.get("id"):
+                # 中13：坏 watch 进 order_errors 快照——旧口径静默
+                # 跳过/当撤线摘除，快照无痕主代理无从知晓线已失效
+                if self._record_order_error(
+                        "（无 id）", f"watch 畸形条目跳过：{str(w)[:120]}",
+                        kind="skipped_bad_watch"):
+                    _bad_recorded = True
                 continue
             if w["id"] in done:
                 continue
@@ -3081,6 +3255,10 @@ class Executor:
             bad = self._watch_plan_bad(w)
             if bad:
                 log(f"watch 跳过畸形计划 {w.get('id')}：{bad}")
+                if self._record_order_error(
+                        w["id"], f"watch 畸形计划未武装/已摘除：{bad}",
+                        kind="skipped_bad_watch"):
+                    _bad_recorded = True
                 continue
             want[w["id"]] = w
         merged = []
@@ -3088,7 +3266,8 @@ class Executor:
             old = cur.get(wid)
             if old is not None:
                 nw = dict(w)
-                for k in ("last_eval_ts", "pending_fire", "fire_deadline"):
+                for k in ("last_eval_ts", "pending_fire", "fire_deadline",
+                          "trigger_ts"):
                     if old.get(k) is not None:
                         nw[k] = old[k]
                 merged.append(nw)
@@ -3102,6 +3281,8 @@ class Executor:
         if merged != self.state.get("watches"):
             self.state["watches"] = merged
             save_json(STATE_PATH, self.state)
+        elif _bad_recorded:
+            save_json(STATE_PATH, self.state)  # 坏 watch 告警落盘随快照上报
 
     def _watch_event(self, w, event, detail=""):
         ev = {"id": w.get("id"), "event": event, "ts": _bj_now_str(), "detail": detail}
@@ -3256,7 +3437,16 @@ class Executor:
             except (TypeError, ValueError, IndexError):
                 pass
         verdict, candle = self._eval_watch_candles(w, all_closed[start:], prev_vols)
-        w["last_eval_ts"] = int(all_closed[-1][0])
+        # 高8：last_eval_ts 只推进到命中根（无命中才推进到最新根）。
+        # 旧口径无条件推进到同批最新根——停机/halt resume/跨多根
+        # 时 trigger 根之后同批已有收盘穿越作废位，pending 复核
+        # 以 last_eval_ts 为 floor 把 void 根跳过照常市价开火。
+        # 现 trigger 记 trigger_ts，pending 复核 floor 用触发根
+        # ts，trigger 后同批 void 根继续扫。
+        if verdict in ("void", "trigger") and candle is not None:
+            w["last_eval_ts"] = int(candle[0])
+        else:
+            w["last_eval_ts"] = int(all_closed[-1][0])
         if verdict == "void":
             self._watch_finish(w, "void",
                                f"15m 收盘 {candle[4]} 命中作废 {json.dumps(w.get('void'), ensure_ascii=False)}")
@@ -3303,6 +3493,7 @@ class Executor:
             self._watch_event(w, "triggered",
                               f"15m 收盘 {candle[4]} 命中触发 {json.dumps(w.get('trigger'), ensure_ascii=False)}")
             w["pending_fire"] = True
+            w["trigger_ts"] = int(candle[0])
             w["fire_deadline"] = time.time() + 900
             self._fire_watch(w)
 
@@ -3317,9 +3508,31 @@ class Executor:
         （不 fail-open）。复核通过同步推进 last_eval_ts。"""
         wid = w.get("id")
         inst = to_inst_id(str(w.get("symbol") or ""))
-        void = w.get("void") or {}
-        if void.get("kind") in ("close_above", "close_below") \
-                and void.get("price") is not None:
+        void = w.get("void")
+        # 中12：void 坏值 fail-closed——void 在位但 kind 非法/price
+        # 非有限正数/非对象时不开火出局（旧口径 vp 解析失败置
+        # None 跳过 void 检查继续开火，作废位形同虚设）。void
+        # 缺失/None 是合法无作废位，照常只过现价 R 护栏。
+        if void is not None:
+            _vp_bad = None
+            if not isinstance(void, dict) \
+                    or void.get("kind") not in ("close_above", "close_below"):
+                _vp_bad = f"void.kind 非法（{void!r}）"
+            else:
+                try:
+                    if isinstance(void.get("price"), bool):
+                        raise ValueError
+                    _vp = float(void.get("price"))
+                    if not math.isfinite(_vp) or _vp <= 0:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    _vp_bad = f"void.price 非有限正数（{void.get('price')!r}）"
+            if _vp_bad:
+                self._watch_finish(
+                    w, "skipped_void_bad",
+                    f"pending_fire 复核：{_vp_bad}，fail-closed 不开火")
+                return False
+        if isinstance(void, dict) and void.get("kind") in ("close_above", "close_below"):
             try:
                 rows = self.client.candles_15m(inst, 40)
             except Exception as e:
@@ -3336,43 +3549,50 @@ class Executor:
                         continue
                     closed.append(c)
             closed.sort(key=lambda c: int(c[0]))
-            # 评估下限：last_eval_ts（触发根）优先；缺失时用武装时刻/
-            # deadline 反推，避免拿触发前的旧根误判作废
-            floors = []
-            try:
-                if int(w.get("last_eval_ts") or 0):
-                    floors.append(int(w["last_eval_ts"]))
-            except (TypeError, ValueError):
-                pass
-            try:
-                if int(w.get("armed_at") or 0):
-                    floors.append(int(w["armed_at"]) - 900000)
-            except (TypeError, ValueError):
-                pass
-            try:
-                if float(w.get("fire_deadline") or 0):
-                    floors.append(int((float(w["fire_deadline"]) - 1800) * 1000))
-            except (TypeError, ValueError):
-                pass
-            # last_eval_ts 在位时以它为准（触发根），其余下限只作缺失兜底
-            floor_ts = floors[0] if floors else 0
-            try:
-                vp = float(void["price"])
-            except (TypeError, ValueError):
-                vp = None
-            if vp is not None and math.isfinite(vp):
-                for c in closed:
-                    if int(c[0]) <= floor_ts:
-                        continue
-                    close = float(c[4])
-                    if (void["kind"] == "close_above" and close > vp) or \
-                            (void["kind"] == "close_below" and close < vp):
-                        self._watch_finish(
-                            w, "void",
-                            f"pending_fire 复核：15m 收盘 {c[4]} 已穿越作废位 "
-                            f"{json.dumps(void, ensure_ascii=False)}，不开火")
-                        return False
-            if closed and int(closed[-1][0]) > floor_ts:
+            if not closed:
+                # 一根已收盘根都取不到＝void 无从复核，本轮不开火
+                self._log_throttled(f"pfvoid:{wid}",
+                                    f"watch {wid} pending 复核无已收盘 K 线，本轮不开火",
+                                    minutes=5)
+                return False
+            # 高8：floor 用触发根 ts（trigger_ts 优先，其次
+            # last_eval_ts——新口径两者同为触发根）；存量 pending
+            # 无 trigger_ts 时退回 armed/deadline 反推下限，防拿
+            # 触发前旧根误判作废。
+            floor_ts = None
+            for _k in ("trigger_ts", "last_eval_ts"):
+                try:
+                    if int(w.get(_k) or 0):
+                        floor_ts = int(w[_k])
+                        break
+                except (TypeError, ValueError):
+                    continue
+            if floor_ts is None:
+                floors = []
+                try:
+                    if int(w.get("armed_at") or 0):
+                        floors.append(int(w["armed_at"]) - 900000)
+                except (TypeError, ValueError):
+                    pass
+                try:
+                    if float(w.get("fire_deadline") or 0):
+                        floors.append(int((float(w["fire_deadline"]) - 1800) * 1000))
+                except (TypeError, ValueError):
+                    pass
+                floor_ts = floors[0] if floors else 0
+            vp = float(void["price"])
+            for c in closed:
+                if int(c[0]) <= floor_ts:
+                    continue
+                close = float(c[4])
+                if (void["kind"] == "close_above" and close > vp) or \
+                        (void["kind"] == "close_below" and close < vp):
+                    self._watch_finish(
+                        w, "void",
+                        f"pending_fire 复核：15m 收盘 {c[4]} 已穿越作废位 "
+                        f"{json.dumps(void, ensure_ascii=False)}，不开火")
+                    return False
+            if int(closed[-1][0]) > floor_ts:
                 w["last_eval_ts"] = int(closed[-1][0])
         live = self.client.last_price(inst)
         if not live:
@@ -3722,15 +3942,18 @@ class Executor:
 
     @staticmethod
     def _valid_be_trigger_r(v):
-        """be_trigger_r 合法性（v2.0.47⑥）：(0,3] 内数值返回 float，
-        缺失/非法返回 None（调用方决定缺省 1.0 或 SkipPlan）。"""
+        """be_trigger_r 合法性（低4 收紧）：只许恰 1.0——事件仓
+        +0.5R 保本口径已改 +1R、执行器只支持 +1R（v2.0.47⑥ 的
+        (0,3] 含 0.5 与现行口径未对齐）。恰 1.0 返回 1.0；缺失/
+        非 1.0/非法返回 None（place_plan 显式写非 1.0 时 SkipPlan，
+        存量 watching 记录 0.5 经 `or 1.0` 按 1.0 移位）。"""
         if v is None or isinstance(v, bool):
             return None
         try:
             r = float(v)
         except (TypeError, ValueError):
             return None
-        return r if 0 < r <= 3 else None
+        return 1.0 if math.isfinite(r) and r == 1.0 else None
 
     def _max_margin(self):
         """单笔保证金上限（config max_margin_usdt 优先，默认工作参数 50U）"""
@@ -3812,10 +4035,15 @@ class Executor:
         新增 OKX POST；任一查询 code 非 0 抛错、由调用方跳过本轮
         （空响应不许当事实，F13 口径）。"""
         def _num(v):
+            # 低6：NaN/inf/bool 一律 None——旧口径 float("nan")
+            # 原样进快照，json 产出 NaN 字面量作废消费端整帧
+            if isinstance(v, bool):
+                return None
             try:
-                return float(v)
+                f = float(v)
             except (TypeError, ValueError):
                 return None
+            return f if math.isfinite(f) else None
 
         r = self.client.request("GET", "/api/v5/account/balance?ccy=USDT")
         if r.get("code") not in (None, "", "0"):
@@ -3855,14 +4083,15 @@ class Executor:
             # v2.0.47⑧：逐仓保本状态（两实例同帧对照：一号未移/二号已移
             # 这类不一致一帧可判）；无 watching 记录记 None、不猜
             _wm = [x for x in self.state.get("watching", [])
-                   if x.get("inst") == inst
+                   if isinstance(x, dict) and x.get("inst") == inst
                    and (x.get("direction") == direction
                         or x.get("pos_side") in (side, "net"))]
             positions.append({
                 "be_moved": (all(bool(x.get("breakeven_moved")) for x in _wm)
                              if _wm else None),
-                "be_trigger_r": (self._valid_be_trigger_r(_wm[0].get("be_trigger_r"))
-                                 if _wm else None),
+                # 低4：快照报生效值（存量 0.5 按 1.0 移位，报 1.0）
+                "be_trigger_r": ((self._valid_be_trigger_r(_wm[0].get("be_trigger_r"))
+                                  or 1.0) if _wm else None),
                 "symbol": inst.replace("-USDT-SWAP", "USDT"),
                 "inst_id": inst,
                 "direction": direction,
@@ -3894,8 +4123,10 @@ class Executor:
         # v2.0.31：顶层带活动 watch 清单与最近事件，主代理据此对账核覆盖
         active_watches = []
         for w in self.state.get("watches", []):
-            trig = w.get("trigger") or {}
-            void = w.get("void") or {}
+            if not isinstance(w, dict):
+                continue  # 低6：坏条目不拖垮整帧快照
+            trig = w.get("trigger") if isinstance(w.get("trigger"), dict) else {}
+            void = w.get("void") if isinstance(w.get("void"), dict) else {}
             # H1 配套：带生效保证金 margin，feed_push 发布前扣减武装线
             # 潜在占用（旧快照无此字段时发布端降级仅警告）
             try:
@@ -3906,13 +4137,18 @@ class Executor:
             # 旧快照判读不出武装线门槛与是否已触发待开火
             active_watches.append({"id": w.get("id"), "symbol": w.get("symbol"),
                                    "direction": w.get("direction"),
-                                   "trigger_price": trig.get("price"),
-                                   "void_price": void.get("price"),
+                                   "trigger_price": _num(trig.get("price")),
+                                   "void_price": _num(void.get("price")),
                                    "margin": _w_margin,
                                    "min_r": _num(w.get("min_r")),
                                    "pending_fire": bool(w.get("pending_fire")),
-                                   "armed_at": w.get("armed_at"),
-                                   "fire_deadline": w.get("fire_deadline"),
+                                   # 低5：pending 等待原因快照可见
+                                   "pending_reason": (
+                                       w.get("last_fire_error")
+                                       or ("pending_fire 重试中"
+                                           if w.get("pending_fire") else None)),
+                                   "armed_at": _num(w.get("armed_at")),
+                                   "fire_deadline": _num(w.get("fire_deadline")),
                                    "last_fire_error": w.get("last_fire_error"),
                                    "expires_at": w.get("expires_at")})
         watch_events = list(self.state.get("watch_events", []))[-30:]  # M5 扩到 30
@@ -3972,6 +4208,14 @@ class Executor:
                     "margin_effective": _eff,
                     "required_available": (round(_eff + max(1.0, _eff * 0.04), 4)
                                            if _eff is not None else None)})
+        # 低6：waiting_reasons 孤儿清理——只保留当前 waiting
+        # 计划的条目（旧口径永不清理，state 无界膨胀且快照
+        # reason 可能串到同 id 新计划）。落盘随下一次 save_json。
+        _wr_all = self.state.get("waiting_reasons")
+        if isinstance(_wr_all, dict):
+            _waiting_ids = {x.get("id") for x in waiting_plans}
+            for _k in [k for k in _wr_all if k not in _waiting_ids]:
+                _wr_all.pop(_k, None)
         applied_seqs = {"feed": self.state.get("feed_seq"),
                         "commands": self.state.get("commands_seq"),
                         "watch": self.state.get("watch_seq")}
@@ -3984,14 +4228,26 @@ class Executor:
         _hc_failed = {k: v for k, v in _hc.items()
                       if self._command_note_failed(v)}
         _hc_failed = dict(list(_hc_failed.items())[-30:])
-        return {"ts": _bj_now_str(), "version": VERSION, "halted": bool(self.state.get("halted")),
+        def _clean(obj):
+            # 低6：整帧递归清洗非有限浮点→None，json 不再产出
+            # NaN/Infinity 字面量（消费端整帧作废的根源）
+            if isinstance(obj, float):
+                return obj if math.isfinite(obj) else None
+            if isinstance(obj, dict):
+                return {k: _clean(v) for k, v in obj.items()}
+            if isinstance(obj, (list, tuple)):
+                return [_clean(v) for v in obj]
+            return obj
+        return _clean({"ts": _bj_now_str(), "version": VERSION,
+                "halted": bool(self.state.get("halted")),
+                "halted_since": _num(self.state.get("halted_since")),
                 "balance": balance, "positions": positions,
                 "recent_history": history,
                 "active_watches": active_watches, "watch_events": watch_events,
                 "applied_seqs": applied_seqs, "waiting_plans": waiting_plans,
                 "command_errors": list(self.state.get("command_errors", []))[-30:],
                 "handled_commands_failed": _hc_failed,
-                "order_errors": list(self.state.get("order_errors", []))[-30:]}
+                "order_errors": list(self.state.get("order_errors", []))[-30:]})
 
     def _gh_http(self, method, url, token, body_obj=None):
         """GitHub API 请求（快照上报专用）：返回 (status, 解析后的 JSON 或
@@ -4043,7 +4299,8 @@ class Executor:
             raise RuntimeError(f"GitHub 取 {_snap_name} 返回 {status}")
         body = {"message": f"account snapshot {snap['ts']}",
                 "content": base64.b64encode(
-                    json.dumps(snap, ensure_ascii=False, indent=1).encode("utf-8")).decode()}
+                    json.dumps(snap, ensure_ascii=False, indent=1,
+                               allow_nan=False).encode("utf-8")).decode()}
         if sha:
             body["sha"] = sha
         status, _ = self._gh_http("PUT", url, token, body)
@@ -4195,7 +4452,7 @@ class Executor:
             "instId": inst, "tdMode": "isolated",
             "side": "sell" if direction == "long" else "buy",
             "posSide": pos_side,
-            "ordType": "market", "sz": f"{close_sz:g}",
+            "ordType": "market", "sz": fmt_sz(close_sz),
             "reduceOnly": True,
             # clOrdId 由指令 id 派生、只许字母数字（OKX 51000 口径，同 _clordid_for）
             "clOrdId": re.sub(r"[^A-Za-z0-9]", "", str(cid))[:32],
@@ -4325,6 +4582,45 @@ class Executor:
         if all_filled:
             return "already_filled"
         return "cancelled_partial_kept" if kept_partial else "cancelled"
+
+
+    @staticmethod
+    def _cancel_algos_ok(resp):
+        """cancel-algos 响应是否全撤成功：code=0 且 data 非空且
+        全部行 sCode=0（中11：旧口径回滚不查返回值、主撤只查
+        data[0]，多行时第二行失败被漏判）。"""
+        if not isinstance(resp, dict) or resp.get("code") != "0":
+            return False
+        rows = resp.get("data")
+        return isinstance(rows, list) and bool(rows) and all(
+            isinstance(r, dict) and r.get("sCode") == "0" for r in rows)
+
+    def _rollback_cancel_algos(self, cid, label, inst, algo_ids):
+        """中11：回滚撤单逐条判 code＋全部 sCode；失败/异常记
+        order_errors 告警孤儿 algo（旧口径不查返回值，孤儿单留
+        盘口且无日志无快照痕）。返回是否全部撤净。"""
+        ok_all = True
+        for aid in algo_ids:
+            try:
+                cr = self.client.cancel_algos(inst, [aid])
+            except Exception as e:
+                ok_all = False
+                log(f"{label} {cid}：回滚撤 algo {aid} 异常：{e}（须人工核查盘口）")
+                self._record_order_error(
+                    cid, f"{label}回滚撤单异常：algo {aid} 未撤净"
+                         f"（{type(e).__name__}: {e}），孤儿 algo 可能留盘口须人工核查",
+                    kind="rollback_cancel_failed")
+                continue
+            if not self._cancel_algos_ok(cr):
+                ok_all = False
+                log(f"{label} {cid}：回滚撤 algo {aid} 未成功"
+                    f"（{json.dumps(cr, ensure_ascii=False)[:200]}，须人工核查盘口）")
+                self._record_order_error(
+                    cid, f"{label}回滚撤单未成功：algo {aid} 未撤净"
+                         f"（{json.dumps(cr, ensure_ascii=False)[:160]}），"
+                         f"孤儿 algo 可能留盘口须人工核查",
+                    kind="rollback_cancel_failed")
+        return ok_all
 
     def _exec_split_tp_command(self, c):
         """执行一条存量仓补二段止盈指令（v2.0.36），返回 handled 备注。
@@ -4496,18 +4792,16 @@ class Executor:
                 continue
             body = {"instId": inst, "tdMode": "isolated", "side": side,
                     "posSide": pos_side, "ordType": "conditional",
-                    "sz": f"{sz:g}", "reduceOnly": True}
+                    "sz": fmt_sz(sz), "reduceOnly": True}
             body.update(trig)
             r = self.client.place_algo_order(body)
             d = (r.get("data") or [{}])[0] if isinstance(r, dict) else {}
             if not (isinstance(r, dict) and r.get("code") == "0"
                     and d.get("sCode") == "0" and d.get("algoId")):
                 # 回滚：撤掉本轮已挂的新 algo，旧 OCO 保留，watching 不动
-                for _aid in placed_ids.values():
-                    try:
-                        self.client.cancel_algos(inst, [_aid])
-                    except Exception as _e:
-                        log(f"补二段止盈 {cid}：回滚撤新 algo {_aid} 失败：{_e}（须人工核查盘口）")
+                # 中11：逐条判 sCode，失败进 order_errors
+                self._rollback_cancel_algos(cid, "补二段止盈", inst,
+                                            list(placed_ids.values()))
                 log(f"补二段止盈指令 {cid}：挂 {kind} 单被拒"
                     f"（{json.dumps(r, ensure_ascii=False)[:200]}），已回滚本轮新挂单、"
                     f"旧 OCO 保留，标记失败")
@@ -4516,18 +4810,17 @@ class Executor:
             log(f"补二段止盈 {cid}：已挂 {kind} algo（{px_str} × {sz:g} 张，algoId={d['algoId']}）")
         # 撤旧 OCO：失败不更新 watching（便于换新 id 重发；新三单已在盘口，重入跳过挂单）
         cr = self.client.cancel_algos(inst, [old_aid])
-        cd = (cr.get("data") or [{}])[0] if isinstance(cr, dict) else {}
-        if not (isinstance(cr, dict) and cr.get("code") == "0" and cd.get("sCode") == "0"):
+        if not self._cancel_algos_ok(cr):
             log(f"补二段止盈指令 {cid}：撤旧 OCO algo {old_aid} 未成功"
                 f"（{json.dumps(cr, ensure_ascii=False)[:200]}），watching 记录未更新——"
                 f"换新 id 重发重试（新三单已在盘口，幂等跳过挂单）")
             return "cancel_old_failed"
         sl_aid = placed_ids.get("sl") or existing_ids.get("sl")
         w["split_tp"] = True
-        w["tp1_sz"] = f"{tp1_sz:g}"
-        w["tp2_sz"] = f"{tp2_sz:g}"
+        w["tp1_sz"] = fmt_sz(tp1_sz)
+        w["tp2_sz"] = fmt_sz(tp2_sz)
         w["tp2_px"] = tp2_px_str
-        w["sl_sz"] = f"{total:g}"
+        w["sl_sz"] = fmt_sz(total)
         w["sl_px"] = sl_px_str
         w["tp_px"] = tp1_px_str
         if sl_aid:
@@ -4591,17 +4884,14 @@ class Executor:
         for kind, px_str, sz, trig in targets:
             body = {"instId": inst, "tdMode": "isolated", "side": side,
                     "posSide": pos_side, "ordType": "conditional",
-                    "sz": f"{sz:g}", "reduceOnly": True}
+                    "sz": fmt_sz(sz), "reduceOnly": True}
             body.update(trig)
             r = self.client.place_algo_order(body)
             d = (r.get("data") or [{}])[0] if isinstance(r, dict) else {}
             if not (isinstance(r, dict) and r.get("code") == "0"
                     and d.get("sCode") == "0" and d.get("algoId")):
-                for _aid in placed.values():
-                    try:
-                        self.client.cancel_algos(inst, [_aid])
-                    except Exception as _e:
-                        log(f"补保护单 {cid}：回滚撤 {_aid} 失败：{_e}（须人工核查）")
+                self._rollback_cancel_algos(cid, "补保护单", inst,
+                                            list(placed.values()))
                 log(f"补保护单指令 {cid}：挂 {kind} 被拒"
                     f"（{json.dumps(r, ensure_ascii=False)[:200]}），已回滚")
                 return "adopt_protect_failed"
@@ -4609,10 +4899,10 @@ class Executor:
             log(f"补保护单 {cid}：已挂 {kind} algo（{px_str} × {sz:g} 张，algoId={d['algoId']}）")
         rec = {"plan_id": cid, "inst": inst, "pos_side": pos_side,
                "risk": None, "entry": entry, "stop": stop, "take_profit": tp1,
-               "direction": direction, "sz": f"{total:g}",
+               "direction": direction, "sz": fmt_sz(total),
                "sl_px": fmt_px(stop, tick), "tp_px": fmt_px(tp1, tick),
-               "split_tp": True, "tp1_sz": f"{tp1_sz:g}", "tp2_sz": f"{tp2_sz:g}",
-               "tp2_px": fmt_px(tp2, tick), "sl_sz": f"{total:g}",
+               "split_tp": True, "tp1_sz": fmt_sz(tp1_sz), "tp2_sz": fmt_sz(tp2_sz),
+               "tp2_px": fmt_px(tp2, tick), "sl_sz": fmt_sz(total),
                "be_trigger_r": 1.0, "lock_r": 0, "lock_sz": "0", "lock_px": None,
                "algo_id": placed.get("sl")}
         self._watch(rec)
@@ -4673,7 +4963,7 @@ class Executor:
             return "relayout_failed"
         if lock_a is None and abs(float(tp2_a.get("sz") or 0) - new_tp2_sz) <= 1e-9:
             w["lock_sz"] = "0"; w["lock_px"] = None; w["lock_r"] = 0
-            w["tp2_sz"] = f"{new_tp2_sz:g}"
+            w["tp2_sz"] = fmt_sz(new_tp2_sz)
             log(f"重设出场指令 {cid}：{inst} 已是新口径，幂等跳过")
             return "already_relayout"
         info = self.client.instrument(inst)
@@ -4688,7 +4978,7 @@ class Executor:
         if existing_new is None:
             body = {"instId": inst, "tdMode": "isolated", "side": side,
                     "posSide": pos_side, "ordType": "conditional",
-                    "sz": f"{new_tp2_sz:g}", "reduceOnly": True,
+                    "sz": fmt_sz(new_tp2_sz), "reduceOnly": True,
                     "tpTriggerPx": tp2_px_str, "tpOrdPx": "-1",
                     "tpTriggerPxType": "mark"}
             r = self.client.place_algo_order(body)
@@ -4704,18 +4994,15 @@ class Executor:
                       if a is not None and a is not existing_new]
         if cancel_ids:
             cr = self.client.cancel_algos(inst, cancel_ids)
-            cd = (cr.get("data") or [{}])[0] if isinstance(cr, dict) else {}
-            if not (isinstance(cr, dict) and cr.get("code") == "0" and cd.get("sCode") == "0"):
+            if not self._cancel_algos_ok(cr):
                 if placed_id:
-                    try:
-                        self.client.cancel_algos(inst, [placed_id])
-                    except Exception as _e:
-                        log(f"重设出场 {cid}：回滚撤新 TP2 失败：{_e}（须人工核查）")
+                    self._rollback_cancel_algos(cid, "重设出场", inst,
+                                                [placed_id])
                 log(f"重设出场指令 {cid}：撤锁利/旧 TP2 未成功"
                     f"（{json.dumps(cr, ensure_ascii=False)[:200]}），已回滚、watching 不动")
                 return "relayout_failed"
         w["lock_sz"] = "0"; w["lock_px"] = None; w["lock_r"] = 0
-        w["tp2_sz"] = f"{new_tp2_sz:g}"; w["tp1_sz"] = f"{tp1_sz:g}"
+        w["tp2_sz"] = fmt_sz(new_tp2_sz); w["tp1_sz"] = fmt_sz(tp1_sz)
         log(f"重设出场 {cid}：{inst} {direction} 已按新规重设（SL 不动／"
             f"TP1 {tp1_sz:g} 张／TP2 {new_tp2_sz:g} 张 @ {tp2_px_str}，锁利单已撤）")
         return "relayout_done"
@@ -4751,24 +5038,53 @@ class Executor:
         新单——halt 期间跳过的计划未标 handled、未被作废，会按原样
         继续处理。"""
         cid = c["id"]
-        # M1：halt 期间 pending_fire deadline 顺延 halt 时长——
-        # 旧口径 _manage_watches 整段跳过、deadline 不顺延，resume
-        # 后可能直接 fire_failed，触发成果被暂停时长吃掉
+        # M1＋低5：halt 期间 pending_fire deadline 与全部 watch
+        # expires_at 同按 halt 时长顺延（旧口径只顺延 pending
+        # deadline、watch expires 不顺延，长 halt 后 resume 即
+        # 过期出局）。halted_since 缺失（重启后 resume 先于
+        # _manage_watches 观察、或存量状态无起始时刻）时时长
+        # 不可知：pending 至少给满 15 分钟窗、expires 至少顺延
+        # 到 now+15 分钟，不让触发成果被暂停时长吃掉。非 halted
+        # 时 resume 不顺延、只清残留 halted_since（防旧起始时刻
+        # 误顺延）。
+        _was_halted = bool(self.state.get("halted"))
         _since = self.state.pop("halted_since", None)
-        if _since:
-            try:
-                _shift = max(0.0, time.time() - float(_since))
-            except (TypeError, ValueError):
-                _shift = 0.0
-            if _shift:
-                for _w in self.state.get("watches", []):
-                    if isinstance(_w, dict) and _w.get("pending_fire"):
-                        try:
-                            _w["fire_deadline"] = float(
-                                _w.get("fire_deadline") or 0) + _shift
-                        except (TypeError, ValueError):
-                            pass
-                log(f"resume：pending_fire deadline 顺延 halt 时长 {_shift:.0f} 秒")
+        if _was_halted:
+            _now = time.time()
+            _shift = None
+            if _since:
+                try:
+                    _shift = max(0.0, _now - float(_since))
+                except (TypeError, ValueError):
+                    _shift = None
+            for _w in self.state.get("watches", []):
+                if not isinstance(_w, dict):
+                    continue
+                if _w.get("pending_fire"):
+                    try:
+                        _dl = float(_w.get("fire_deadline") or 0)
+                    except (TypeError, ValueError):
+                        _dl = 0.0
+                    _w["fire_deadline"] = (_dl + _shift) if _shift is not None \
+                        else max(_dl, _now + 900)
+                _exp = _w.get("expires_at")
+                if _exp:
+                    try:
+                        _exp_dt = datetime.fromisoformat(str(_exp))
+                        if _exp_dt.tzinfo is None:
+                            _exp_dt = _exp_dt.astimezone()
+                        if _shift is not None:
+                            _exp_dt = _exp_dt + timedelta(seconds=_shift)
+                        else:
+                            _floor = datetime.fromtimestamp(
+                                _now + 900, timezone.utc)
+                            if _exp_dt.astimezone(timezone.utc) < _floor:
+                                _exp_dt = _floor
+                        _w["expires_at"] = _exp_dt.isoformat()
+                    except (ValueError, TypeError, OverflowError, OSError):
+                        pass  # 坏 expires 保持原值，manage 时 fail-closed 出局
+            log(f"resume：watch deadline/expires 顺延 halt 时长"
+                f"{f' {_shift:.0f} 秒' if _shift is not None else '（起始时刻缺失，pending 给满 15 分钟窗）'}")
         self.state["halted"] = False
         save_json(STATE_PATH, self.state)
         log(f"远程恢复（resume）{cid}：暂停已解除，新单处理恢复")
@@ -7192,7 +7508,7 @@ def _selftest_inner():
     # → cap=0.30+0.5*0.0205=0.31025→fmt 0.3102；空镜像 cap 向上取整）
     calls.clear()
     assert ex.place_plan(dict(plan, id="T47IOC", market=True, event_ioc=True,
-                              be_trigger_r=0.5)), "事件 IOC 单应可下"
+                              be_trigger_r=1.0)), "事件 IOC 单应可下"
     _pi = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]][0][2]
     assert _pi["ordType"] == "ioc" and _pi["px"] == "0.3102", _pi
     assert all(a.get("slTriggerPxType") == "mark" for a in _pi["attachAlgoOrds"]
@@ -7200,7 +7516,7 @@ def _selftest_inner():
     assert all(a.get("tpTriggerPxType") == "mark" for a in _pi["attachAlgoOrds"]
                if a.get("tpTriggerPx")), _pi
     _reci = [x for x in ex.state["placed"] if x["plan_id"] == "T47IOC"][0]
-    assert _reci["be_trigger_r"] == 0.5 and _reci["event_ioc"] is True, _reci
+    assert _reci["be_trigger_r"] == 1.0 and _reci["event_ioc"] is True, _reci
     calls.clear()
     assert ex.place_plan(dict(plan, id="T47IOCS", market=True, event_ioc=True,
                               direction="short", entry=0.30, stop=0.3205,
@@ -7210,7 +7526,9 @@ def _selftest_inner():
     # event_ioc 无 market / be_trigger_r 非法 → SkipPlan 零下单
     for _bad47 in (dict(plan, id="T47B1", event_ioc=True),
                    dict(plan, id="T47B2", market=True, be_trigger_r=0),
-                   dict(plan, id="T47B3", market=True, be_trigger_r="x")):
+                   dict(plan, id="T47B3", market=True, be_trigger_r="x"),
+                   # 低4：be_trigger_r=0.5 旧兼容现 SkipPlan（只许 1.0）
+                   dict(plan, id="T47B4", market=True, be_trigger_r=0.5)):
         calls.clear()
         try:
             ex.place_plan(_bad47)
@@ -7237,13 +7555,14 @@ def _selftest_inner():
         raise AssertionError("一号 margin_final=100 应超上限 SkipPlan")
     except SkipPlan:
         pass
-    # ⑥ be_trigger_r=0.5：现价 0.315（顺向 5% ≥ dist 6.83%×0.5=3.42%）即移位；
-    # 同价普通仓（缺省 1.0）不移；⑧ 双实例同 watching/同现价同帧均移位
+    # ⑥→低4：存量 be_trigger_r=0.5 按 1.0 移位——现价 0.315
+    # （+0.73R）不移（旧口径 0.5 时已移）；⑧ 双实例同帧对照不变
     calls.clear()
     e47be = be_exec(FakeBE(cfg, last="0.315"), [dict(w_long, be_trigger_r=0.5)])
     e47be.manage_breakeven()
-    assert e47be.state["watching"][0]["breakeven_moved"] is True, e47be.state["watching"]
-    assert "newSlTriggerPxType" not in amend_calls()[0][2], "存量 algo 不迁移触发类型"
+    assert not e47be.state["watching"][0].get("breakeven_moved"), \
+        "存量 be=0.5 须按 1.0、+0.73R 不许移位（低4）"
+    assert amend_calls() == []
     calls.clear()
     e47be2 = be_exec(FakeBE(cfg, last="0.315"), [dict(w_long)])
     e47be2.manage_breakeven()
@@ -7324,7 +7643,7 @@ def _selftest_inner():
             # ⑧⑤ 快照逐仓 be 状态＋algo 触发类型字段在位
             _pv47 = [x for x in _snap47["positions"]
                      if x["symbol"] == "PIEVERSEUSDT"][0]
-            assert _pv47["be_moved"] is True and _pv47["be_trigger_r"] == 0.5, _pv47
+            assert _pv47["be_moved"] is True and _pv47["be_trigger_r"] == 1.0, _pv47
             assert "sl_type" in _pv47["algos"][0] and "tp_type" in _pv47["algos"][0], _pv47
     finally:
         globals()["ORDERS_PATH"] = _saved_op47
@@ -7646,7 +7965,173 @@ def _selftest_inner():
     finally:
         globals()["SELF_PATH"] = _saved_sp61
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）、v2.0.46（net_mode 归一化：config 原值 net_mode 时空单 set-leverage 不带 posSide、下单体 posSide=net）、v2.0.47（CPI 后九项：split_tp 尾零数值认领、cancel 等待/watch/未知如实回报且等待单封死、waiting required 按生效保证金、外部 _margin_final 忽略而内部参数强制、新单 mark 且存量不迁移、be_trigger_r=0.5 移位而普通仓不变、事件 IOC 0.5R 封顶多空镜像、双实例同帧保本一致＋快照 be 对照字段、margin_final=100 不放大且一号超上限拦截）、v2.0.60（H2 过期 fail-closed、H4 min_r 钳制与 R 护栏 fail-closed、H5 双笔逐条同步与告警、H8 request 默认判 code 与 avail 暂缓、H9 杠杆恰 5/lock_r 强制 0/set_leverage 后移、H1 快照 margin）、v2.0.61（M1 pending 复核 void/现价 R 与 halt deadline 顺延、M2 限价超时 min(钳制≤4,expires 剩余)、M4 order_errors 扩收与节流去重及同 seq 异内容、M5 快照 waiting/active/watch_events30 字段、M6 state 锁深拷贝并发落盘、L6 commands 终局失败入快照、L8 自更新 sha256 校验与旧格式兼容）全部通过")
+    # ===== v2.0.62 审计第五轮 executor 侧专项 =====
+    # 高8 同批 void：trigger 根 2000 收 0.29、同批后续根 3000
+    # 收 0.33 穿作废位 0.32 → void 出局零下单（旧口径 last_eval
+    # 推进到 3000 跳过 void 根照常开火）
+    class FakeSameBatchVoid(Fake):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
+            if "candles" in path:
+                return {"code": "0", "data": [_wc(3000, 0.33), _wc(2000, 0.29),
+                                              _wc(1000, 0.31)]}
+            if "market/ticker" in path:
+                return {"code": "0", "data": [{"last": "0.29"}]}
+            return super().request(method, path, body_obj, signed)
+    e62v = fresh_exec(FakeSameBatchVoid(cfg))
+    e62v.state["watches"] = [dict(_w, id="W62V")]
+    e62v.state["watch_done"] = {}; e62v.state["watch_events"] = []
+    calls.clear()
+    e62v._manage_watches()
+    assert e62v.state["watch_done"].get("W62V") == "void", e62v.state
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], calls
+    # 中12 void 坏值 fail-closed：pending + void.price=nan → 出局不开火
+    e62b = fresh_exec(FakeWatch(cfg))
+    e62b.state["watches"] = [dict(_w, id="W62B", pending_fire=True,
+                                  trigger_ts=2000, last_eval_ts=2000,
+                                  fire_deadline=time.time() + 600,
+                                  void={"kind": "close_above",
+                                        "price": float("nan")})]
+    e62b.state["watch_done"] = {}; e62b.state["watch_events"] = []
+    calls.clear()
+    e62b._manage_watches()
+    assert e62b.state["watch_done"].get("W62B") == "skipped_void_bad", e62b.state
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], calls
+    # 中12 异常类节流＋去重刷新：RuntimeError 同 id 同 kind 带变动
+    # 数字只记一条、原因/ts 刷新；终局类不同原因照记
+    e62e = fresh_exec(Fake(cfg))
+    assert e62e._record_order_error("E62", "RuntimeError: avail 1",
+                                    kind="RuntimeError")
+    e62e.state["order_errors"][0]["ts_epoch"] = time.time() - 100
+    assert not e62e._record_order_error("E62", "RuntimeError: avail 2",
+                                        kind="RuntimeError")
+    _e62 = [e for e in e62e.state["order_errors"] if e["id"] == "E62"]
+    assert len(_e62) == 1 and _e62[0]["error"].endswith("avail 2"), _e62
+    assert time.time() - _e62[0]["ts_epoch"] < 10, "节流命中须刷新 ts"
+    assert e62e._record_order_error("E62", "SkipPlan：a", kind="SkipPlan")
+    assert e62e._record_order_error("E62", "SkipPlan：b", kind="SkipPlan")
+    # 中13 fmt_sz 全精度
+    assert fmt_sz(1234567) == "1234567" and fmt_sz(0.000123456) == "0.000123456"
+    assert fmt_sz(416.0) == "416" and fmt_sz(2.5) == "2.5"
+    # 中13 组同步：net 仓位 + 记录侧 long/short 同组对齐 cur；
+    # 余数补不到（lot=6、覆盖 10/10、cur=19）整组不动告警
+    e62g = fresh_exec(Fake(cfg))
+    _amends62 = []
+    e62g.client.pending_algos = lambda inst: [
+        {"algoId": "G1", "state": "live", "posSide": "net", "sz": "100",
+         "slTriggerPx": "0.32", "tpTriggerPx": ""},
+        {"algoId": "G2", "state": "live", "posSide": "net", "sz": "100",
+         "slTriggerPx": "0.33", "tpTriggerPx": ""}]
+    e62g.client.amend_algo_sz = lambda inst, aid, sz: \
+        _amends62.append((aid, sz)) or True
+    _m62 = [{"plan_id": "G62A", "inst": "NES-USDT-SWAP", "pos_side": "long",
+             "split_tp": True, "sl_sz": "100", "sz": "100", "sl_px": "0.32"},
+            {"plan_id": "G62B", "inst": "NES-USDT-SWAP", "pos_side": "short",
+             "split_tp": True, "sl_sz": "100", "sz": "100", "sl_px": "0.33"}]
+    assert e62g._sync_split_sl_sz_group(
+        _m62, {("NES-USDT-SWAP", "net"): 150.0}, group_side="net")
+    assert sorted(_amends62) == [("G1", "75"), ("G2", "75")], _amends62
+    assert [m["sl_sz"] for m in _m62] == ["75", "75"], _m62
+    e62g.client.instrument = lambda inst: {"lotSz": "6", "minSz": "1",
+                                           "tickSz": "0.0001", "ctVal": "1"}
+    _m62b = [dict(_m62[0], plan_id="G62C", sl_sz="10", sz="10"),
+             dict(_m62[1], plan_id="G62D", sl_sz="10", sz="10")]
+    _amends62.clear()
+    assert not e62g._sync_split_sl_sz_group(
+        _m62b, {("NES-USDT-SWAP", "net"): 19.0}, group_side="net")
+    assert _amends62 == [], "欠覆盖分配整组不许 amend"
+    assert any(e.get("kind") is None and "欠覆盖" in e.get("error", "")
+               for e in e62g.state.get("order_errors", [])), e62g.state
+    # 中11 回滚撤单判 sCode：sCode 非 0 / 异常均进 order_errors
+    e62r = fresh_exec(Fake(cfg))
+    e62r.client.cancel_algos = lambda inst, aids: {
+        "code": "0", "data": [{"sCode": "51000", "sMsg": "no"}]}
+    assert not e62r._rollback_cancel_algos("RB62", "补二段止盈",
+                                           "NES-USDT-SWAP", ["A1"])
+    assert any(e.get("id") == "RB62"
+               and e.get("kind") == "rollback_cancel_failed"
+               for e in e62r.state.get("order_errors", [])), e62r.state
+    assert Executor._cancel_algos_ok(
+        {"code": "0", "data": [{"sCode": "0"}, {"sCode": "0"}]})
+    assert not Executor._cancel_algos_ok(
+        {"code": "0", "data": [{"sCode": "0"}, {"sCode": "1"}]})
+    assert not Executor._cancel_algos_ok({"code": "0", "data": []})
+    # 低4 tp=inf SkipPlan 零下单；placed_at 坏值容错不抛
+    calls.clear()
+    try:
+        ex.place_plan(dict(plan, id="T62INF", market=True,
+                           take_profit=float("inf")))
+        raise AssertionError("tp=inf 应 SkipPlan（低4）")
+    except SkipPlan:
+        pass
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
+    e62p = fresh_exec(FakePlacedLive(cfg))
+    e62p.state["placed"] = [{"plan_id": "P62", "inst": "NES-USDT-SWAP",
+                             "ordId": "O62", "leg": "tp1", "pos_side": "long",
+                             "placed_at": "垃圾", "timeout_hours": 4,
+                             "risk": 5.0}]
+    e62p.manage_placed()  # 不抛错、修复 placed_at 后继续跟踪（live 未超时）
+    assert len(e62p.state["placed"]) == 1, e62p.state["placed"]
+    assert isinstance(e62p.state["placed"][0]["placed_at"], float)
+    # 低5 resume 顺延：expires 与 deadline 同顺延；halted_since
+    # 缺失给满窗；非 halted resume 不顺延
+    e62h = fresh_exec(Fake(cfg))
+    _exp62 = datetime.fromtimestamp(time.time() + 3600, timezone.utc)
+    e62h.state["watches"] = [dict(_w, id="W62H", pending_fire=True,
+                                  fire_deadline=time.time() + 60,
+                                  expires_at=_exp62.isoformat())]
+    e62h.state["halted"] = True
+    e62h.state["halted_since"] = time.time() - 600
+    e62h._process_commands([{"id": "RESUME-62", "action": "resume"}])
+    _w62h = e62h.state["watches"][0]
+    assert datetime.fromisoformat(_w62h["expires_at"]) >= \
+        _exp62 + timedelta(seconds=590), _w62h
+    e62h2 = fresh_exec(Fake(cfg))
+    e62h2.state["watches"] = [dict(_w, id="W62H2", pending_fire=True,
+                                   fire_deadline=time.time() - 10,
+                                   expires_at=datetime.fromtimestamp(
+                                       time.time() - 10, timezone.utc).isoformat())]
+    e62h2.state["halted"] = True  # 无 halted_since（重启先 resume）
+    e62h2._process_commands([{"id": "RESUME-62B", "action": "resume"}])
+    _w62h2 = e62h2.state["watches"][0]
+    assert _w62h2["fire_deadline"] >= time.time() + 890, _w62h2
+    assert datetime.fromisoformat(_w62h2["expires_at"]).timestamp() >= \
+        time.time() + 890, _w62h2
+    # 低6 快照 NaN 清洗＋waiting_reasons 孤儿清理＋坏 watch 条目
+    e62s = fresh_exec(FakeSnap(cfg))
+    e62s.state["watches"] = ["坏条目", dict(_w, id="W62S", pending_fire=True,
+                                           trigger={"kind": "close_below",
+                                                    "price": float("nan")})]
+    e62s.state["waiting_reasons"] = {"GHOST62": {"kind": "x", "reason": "y",
+                                                 "since_epoch": time.time()}}
+    _snap62 = e62s._collect_snapshot()
+    json.dumps(_snap62, allow_nan=False)  # 不抛＝无 NaN 字面量
+    assert _snap62["active_watches"][0]["trigger_price"] is None, _snap62
+    assert _snap62["active_watches"][0]["pending_reason"], _snap62
+    assert "GHOST62" not in e62s.state["waiting_reasons"], e62s.state
+    # 中13 坏 watch 进 order_errors（临时 watch 文件）
+    _saved_wp62 = globals()["WATCH_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td62:
+            globals()["WATCH_PATH"] = os.path.join(_td62, "watch.json")
+            with open(globals()["WATCH_PATH"], "w", encoding="utf-8") as f:
+                json.dump([dict(_w, id="WBAD62", min_r=9.9), "垃圾"], f)
+            e62w = fresh_exec(Fake(cfg))
+            e62w.state["watches"] = []; e62w.state["watch_done"] = {}
+            e62w._process_local_watches()
+            assert e62w.state["watches"] == []
+            assert any(e.get("id") == "WBAD62"
+                       and e.get("kind") == "skipped_bad_watch"
+                       for e in e62w.state.get("order_errors", [])), e62w.state
+    finally:
+        globals()["WATCH_PATH"] = _saved_wp62
+    # 低7 版本文件严格：garbage/双 sha/坏混好一律 INVALID
+    assert _parse_version_file("2.0.62 garbage")[1] == "INVALID"
+    assert _parse_version_file(f"2.0.62 {_sha61} {_sha61}")[1] == "INVALID"
+    assert _parse_version_file(f"2.0.62 sha256:xyz {_sha61}")[1] == "INVALID"
+    assert _parse_version_file(f"2.0.62 {_sha61} garbage")[1] == "INVALID"
+    assert _parse_version_file("2.0.62") == ("2.0.62", None)
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）、v2.0.46（net_mode 归一化：config 原值 net_mode 时空单 set-leverage 不带 posSide、下单体 posSide=net）、v2.0.47（CPI 后九项：split_tp 尾零数值认领、cancel 等待/watch/未知如实回报且等待单封死、waiting required 按生效保证金、外部 _margin_final 忽略而内部参数强制、新单 mark 且存量不迁移、be_trigger_r 存量 0.5 按 1.0（低4 收紧）、事件 IOC 0.5R 封顶多空镜像、双实例同帧保本一致＋快照 be 对照字段、margin_final=100 不放大且一号超上限拦截）、v2.0.60（H2 过期 fail-closed、H4 min_r 钳制与 R 护栏 fail-closed、H5 双笔逐条同步与告警、H8 request 默认判 code 与 avail 暂缓、H9 杠杆恰 5/lock_r 强制 0/set_leverage 后移、H1 快照 margin）、v2.0.61（M1 pending 复核 void/现价 R 与 halt deadline 顺延、M2 限价超时 min(钳制≤4,expires 剩余)、M4 order_errors 扩收与节流去重及同 seq 异内容、M5 快照 waiting/active/watch_events30 字段、M6 state 锁深拷贝并发落盘、L6 commands 终局失败入快照、L8 自更新 sha256 校验与旧格式兼容）、v2.0.62（高8 同批 void 复核触发根 floor、中12 异常类节流刷新与 void 坏值 fail-closed、中13 分组归一/余数补 lot/fmt_sz/坏 watch 进快照、中11 回滚撤单判 sCode、低4 be 只许 1.0 与 tp 有限性及 placed_at 容错、低5 resume deadline/expires 同顺延、低6 快照 NaN 清洗与 waiting_reasons 清理、低7 版本文件严格解析）全部通过")
 
 
 def snapshot(client):
