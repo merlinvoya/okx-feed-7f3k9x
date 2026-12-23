@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 14:53:40",
+ "ts": "2026-12-23 14:58:50",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 198.24349089243947,
+  "total": 197.8330908924395,
   "available": 79.55210068882224
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 3.441899999999989,
+   "upl": 3.3822999999999914,
    "margin": 25.052873373617462,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 2.2089999999998087,
+   "upl": 2.1525999999998047,
    "margin": 19.87281683,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 18.31859999999999,
+   "upl": 18.005799999999986,
    "margin": 49.8146,
    "algos": [
     {
@@ -274,7 +274,16 @@
    "time": "2026-12-19 10:17:58"
   }
  ],
- "active_watches": [],
+ "active_watches": [
+  {
+   "id": "R68EU-SOXLUSDT",
+   "symbol": "SOXLUSDT",
+   "direction": "short",
+   "trigger_price": 35.95,
+   "void_price": 37.1,
+   "expires_at": "2026-12-23T21:15:00+08:00"
+  }
+ ],
  "watch_events": [
   {
    "id": "MK-ONDO-20261223",
@@ -340,7 +349,7 @@
  "applied_seqs": {
   "feed": 173,
   "commands": 58,
-  "watch": 31
+  "watch": 32
  },
  "waiting_plans": [],
  "order_errors": [
