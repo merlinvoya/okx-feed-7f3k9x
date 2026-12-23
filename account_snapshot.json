@@ -1,13 +1,81 @@
 {
- "ts": "2026-12-23 21:44:57",
+ "ts": "2026-12-23 21:50:18",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 200.87009384666246,
-  "available": 79.55210068882224
+  "total": 199.16153674666427,
+  "available": 5.063503588822237
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "JELLYJELLYUSDT",
+   "inst_id": "JELLYJELLY-USDT-SWAP",
+   "direction": "short",
+   "size": 105.0,
+   "avg_px": 0.0236253333333335,
+   "upl": -1.5189999999982284,
+   "margin": 49.6132,
+   "algos": [
+    {
+     "sl": 0.02541,
+     "tp": null,
+     "sz": 105.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.0179,
+     "sz": 79.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.01856,
+     "sz": 26.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "TAOUSDT",
+   "inst_id": "TAO-USDT-SWAP",
+   "direction": "short",
+   "size": 76.0,
+   "avg_px": 162.43184210526317,
+   "upl": 0.2142000000000064,
+   "margin": 24.68964,
+   "algos": [
+    {
+     "sl": 170.1,
+     "tp": null,
+     "sz": 76.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 140.17,
+     "sz": 57.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 141.21,
+     "sz": 19.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -16,7 +84,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 7.122199999999989,
+   "upl": 7.449999999999986,
    "margin": 25.219637837840445,
    "algos": [
     {
@@ -50,7 +118,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 1.9739999999998088,
+   "upl": 2.0209999999998036,
    "margin": 19.86255532,
    "algos": [
     {
@@ -84,7 +152,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 17.324999999999978,
+   "upl": 16.809799999999974,
    "margin": 49.8146,
    "algos": [
     {
@@ -274,49 +342,8 @@
    "time": "2026-12-19 10:17:58"
   }
  ],
- "active_watches": [
-  {
-   "id": "R69US-TAOUSDT",
-   "symbol": "TAOUSDT",
-   "direction": "short",
-   "trigger_price": 162.62,
-   "void_price": 165.12,
-   "expires_at": "2026-12-24T08:45:00+08:00"
-  },
-  {
-   "id": "R69US-JELLYJELLYUSDT",
-   "symbol": "JELLYJELLYUSDT",
-   "direction": "short",
-   "trigger_price": 0.02373,
-   "void_price": 0.02467,
-   "expires_at": "2026-12-24T08:45:00+08:00"
-  }
- ],
+ "active_watches": [],
  "watch_events": [
-  {
-   "id": "MK-ONDO-20261223",
-   "event": "fired",
-   "ts": "2026-12-23 06:30:12",
-   "detail": "已按预批单市价执行（保证金 25.00U）"
-  },
-  {
-   "id": "MK-STRK-20261223",
-   "event": "skipped_r",
-   "ts": "2026-12-23 07:00:06",
-   "detail": "15m 收盘 0.05705 触发但复算 R=1.63<min_r 1.9，不开火"
-  },
-  {
-   "id": "R67AS-MINIMAXUSDT",
-   "event": "void",
-   "ts": "2026-12-23 09:30:30",
-   "detail": "15m 收盘 29.39 命中作废 {\"kind\": \"close_above\", \"price\": 29.3}"
-  },
-  {
-   "id": "R67AS-ZHIPUUSDT",
-   "event": "skipped_r",
-   "ts": "2026-12-23 09:45:25",
-   "detail": "15m 收盘 57.95 触发但复算 R=1.16<min_r 1.9，不开火"
-  },
   {
    "id": "R67AS-USARUSDT",
    "event": "void",
@@ -352,14 +379,57 @@
    "event": "void",
    "ts": "2026-12-23 15:30:15",
    "detail": "15m 收盘 37.72 命中作废 {\"kind\": \"close_above\", \"price\": 37.1}"
+  },
+  {
+   "id": "R69US-TAOUSDT",
+   "event": "triggered",
+   "ts": "2026-12-23 21:45:01",
+   "detail": "15m 收盘 162.31 命中触发 {\"kind\": \"close_below\", \"price\": 162.62}"
+  },
+  {
+   "id": "R69US-TAOUSDT",
+   "event": "fired",
+   "ts": "2026-12-23 21:45:07",
+   "detail": "已按预批单市价执行（保证金 25.00U）"
+  },
+  {
+   "id": "R69US-JELLYJELLYUSDT",
+   "event": "triggered",
+   "ts": "2026-12-23 21:45:07",
+   "detail": "15m 收盘 0.02365 命中触发 {\"kind\": \"close_below\", \"price\": 0.02373}"
+  },
+  {
+   "id": "R69US-JELLYJELLYUSDT",
+   "event": "fired",
+   "ts": "2026-12-23 21:45:12",
+   "detail": "已按预批单市价执行（保证金 50.00U）"
   }
  ],
  "applied_seqs": {
-  "feed": 174,
+  "feed": 175,
   "commands": 59,
   "watch": 34
  },
- "waiting_plans": [],
+ "waiting_plans": [
+  {
+   "id": "PATROL-20261223-BILL-S",
+   "symbol": "BILLUSDT",
+   "direction": "short",
+   "entry": 0.003376,
+   "margin_usdt": 50.0,
+   "margin_effective": 50.0,
+   "required_available": 52.0
+  },
+  {
+   "id": "PATROL-20261223-HBAR-S",
+   "symbol": "HBARUSDT",
+   "direction": "short",
+   "entry": 0.0452,
+   "margin_usdt": 25.0,
+   "margin_effective": 25.0,
+   "required_available": 26.0
+  }
+ ],
  "order_errors": [
   {
    "id": "R52-PI-LIMIT-20261218",
