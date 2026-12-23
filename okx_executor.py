@@ -567,6 +567,31 @@ v2.0.36（2026-12-06，用户指令——存量仓补二段止盈）：
     _find_sl_algo_split 语义一字未动
   - 快照增强：顶层加 version 字段；每仓加 algos 汇总（待生效 algo 的
     sl/tp 触发价与张数），供远程核对挂单结构；查 algo 失败不拖垮快照
+
+v2.0.60（2026-12-23，执行链审计第四轮高严重度 H1/H2/H4/H5/H8/H9/H10
+执行器侧；feed_push 配套同轮：市价 expires≤1h、校验补齐、资金预留闸）：
+  - H2：waiting 计划 expires_at 到期/解析失败一律标 handled 并记
+    order_errors（fail-closed，旧口径解析失败忽略过期检查＝永不过期）；
+    watch expires_at 解析失败同样按已过期出局
+  - H4：watch 开火 R 护栏 fail-closed——复算异常/序关系不成立/close
+    越止损或 TP 一律不开火记 skipped_r；min_r 执行器侧钳制 [1.5,2.5]，
+    NaN/inf/缺失/越界在 _watch_plan_bad 拒武装（旧口径缺省 2.0、
+    NaN 比较恒 False 任何 R 都开火）
+  - H5：同 (inst,pos_side) >1 条 split_tp 记录不再整组跳过止损张数
+    同步——按 algoId 逐条认领（claimed 集合防抢单）、目标张数按各条
+    覆盖占比分配使合计＝聚合余仓（lot 步进取整）；认领/分配/amend
+    任一失败进快照 order_errors 告警，不只记日志。不合并保护单
+  - H8：request() 默认 expect_code0=True，确需读 code/sCode 自行裁决
+    的调用点（place_order/cancel/amend/place_algo/cancel_algos/
+    close_position/order_status/pending_algos/clOrdId 反查）显式
+    False 并注明；avail 取不到改 BudgetWait 暂缓不 fail-open
+    （last_price 取不到原本即暂缓）
+  - H9：leverage 恰为 5 否则 SkipPlan 拒单；lock_r 强制 0（非零/
+    NaN 拒单，锁利段已取消）；set_leverage 移到全部校验（现价/序
+    关系/偏离/最小张数/资金/clOrdId 反查）通过后、下单前一刻，
+    计划被跳过/暂缓时不再污染同标的存量仓杠杆
+  - H1 配套：快照 active_watches 增 margin 字段（生效保证金），供
+    feed_push 发布前扣减武装线潜在占用
 """
 
 import base64
@@ -588,7 +613,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.59"
+VERSION = "2.0.60"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -715,10 +740,12 @@ class OkxClient:
 
     @staticmethod
     def _check_code(resp, method, path):
-        """code 校验（2026-12-23 审计）：expect_code0 的调用 code 非
-        "0" 抛 RuntimeError，不许把接口拒绝当成功继续。默认不查——
-        place_order 的 sCode 分支（51008 等资金/合规终局）、clOrdId
-        反查 51603 等路径靠读 code/sCode 自行裁决，全局抛错会打断。"""
+        """code 校验（2026-12-23 执行链审计 H8）：code 非 "0" 抛
+        RuntimeError，不许把接口拒绝当成功继续。request 默认
+        expect_code0=True；确需读 code/sCode 自行裁决的调用点
+        （place_order 的 51008 资金/合规终局分支、clOrdId 反查
+        51603、cancel/amend/algo/close 的 sCode 判定、order_status/
+        pending_algos 的 F13 容忍口径）显式传 False 并在调用点注明。"""
         code = resp.get("code") if isinstance(resp, dict) else None
         if code != "0":
             msg = resp.get("msg") if isinstance(resp, dict) else ""
@@ -727,7 +754,7 @@ class OkxClient:
         return resp
 
     def request(self, method, path, body_obj=None, signed=True,
-                expect_code0=False):
+                expect_code0=True):
         body = json.dumps(body_obj) if body_obj is not None else ""
         if self.dry_run and method in ("POST",):
             log(f"[演练] 不发送：{method} {path} {body}")
@@ -774,7 +801,11 @@ class OkxClient:
     def get_pos_mode(self):
         if self.pos_mode:
             return self.pos_mode
+        # H8：默认判 code；code=0 但 data 空同样抛错，不许 KeyError/
+        # IndexError 裸崩、更不许猜 posMode 继续下单
         r = self.request("GET", "/api/v5/account/config")
+        if not r.get("data"):
+            raise RuntimeError("account/config 返回空 data，posMode 取不到")
         raw = r["data"][0].get("posMode", "net_mode")
         # v2.0.46：接口原值是 "net_mode"/"long_short_mode"，必须归一化——
         # 旧版原样存下、place_plan 拿 "net" 直比永不命中，单向账户被误判
@@ -783,6 +814,10 @@ class OkxClient:
         return self.pos_mode
 
     def instrument(self, inst_id):
+        # H8：默认判 code——接口故障（code 非 0）抛 RuntimeError 暂缓
+        # 重试，与未上架（code=0 且 data 空 → InstrumentMissing 终局）
+        # 严格区分，旧口径两者都变 InstrumentMissing 会把故障当未上架
+        # 永久跳过
         r = self.request("GET", f"/api/v5/public/instruments?instType=SWAP&instId={inst_id}",
                          signed=False)
         if not r.get("data"):
@@ -790,25 +825,33 @@ class OkxClient:
         return r["data"][0]
 
     def available_usdt(self):
-        """交易账户 USDT 可用余额；读不到时返回 None（调用方据此跳过预检，不拦单）"""
+        """交易账户 USDT 可用余额；读不到返回 None——调用方必须
+        fail-closed 暂缓（place_plan/_fire_watch 改 BudgetWait/pending
+        重试，H8），不许跳过资金预检继续下单。NaN/inf 同样按取不到。"""
         try:
             r = self.request("GET", "/api/v5/account/balance?ccy=USDT")
             det = (r["data"][0].get("details") or [{}])[0]
             v = det.get("availBal")
-            return float(v) if v not in (None, "") else None
+            v = float(v) if v not in (None, "") else None
+            return v if v is not None and math.isfinite(v) else None
         except Exception:
             return None
 
     def last_price(self, inst_id):
-        """最新成交价（市价单折算张数用）；读不到返回 None，调用方回退计划 entry"""
+        """最新成交价（市价单折算张数用）；读不到返回 None，调用方
+        fail-closed 暂缓（place_plan BudgetWait、保本移位跳过本轮），
+        绝不回退计划 entry 估算。NaN/inf/≤0 同样按取不到。"""
         try:
             r = self.request("GET", f"/api/v5/market/ticker?instId={inst_id}", signed=False)
             v = (r.get("data") or [{}])[0].get("last")
-            return float(v) if v not in (None, "") else None
+            v = float(v) if v not in (None, "") else None
+            return v if v is not None and math.isfinite(v) and v > 0 else None
         except Exception:
             return None
 
     def candles_15m(self, inst_id, limit=5):
+        # H8：默认判 code——接口故障抛错让调用方本轮重试，不许空 data
+        # 当「无 K 线」静默跳过判定（watch 评估位不推进、下一轮续评）
         r = self.request("GET", f"/api/v5/market/candles?instId={inst_id}&bar=15m&limit={limit}",
                          signed=False)
         return r.get("data", [])
@@ -824,14 +867,21 @@ class OkxClient:
                             expect_code0=True)
 
     def place_order(self, body):
-        return self.request("POST", "/api/v5/trade/order", body)
+        # H8 显式容忍：调用方读 code/sCode 自行裁决（51008 资金等待、
+        # 合规限制 SkipPlan、其余拒绝抛错重试），不许在此统一抛错打断
+        return self.request("POST", "/api/v5/trade/order", body,
+                            expect_code0=False)
 
     def cancel_order(self, inst_id, ord_id):
+        # H8 显式容忍：调用方判 code＋sCode（撤单未成功保留跟踪重试）
         return self.request("POST", "/api/v5/trade/cancel-order",
-                            {"instId": inst_id, "ordId": ord_id})
+                            {"instId": inst_id, "ordId": ord_id},
+                            expect_code0=False)
 
     def order_status(self, inst_id, ord_id):
-        r = self.request("GET", f"/api/v5/trade/order?instId={inst_id}&ordId={ord_id}")
+        # H8 显式容忍：下方 F13 口径自行判 code（容忍 None/""、非 0 抛错）
+        r = self.request("GET", f"/api/v5/trade/order?instId={inst_id}&ordId={ord_id}",
+                         expect_code0=False)
         # v2.0.17（F13）：先查 code——非 0（且非空）的空响应不许当“查不到”用，
         # 抛错让调用方本轮按失败处理（防把接口故障误判成订单已结束）
         code = r.get("code")
@@ -843,7 +893,9 @@ class OkxClient:
         """待生效的止盈止损 algo 单（ordType=conditional 单向 / oco 双向，可逗号同查）；
         附带 TP/SL 在入场单成交后即以这种普通 algo 单形态存在，带 algoId。
         接口：GET /api/v5/trade/orders-algo-pending（OKX v5 官方文档 Algo order list）"""
-        r = self.request("GET", f"/api/v5/trade/orders-algo-pending?ordType=conditional,oco&instId={inst_id}")
+        # H8 显式容忍：下方 F13 口径自行判 code（容忍 None/""、非 0 抛错）
+        r = self.request("GET", f"/api/v5/trade/orders-algo-pending?ordType=conditional,oco&instId={inst_id}",
+                         expect_code0=False)
         # F13 口径补齐（与 order_status/_find_positions 对齐）：先查 code——
         # 非 0（且非空）的响应不许当“无 algo 单”用，抛错让调用方本轮按
         # 失败处理（防限频等接口故障被误判成无单：split_tp 只查一次、
@@ -860,9 +912,12 @@ class OkxClient:
         不传 cxlOnFail（默认 false——修改失败时原单原样保留，绝不出现无止损窗口）；
         不传 newSlOrdPx/newSlTriggerPxType（原止损的市价执行与原触发类型保持不变——v2.0.47 起新单为 mark、存量 last 不迁移）。
         成功（code=0 且 data[0].sCode=0）返回 True，其余 False（调用方保留原止损重试）"""
+        # H8 显式容忍：本方法判 code＋sCode 返回 True/False，调用方
+        # 保留原止损重试，不许抛错打断保本移位轮次
         r = self.request("POST", "/api/v5/trade/amend-algos",
                          {"instId": inst_id, "algoId": algo_id,
-                          "newSlTriggerPx": new_sl_trigger_px})
+                          "newSlTriggerPx": new_sl_trigger_px},
+                         expect_code0=False)
         d = (r.get("data") or [{}])[0]
         return r.get("code") == "0" and d.get("sCode") == "0"
 
@@ -872,9 +927,11 @@ class OkxClient:
         成交等）后把止损单张数对齐余仓时用；只传 instId＋algoId＋newSz，
         不动触发价、不传 cxlOnFail（默认 false，失败原单保留）。
         成功（code=0 且 data[0].sCode=0）返回 True，其余 False"""
+        # H8 显式容忍：同 amend_algo_sl，判 code＋sCode 返回 True/False
         r = self.request("POST", "/api/v5/trade/amend-algos",
                          {"instId": inst_id, "algoId": algo_id,
-                          "newSz": new_sz})
+                          "newSz": new_sz},
+                         expect_code0=False)
         d = (r.get("data") or [{}])[0]
         return r.get("code") == "0" and d.get("sCode") == "0"
 
@@ -883,14 +940,19 @@ class OkxClient:
         官方文档 Place algo order）。存量仓补二段止盈用：SL-only／TP-only
         conditional 单（ordType=conditional、reduceOnly=true，触发价类型
         mark（v2.0.47）、执行价 -1 即市价）。返回响应原样，调用方按 code/sCode 判成功。"""
-        return self.request("POST", "/api/v5/trade/order-algo", body)
+        # H8 显式容忍：调用方按 code/sCode 判成功并做回滚（split_tp/
+        # adopt/relayout 三指令），统一抛错会打断回滚路径
+        return self.request("POST", "/api/v5/trade/order-algo", body,
+                            expect_code0=False)
 
     def cancel_algos(self, inst_id, algo_ids):
         """v2.0.36：按 algoId 列表撤 algo 单（POST /api/v5/trade/cancel-algos，
         官方文档 Cancel algo order：body 为 [{instId, algoId}, ...]）。
         返回响应原样，调用方按 code/sCode 判成功。"""
+        # H8 显式容忍：调用方按 code/sCode 判成功（同 place_algo_order）
         return self.request("POST", "/api/v5/trade/cancel-algos",
-                            [{"instId": inst_id, "algoId": aid} for aid in algo_ids])
+                            [{"instId": inst_id, "algoId": aid} for aid in algo_ids],
+                            expect_code0=False)
 
     def close_position(self, inst_id, pos_side=None):
         """市价全平该标的仓位（POST /api/v5/trade/close-position，v2.0.18）：
@@ -901,7 +963,9 @@ class OkxClient:
         body = {"instId": inst_id, "mgnMode": "isolated"}
         if pos_side and pos_side != "net":
             body["posSide"] = pos_side
-        return self.request("POST", "/api/v5/trade/close-position", body)
+        # H8 显式容忍：调用方判 code（非 0 抛错不标 handled、下轮重试）
+        return self.request("POST", "/api/v5/trade/close-position", body,
+                            expect_code0=False)
 
 
 class InsufficientBalance(Exception):
@@ -1157,6 +1221,18 @@ class Executor:
             log(msg)
             self._throttle[key] = now
 
+    def _record_order_error(self, oid, reason):
+        """记一条 order_errors 随快照上报（最近 10 条）。同 id 同原因
+        已在最近 10 条内则不重复记——H5 组同步失败逐轮重试时防刷满
+        10 条把其他告警挤掉；原因变化才再记。返回是否新记。"""
+        errs = self.state.setdefault("order_errors", [])
+        reason = str(reason)[:300]
+        if any(e.get("id") == oid and e.get("error") == reason for e in errs[-10:]):
+            return False
+        errs.append({"id": oid, "ts": _bj_now_str(), "error": reason})
+        del errs[:-10]
+        return True
+
     def _roll_day(self):
         today = datetime.now().strftime("%Y-%m-%d")
         if self.state.get("day") != today:
@@ -1223,7 +1299,18 @@ class Executor:
         info = self.client.instrument(inst)
         ct_val = float(info["ctVal"]); lot = float(info["lotSz"])
         min_sz = float(info["minSz"]); tick = float(info["tickSz"])
-        lever = int(o.get("leverage", 5))
+        # H9：执行器侧杠杆钳制恰为 5——绕过 feed_push 手工写
+        # leverage=20 旧口径照样 20 倍下单；非 5/NaN/inf/bool 拒单
+        _lev_raw = o.get("leverage", 5)
+        try:
+            if isinstance(_lev_raw, bool):
+                raise ValueError
+            _lev_f = float(_lev_raw)
+        except (TypeError, ValueError):
+            raise SkipPlan(f"leverage={_lev_raw!r} 非法（须恰为 5）")
+        if not math.isfinite(_lev_f) or _lev_f != 5:
+            raise SkipPlan(f"leverage={_lev_raw!r} 非 5，拒单（执行器侧钳制）")
+        lever = 5
         # v2.0.44 放大 / v2.0.47⑨ margin_final 独立定额 / ④ 内部定额：
         # 生效保证金统一走 _effective_margin（落盘计划不动、序号哈希不变）
         try:
@@ -1236,13 +1323,19 @@ class Executor:
             raise SkipPlan(f"be_trigger_r={o.get('be_trigger_r')!r} 非法（须在 (0,3]）")
         if be_r is None:
             be_r = 1.0
-        # v2.0.49：锁利触发 R（缺省 0=关锁利；计划显式给 >0 仍启用；合法 [0,1)）
+        # H9：lock_r 强制 0（2026-12-15 裁定取消锁利段、feed_push 已
+        # 拒 >0；执行器侧旧口径显式 >0 仍启用锁利，与现行口径未对齐）。
+        # 非零/NaN/inf/bool 一律 SkipPlan 拒单，不静默钳 0 继续下——
+        # 计划写错须终局留痕、同 id 不重试
+        _lock_raw = o.get("lock_r", 0)
         try:
-            lock_r = float(o.get("lock_r", 0))
+            if isinstance(_lock_raw, bool):
+                raise ValueError
+            lock_r = float(_lock_raw)
         except (TypeError, ValueError):
-            raise SkipPlan(f"lock_r={o.get('lock_r')!r} 非法（须为 [0,1) 数值）")
-        if not (0.0 <= lock_r < 1.0):
-            raise SkipPlan(f"lock_r={lock_r} 非法（须为 [0,1)）")
+            raise SkipPlan(f"lock_r={_lock_raw!r} 非法（强制 0，锁利段已取消）")
+        if not math.isfinite(lock_r) or lock_r != 0:
+            raise SkipPlan(f"lock_r={_lock_raw!r} 非 0，拒单（锁利段已取消，强制 0）")
         entry = float(o["entry"])
         market = bool(o.get("market"))  # v2.0.4：市价直下（盘外 ad-hoc 专用）
         event_ioc = bool(o.get("event_ioc"))  # v2.0.47⑦：事件直打 IOC 封顶
@@ -1262,7 +1355,11 @@ class Executor:
                              f"本单需 {ml:.2f}U，超预算")
 
         # 下单前查可用余额（2026-11-30 教训：不查就下，撞上 51008 还每轮刷屏重试）
+        # H8：avail 取不到 fail-closed 暂缓（BudgetWait 下一轮重试），
+        # 旧口径跳过资金预检继续下单＝fail-open；dry_run 演练不拦
         avail = self.client.available_usdt()
+        if avail is None and not self.client.dry_run:
+            raise BudgetWait(f"{o['id']}：可用余额取不到，本轮不下单，下一轮重试")
         if avail is not None and not self.client.dry_run:
             buffer_u = max(1.0, margin * 0.04)  # 手续费/资金费缓冲
             if avail < margin + buffer_u:
@@ -1272,7 +1369,9 @@ class Executor:
         is_long = o["direction"] == "long"
         side = "buy" if is_long else "sell"
         pos_side = "net" if pos_mode == "net" else ("long" if is_long else "short")
-        self.client.set_leverage(inst, lever, pos_side)
+        # H9：set_leverage 不在此调用——移到全部校验（现价/序关系/偏离/
+        # 最小张数/资金/clOrdId 反查）通过后、下单前一刻（见 place_order
+        # 前），计划最终 SkipPlan/BudgetWait 时不污染同标的存量仓杠杆
 
         notional = margin * lever
         ref_entry = entry
@@ -1436,8 +1535,11 @@ class Executor:
         # v2.0.20 例外：code=51603 是 OKX 对从未下过的 clOrdId 的正常回答
         # （Order does not exist），等于「无此单」，须放行走正常下单——见下
         try:
+            # H8 显式容忍：下方读 code 裁决（51603=无此单放行、其余
+            # 非 0 BudgetWait），统一抛错会把 51603 正常回答当故障
             qr = self.client.request(
-                "GET", f"/api/v5/trade/order?instId={inst}&clOrdId={body['clOrdId']}")
+                "GET", f"/api/v5/trade/order?instId={inst}&clOrdId={body['clOrdId']}",
+                expect_code0=False)
         except Exception as e:
             raise BudgetWait(f"下单前按 clOrdId 反查失败（{e}），本轮不下 {o['id']}，下一轮重试")
         if qr.get("code") == "51603":
@@ -1462,6 +1564,9 @@ class Executor:
                     f"state={q.get('state')}），不再重复下单，已记入跟踪")
                 return True
             # 已取消类：视为不存在，照常往下走正常下单
+        # H9：全部校验与 clOrdId 反查均通过、下单前一刻才 set_leverage
+        # （判 code，失败抛错不继续下单）；反查收编已有单时不改杠杆
+        self.client.set_leverage(inst, lever, pos_side)
         r = self.client.place_order(body)
         d = (r.get("data") or [{}])[0]
         if r.get("code") == "0" and d.get("ordId"):
@@ -1581,16 +1686,25 @@ class Executor:
                 continue
             exp = o.get("expires_at")
             if exp:
+                # H2 fail-closed：到期或解析失败一律丢弃标 handled 并记
+                # order_errors——旧口径解析失败忽略过期检查＝永不过期，
+                # waiting 市价单资金释放后隔很久仍按旧结构补下
                 try:
                     exp_dt = datetime.fromisoformat(str(exp))
                     if exp_dt.tzinfo is None:
                         exp_dt = exp_dt.astimezone()
-                    if datetime.now(timezone.utc) > exp_dt.astimezone(timezone.utc):
-                        log(f"跳过 {oid}：计划已过期（expires_at={exp}），手机关机/脚本停机期间不补下旧单")
-                        self.state["handled"][oid] = "expired_plan"
-                        continue
-                except ValueError:
-                    log(f"警告 {oid}：expires_at 格式无法解析（{exp}），忽略过期检查")
+                    _expired = datetime.now(timezone.utc) > exp_dt.astimezone(timezone.utc)
+                    _exp_reason = f"计划已过期（expires_at={exp}），丢弃不补下"
+                except (ValueError, TypeError, OverflowError):
+                    _expired = True
+                    _exp_reason = f"expires_at 无法解析（{exp}），按已过期丢弃"
+                if _expired:
+                    log(f"跳过 {oid}：{_exp_reason}，手机关机/脚本停机期间不补下旧单")
+                    self._record_order_error(oid, _exp_reason)
+                    self.state["handled"][oid] = "expired_plan"
+                    if not dry:
+                        save_json(STATE_PATH, self.state)
+                    continue
             try:
                 # v2.0.35 死代码清理：原 conditional 触发分支已删除——
                 # _policy_skip 在上方已前置拦截全部 conditional 计划
@@ -1613,11 +1727,7 @@ class Executor:
                                     f"等待 {oid}：{e}，资金释放后自动下单，计划过期则作罢")
             except Exception as e:
                 # v2.0.51：下单失败原因记入 order_errors 随快照上报，不只进日志
-                _errs = self.state.setdefault("order_errors", [])
-                _reason = f"{type(e).__name__}: {e}"[:300]
-                if not _errs or _errs[-1].get("id") != oid or _errs[-1].get("error") != _reason:
-                    _errs.append({"id": oid, "ts": _bj_now_str(), "error": _reason})
-                    del _errs[:-10]
+                self._record_order_error(oid, f"{type(e).__name__}: {e}")
                 self._log_throttled(f"err:{oid}", f"处理 {oid} 出错：{e}（下一轮重试）", minutes=5)
             if not dry:
                 save_json(STATE_PATH, self.state)
@@ -1780,27 +1890,36 @@ class Executor:
                 closing.append(w)
         # v2.0.33：仍在场的分段止盈仓位若已部分了结（TP1 成交/部分平仓），
         # 把止损单张数同步为余仓张数（详见 _sync_split_sl_sz 的口径说明）
-        # v2.0.34 守卫：同 (inst, pos_side) 有 >1 条分段仓时，OKX 仓位是
-        # 聚合值、pos_sz 无法归属单条记录——拿聚合值比单条 sl_sz 会漏同步
-        # 或把止损 amend 成聚合张数（超覆盖）。该组本轮全部跳过张数同步
-        # 并节流记一条日志；单条组照常同步，保本改价等其余路径不受影响。
+        # H5（取代 v2.0.34 整组跳过守卫）：同 (inst, pos_side) >1 条
+        # split_tp 记录（CBRS 双笔六张保护单案）改按 algoId 逐条认领
+        # 同步（_sync_split_sl_sz_group，claimed 集合防抢单、合计对齐
+        # 聚合余仓）；同步不了进快照 order_errors 告警，不只记日志。
+        # 不合并保护单（合并须老板点头）。单条组照常同步。
         split_groups = {}
         for w in keep:
             if w.get("split_tp"):
                 split_groups.setdefault((w["inst"], w.get("pos_side", "net")), []).append(w)
-        sync_skip = set()
-        for (g_inst, g_side), g_members in split_groups.items():
-            if len(g_members) > 1:
-                sync_skip.update(id(m) for m in g_members)
-                g_ids = "/".join(str(m.get("plan_id", "?")) for m in g_members)
-                self._log_throttled(
-                    f"slsyncgrp:{g_inst}:{g_side}",
-                    f"分段止损张数同步跳过：{g_inst}（{g_side}）同标的同向有 "
-                    f"{len(g_members)} 条分段仓在场（{g_ids}），OKX 仓位为聚合值、"
-                    f"无法归属单条记录，本轮不做张数同步", minutes=60)
         sync_changed = False
+        _grouped = set()
+        for g_members in split_groups.values():
+            if len(g_members) <= 1:
+                continue
+            _grouped.update(id(m) for m in g_members)
+            _errs_before = len(self.state.get("order_errors", []))
+            try:
+                if self._sync_split_sl_sz_group(g_members, pos_sz):
+                    sync_changed = True
+            except Exception as e:
+                _g_ids = "/".join(str(m.get("plan_id", "?")) for m in g_members)
+                self._record_order_error(
+                    _g_ids, f"双笔止损张数同步出错：{type(e).__name__}: {e}")
+                self._log_throttled(f"slsyncgrp:{g_members[0]['inst']}",
+                                    f"双笔止损张数同步 {_g_ids} 出错：{e}（下一轮重试）",
+                                    minutes=5)
+            if len(self.state.get("order_errors", [])) != _errs_before:
+                sync_changed = True  # 告警也要落盘随快照上报
         for w in keep:
-            if id(w) in sync_skip:
+            if id(w) in _grouped:
                 continue
             try:
                 if self._sync_split_sl_sz(w, pos_sz):
@@ -1893,6 +2012,160 @@ class Executor:
                             f"{covered:g} 张，但没找到对应的止损单，下一轮重试",
                             minutes=5)
         return False
+
+    def _sync_split_sl_sz_group(self, members, pos_sz):
+        """H5：同 (inst,pos_side) 多条 split_tp 记录的止损张数同步。
+        OKX 仓位是聚合值、无法归属单条记录，但止损单合计覆盖必须对齐
+        聚合余仓——旧口径整组跳过只记日志，TP1 部分平仓后两张 SL 合计
+        可大于余仓且快照无告警。口径：
+        ① 聚合余仓 cur ≥ 各条 sl_sz 合计 → 无需同步；
+        ② 目标张数按各条当前覆盖占比分配（合计＝cur，lot 步进向下
+        取整、余数按小数部分大者补 lot），每条不超自身覆盖；
+        ③ 按 algoId 逐条认领（_find_sl_algo_split＋claimed 集合防两条
+        记录抢同一张单；按原覆盖找不到时探测交易所已自动缩到目标
+        张数）；全部认领成功才逐条 amend，任一认领/分配失败整组不
+        动并记 order_errors 告警（不合并保护单、不凭猜测改单）；
+        ④ amend 逐条执行、成功才更新该条 sl_sz，失败记 order_errors
+        下一轮按新覆盖重算续同步。返回账面是否有更新。"""
+        inst = members[0]["inst"]
+        side = members[0].get("pos_side", "net")
+        g_ids = "/".join(str(m.get("plan_id", "?")) for m in members)
+        cur = pos_sz.get((inst, side))
+        if cur is None:
+            cur = pos_sz.get((inst, "net"))
+        if cur is None or cur <= 0:
+            return False
+        covered = []
+        for w in members:
+            try:
+                c = float(w.get("sl_sz") or w.get("sz") or 0)
+            except (TypeError, ValueError):
+                c = 0.0
+            if not math.isfinite(c) or c <= 0:
+                self._record_order_error(
+                    g_ids, f"双笔止损同步无法进行：{w.get('plan_id')} sl_sz/sz "
+                           f"不可解析（{w.get('sl_sz') or w.get('sz')!r}），"
+                           f"合计覆盖与聚合余仓 {cur:g} 张可能不一致")
+                return False
+            covered.append(c)
+        total_covered = sum(covered)
+        if cur >= total_covered - 1e-9:
+            return False  # 聚合仓位未缩到合计覆盖之下，无需同步
+        # lot/minSz：取不到时不取整（目标为占比原值），不因此放弃同步
+        lot = min_sz = None
+        try:
+            _info = self.client.instrument(inst)
+            lot = float(_info["lotSz"]); min_sz = float(_info["minSz"])
+            if not (math.isfinite(lot) and lot > 0):
+                lot = None
+            if min_sz is not None and not (math.isfinite(min_sz) and min_sz > 0):
+                min_sz = None
+        except Exception:
+            lot = min_sz = None
+        targets = [c * cur / total_covered for c in covered]
+        if lot:
+            floored = [math.floor(t / lot + 1e-9) * lot for t in targets]
+            remainder = cur - sum(floored)
+            order = sorted(range(len(members)),
+                           key=lambda i: targets[i] - floored[i], reverse=True)
+            for i in order:
+                if remainder < lot - 1e-9:
+                    break
+                if floored[i] + lot <= covered[i] + 1e-9:
+                    floored[i] += lot
+                    remainder -= lot
+            targets = floored
+        for w, t in zip(members, targets):
+            if t <= 0 or (min_sz is not None and t < min_sz - 1e-9):
+                self._record_order_error(
+                    g_ids, f"双笔止损同步无法进行：{w.get('plan_id')} 分配目标 "
+                           f"{t:g} 张低于最小张数 {min_sz}，合计覆盖 "
+                           f"{total_covered:g} 张 > 聚合余仓 {cur:g} 张，待人工处置")
+                return False
+        try:
+            algos = self.client.pending_algos(inst)
+        except Exception as e:
+            self._record_order_error(
+                g_ids, f"双笔止损同步查 algo 单失败：{e}，合计覆盖 "
+                       f"{total_covered:g} 张 > 聚合余仓 {cur:g} 张")
+            return False
+        # 先逐条认领（claimed 防抢单），全部有着落才动手 amend。
+        # 认领三档：①按账面覆盖张数 ②按分配目标张数（交易所已自动
+        # 缩到目标）③按 sl_px/algo_id 锚点不限张数（交易所已自动缩
+        # 到该笔 TP1 后余量、与占比目标不一致的情形）——③只认纯止损
+        # 单＋posSide 一致＋锚点命中，实际张数记入 plan 供合计核对
+        claimed = set()
+        plan = []  # (w, covered, target, algo_id, actual_sz)
+        for w, c, t in zip(members, covered, targets):
+            aid = self._find_sl_algo_split(w, claimed, algos)
+            actual = c if aid else None
+            if not aid and abs(t - c) > 1e-9:
+                aid = self._find_sl_algo_split(w, claimed, algos, sz_override=t)
+                actual = t if aid else None
+            if not aid:
+                for a in algos:
+                    if a.get("state") not in (None, "", "live"):
+                        continue
+                    _aid = a.get("algoId")
+                    if not _aid or _aid in claimed or a.get("tpTriggerPx"):
+                        continue
+                    if a.get("posSide") not in (None, "", side, "net"):
+                        continue
+                    if not (w.get("algo_id") and _aid == w["algo_id"]) \
+                            and not px_eq(a.get("slTriggerPx"), w.get("sl_px")):
+                        continue
+                    try:
+                        _sz = float(a.get("sz") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if math.isfinite(_sz) and _sz > 0:
+                        aid, actual = _aid, _sz
+                        break
+            if not aid:
+                self._record_order_error(
+                    g_ids, f"双笔止损同步无法认领 {w.get('plan_id')} 的止损单"
+                           f"（覆盖 {c:g} 张、目标 {t:g} 张），整组未动，"
+                           f"合计覆盖 {total_covered:g} 张 > 聚合余仓 {cur:g} 张")
+                self._log_throttled(
+                    f"slsyncgrp:{inst}:{side}",
+                    f"双笔止损同步 {g_ids}（{inst}）：认领不到 "
+                    f"{w.get('plan_id')} 的止损单，整组本轮未动（已记 order_errors）",
+                    minutes=60)
+                return False
+            claimed.add(aid)
+            plan.append((w, c, t, aid, actual))
+        # 盘口实际合计已对齐余仓（交易所自动缩量）→ 只同步账面 sl_sz
+        if abs(sum(p[4] for p in plan) - cur) <= 1e-9:
+            changed = False
+            for w, c, t, aid, actual in plan:
+                if abs(actual - c) > 1e-9:
+                    w["sl_sz"] = f"{actual:g}"
+                    changed = True
+                    log(f"双笔止损同步 {w['plan_id']}：止损单已随部分成交自动"
+                        f"缩量至 {actual:g} 张，账面 sl_sz 同步"
+                        f"（algoId={aid}，未重复 amend）")
+            return changed
+        changed = False
+        for w, c, t, aid, actual in plan:
+            if abs(t - actual) <= 1e-9:
+                if abs(actual - c) > 1e-9:
+                    w["sl_sz"] = f"{actual:g}"
+                    changed = True
+                continue
+            if self.client.amend_algo_sz(inst, aid, f"{t:g}"):
+                w["sl_sz"] = f"{t:g}"
+                changed = True
+                log(f"双笔止损同步 {w['plan_id']}：聚合余仓 {cur:g} 张，止损单张数 "
+                    f"{actual:g} → {t:g}（algoId={aid}，合计覆盖对齐余仓）")
+            else:
+                self._record_order_error(
+                    g_ids, f"双笔止损同步 amend 失败：{w.get('plan_id')} "
+                           f"algoId={aid} {actual:g}→{t:g} 张未成功，下一轮重试")
+                self._log_throttled(
+                    f"slsync:{w['plan_id']}",
+                    f"双笔止损同步 {w['plan_id']}（{inst}）：amend-algos 改张数"
+                    "未成功，下一轮重试", minutes=5)
+        return changed
 
     # ---- v2.0.12 保本移位 ----
     def _find_algo(self, w, claimed, algos=None):
@@ -2472,38 +2745,67 @@ class Executor:
     @staticmethod
     def _watch_plan_bad(w):
         """watch 计划结构校验（同 F15 口径）：关键字段缺失/不可解析返回
-        原因字符串，合格返回 None。模糊型线不走 watch、不在此列。"""
+        原因字符串，合格返回 None。模糊型线不走 watch、不在此列。
+        H4：min_r 必填且钳制 [1.5,2.5]（NaN/inf/缺失/越界拒武装——
+        旧口径只查 ≤0，NaN 比较恒 False 可通过、缺失回退 2.0 无警告，
+        feed_push 钳制可被手工改 watch.json 绕过）；trigger/void/order
+        价格须有限正数、order 序关系成立（开火复算的前提）。"""
         if not isinstance(w, dict) or not w.get("id"):
             return "缺 id"
         if not w.get("symbol") or w.get("direction") not in ("long", "short"):
             return "缺 symbol 或 direction 非法"
+
+        def _pos(v):
+            if isinstance(v, bool):
+                return None
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                return None
+            return v if math.isfinite(v) and v > 0 else None
+
         trig = w.get("trigger") or {}
         if trig.get("kind") not in ("close_above", "close_below"):
             return "trigger.kind 非法（只认 close_above/close_below）"
-        try:
-            float(trig.get("price"))
-        except (TypeError, ValueError):
-            return "trigger.price 不可解析"
+        if _pos(trig.get("price")) is None:
+            return "trigger.price 非有限正数"
         void = w.get("void")
         if void is not None:
             if not isinstance(void, dict) or void.get("kind") not in ("close_above", "close_below"):
                 return "void.kind 非法"
-            try:
-                float(void.get("price"))
-            except (TypeError, ValueError):
-                return "void.price 不可解析"
-        if w.get("min_r") is not None:
-            try:
-                if float(w["min_r"]) <= 0:
-                    return "min_r 非正"
-            except (TypeError, ValueError):
-                return "min_r 不可解析"
+            if _pos(void.get("price")) is None:
+                return "void.price 非有限正数"
+        if w.get("min_r") is None:
+            return "缺 min_r（须显式写现行门，如 1.9）"
+        _mr = w["min_r"]
+        try:
+            if isinstance(_mr, bool):
+                raise ValueError
+            _mr = float(_mr)
+        except (TypeError, ValueError):
+            return "min_r 不可解析"
+        if not math.isfinite(_mr) or not (1.5 <= _mr <= 2.5):
+            return f"min_r={w['min_r']!r} 不在 [1.5,2.5] 钳制区间"
         od = w.get("order") or {}
+        _px = {}
         for k in ("entry", "stop", "take_profit", "margin_usdt"):
-            try:
-                float(od.get(k))
-            except (TypeError, ValueError):
-                return f"order.{k} 不可解析"
+            _px[k] = _pos(od.get(k))
+            if _px[k] is None:
+                return f"order.{k} 非有限正数"
+        if od.get("take_profit2") is not None:
+            _px["take_profit2"] = _pos(od.get("take_profit2"))
+            if _px["take_profit2"] is None:
+                return "order.take_profit2 非有限正数"
+        if w["direction"] == "long":
+            if not (_px["stop"] < _px["entry"] < _px["take_profit"]):
+                return "order 多单序关系不成立（须 stop<entry<take_profit）"
+            if "take_profit2" in _px and not _px["take_profit"] < _px["take_profit2"]:
+                return "order 多单序关系不成立（须 take_profit<take_profit2）"
+        else:
+            if not (_px["take_profit"] < _px["entry"] < _px["stop"]):
+                return "order 空单序关系不成立（须 take_profit<entry<stop）"
+            if "take_profit2" in _px and not _px["take_profit2"] < _px["take_profit"]:
+                return "order 空单序关系不成立（须 take_profit2<take_profit）"
         return None
 
     def _process_local_watches(self):
@@ -2644,18 +2946,21 @@ class Executor:
             save_json(STATE_PATH, self.state)
 
     def _manage_one_watch(self, w):
-        # 过期先判（expires_at 为带时区 ISO；解析不了忽略，同计划口径）
+        # 过期先判（expires_at 为带时区 ISO）；H2 fail-closed：解析
+        # 失败按已过期出局（旧口径忽略过期检查＝永不过期）
         exp = w.get("expires_at")
         if exp:
             try:
                 exp_dt = datetime.fromisoformat(str(exp))
                 if exp_dt.tzinfo is None:
                     exp_dt = exp_dt.astimezone()
-                if datetime.now(timezone.utc) > exp_dt.astimezone(timezone.utc):
-                    self._watch_finish(w, "expired", f"expires_at={exp}")
-                    return
-            except ValueError:
-                log(f"警告 watch {w.get('id')}：expires_at 格式无法解析（{exp}），忽略过期检查")
+                _expired = datetime.now(timezone.utc) > exp_dt.astimezone(timezone.utc)
+            except (ValueError, TypeError, OverflowError):
+                _expired = True
+            if _expired:
+                self._watch_finish(w, "expired",
+                                   f"expires_at={exp}（到期或无法解析，fail-closed）")
+                return
         # pending_fire：上次触发但下单暂缓，15 分钟窗口内逐轮重试
         if w.get("pending_fire"):
             if time.time() <= float(w.get("fire_deadline") or 0):
@@ -2705,20 +3010,42 @@ class Executor:
             self._watch_finish(w, "void",
                                f"15m 收盘 {candle[4]} 命中作废 {json.dumps(w.get('void'), ensure_ascii=False)}")
         elif verdict == "trigger":
-            # v2.0.58 开火 R 护栏抬升：确认根收盘 overshoot 使实际 R 缩水时
-            # 按收盘价复算，R<min_r 不开火记 skipped_r。min_r 为 watch 条目
-            # 字段（武装时按品类下限写入：常规单 2.0、回踩续涨/费率反转
-            # 1.7、强确认续跌 1.5），缺省 2.0（旧条目按常规单口径）。
+            # v2.0.58 开火 R 护栏：确认根收盘 overshoot 使实际 R 缩水时
+            # 按收盘价复算，R<min_r 不开火记 skipped_r。min_r 为 watch
+            # 条目字段（武装时按现行门写入：常规单 1.9、回踩续涨/费率
+            # 反转 1.7、强确认续跌 1.5）。
+            # H4 fail-closed：复算异常/min_r 缺失或不在 [1.5,2.5]/序
+            # 关系不成立（close 已越止损或 TP，绝对值公式仍给正 R 的
+            # 旧口径）一律不开火记 skipped_r——旧口径异常时 _r=None
+            # 护栏整段跳过照常开火、NaN min_r 任何 R 都开火。
             try:
                 _close = float(candle[4]); _od = w.get("order") or {}
                 _stop = float(_od.get("stop")); _tp = float(_od.get("take_profit"))
-                _r = abs(_tp - _close) / abs(_close - _stop) if _close != _stop else 0
-                _min_r = float(w.get("min_r") or 2.0)
-                if _min_r <= 0:
-                    _min_r = 2.0
-            except (TypeError, ValueError):
-                _r = None; _min_r = 2.0
-            if _r is not None and _r < _min_r:
+                if isinstance(w.get("min_r"), bool):
+                    raise ValueError("min_r 为 bool")
+                _min_r = float(w.get("min_r"))
+                if not all(math.isfinite(_v) and _v > 0
+                           for _v in (_close, _stop, _tp)):
+                    raise ValueError("close/stop/take_profit 非有限正数")
+                if not math.isfinite(_min_r) or not (1.5 <= _min_r <= 2.5):
+                    raise ValueError(f"min_r={w.get('min_r')!r} 不在 [1.5,2.5]")
+                if w.get("direction") == "long":
+                    _order_ok = _stop < _close < _tp
+                elif w.get("direction") == "short":
+                    _order_ok = _tp < _close < _stop
+                else:
+                    _order_ok = False
+                if not _order_ok:
+                    raise ValueError(
+                        f"序关系不成立（direction={w.get('direction')} "
+                        f"close={_close:g} stop={_stop:g} tp={_tp:g}）")
+                _r = abs(_tp - _close) / abs(_close - _stop)
+            except (TypeError, ValueError) as _e:
+                self._watch_finish(w, "skipped_r",
+                                   f"15m 收盘 {candle[4]} 触发但 R 护栏复算失败"
+                                   f"（{_e}），fail-closed 不开火")
+                return
+            if _r < _min_r:
                 self._watch_finish(w, "skipped_r",
                                    f"15m 收盘 {candle[4]} 触发但复算 R={_r:.2f}<min_r {_min_r:g}，不开火")
                 return
@@ -2746,19 +3073,25 @@ class Executor:
             self._watch_finish(w, "skipped_plan", f"保证金字段非法：{e}")
             return
         avail = self.client.available_usdt()
-        if avail is not None:
-            buffer_u = max(1.0, margin * 0.04)
-            if avail < margin + buffer_u:
-                margin = math.floor((avail - buffer_u) * 100) / 100.0
-                if margin < 10:
-                    self._watch_finish(w, "skipped_funds",
-                                       f"可用 {avail:.2f}U 不足，下调后保证金 {margin:.2f}U < 10U 下限")
-                    return
-                log(f"watch {wid}：可用 {avail:.2f}U 不足目标保证金，保证金下调为 {margin:.2f}U（灵活口径）")
+        if avail is None:
+            # H8 fail-closed：可用余额取不到不按全额保证金硬开火，
+            # 保持 pending_fire 窗口内逐轮重试（place_plan 同口径）
+            log(f"watch {wid} 触发但可用余额取不到，本轮不开火（pending_fire 窗口内逐轮重试）")
+            return
+        buffer_u = max(1.0, margin * 0.04)
+        if avail < margin + buffer_u:
+            margin = math.floor((avail - buffer_u) * 100) / 100.0
+            if margin < 10:
+                self._watch_finish(w, "skipped_funds",
+                                   f"可用 {avail:.2f}U 不足，下调后保证金 {margin:.2f}U < 10U 下限")
+                return
+            log(f"watch {wid}：可用 {avail:.2f}U 不足目标保证金，保证金下调为 {margin:.2f}U（灵活口径）")
         o = {"id": wid, "symbol": w.get("symbol"), "direction": w.get("direction"),
              "entry": od.get("entry"), "stop": od.get("stop"),
              "take_profit": od.get("take_profit"), "take_profit2": od.get("take_profit2"),
-             "margin_usdt": margin, "leverage": int(od.get("leverage", 5)),
+             # leverage 原样透传由 place_plan 钳制恰为 5（H9）——旧口径
+             # int() 强转，写错值在此裸崩进 fire_error 无限重试
+             "margin_usdt": margin, "leverage": od.get("leverage", 5),
              "market": True, "kind": "formal", "via_watch": True,
              "be_trigger_r": od.get("be_trigger_r", w.get("be_trigger_r")),
              "event_ioc": bool(od.get("event_ioc") or w.get("event_ioc"))}
@@ -3199,10 +3532,17 @@ class Executor:
         for w in self.state.get("watches", []):
             trig = w.get("trigger") or {}
             void = w.get("void") or {}
+            # H1 配套：带生效保证金 margin，feed_push 发布前扣减武装线
+            # 潜在占用（旧快照无此字段时发布端降级仅警告）
+            try:
+                _w_margin = self._effective_margin(w.get("order") or {})
+            except (TypeError, ValueError):
+                _w_margin = _num((w.get("order") or {}).get("margin_usdt"))
             active_watches.append({"id": w.get("id"), "symbol": w.get("symbol"),
                                    "direction": w.get("direction"),
                                    "trigger_price": trig.get("price"),
                                    "void_price": void.get("price"),
+                                   "margin": _w_margin,
                                    "expires_at": w.get("expires_at")})
         watch_events = list(self.state.get("watch_events", []))[-10:]
         # v2.0.41：顶层带已应用喂单序号与等待中计划——orders.json 里尚未
@@ -4125,6 +4465,10 @@ def _selftest_inner():
                 return {"code": "0", "data": [{"ctVal": "1", "lotSz": "1", "minSz": "1", "tickSz": "0.0001"}]}
             if "account/config" in path:
                 return {"code": "0", "data": [{"posMode": "long_short_mode"}]}
+            if "account/balance" in path:
+                # H8 后 avail 取不到 fail-closed 暂缓，假传输须回真实余额形态
+                return {"code": "0", "data": [{"details": [
+                    {"availBal": "10000", "eq": "10000"}]}]}
             if "candles" in path:
                 return {"code": "0", "data": [["0", "0.02", "0.021", "0.016", "0.0165", "1", "1", "1", "1"]]}
             if "market/ticker" in path:
@@ -4156,14 +4500,19 @@ def _selftest_inner():
     _rec1 = [p for p in ex.state["placed"] if p["plan_id"] == "T1"][0]
     assert _rec1["split_tp"] is True and _rec1["lock_sz"] == "0" and _rec1["tp1_sz"] == "104" and _rec1["tp2_sz"] == "312" \
         and _rec1["tp2_px"] == "0.3615" and _rec1["sl_sz"] == "416", _rec1
-    # v2.0.49 兼容：计划显式 lock_r=0.5 仍启用锁利段（锁利价
-    # 0.30+0.5×0.0205=0.31025→0.3102，104／TP1 104／TP2 208）
+    # H9：lock_r 强制 0——显式 lock_r=0.5（v2.0.49 旧兼容启用锁利段）
+    # 现 SkipPlan 拒单、零下单请求；NaN 同样拒
     calls.clear()
-    assert ex.place_plan(dict(plan, id="T1LOCK", lock_r=0.5)), "显式 lock_r 自测失败"
-    _lposts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
-    _tpl = {a.get("tpTriggerPx"): a for a in _lposts[0][2]["attachAlgoOrds"] if a.get("tpTriggerPx")}
-    assert _tpl["0.3102"]["sz"] == "104" and _tpl["0.3415"]["sz"] == "104" \
-        and _tpl["0.3615"]["sz"] == "208", _lposts[0][2]
+    for _lr in (0.5, float("nan")):
+        try:
+            ex.place_plan(dict(plan, id="T1LOCK", lock_r=_lr))
+            raise AssertionError(f"lock_r={_lr} 应 SkipPlan 拒单（H9）")
+        except SkipPlan:
+            pass
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], \
+        "lock_r 非 0 不应发出下单请求"
+    assert not [c for c in calls if "set-leverage" in c[1]], \
+        "H9：计划被拒时 set_leverage 不应被调用（不污染存量仓杠杆）"
     # v2.0.4 市价直下：ordType=market、不带 px、止盈止损仍按计划绝对价挂
     calls.clear()
     mplan = dict(plan, id="T1M", market=True)
@@ -4749,9 +5098,10 @@ def _selftest_inner():
     eS3.state["watching"] = [dict(w_long)]
     eS3.reconcile_positions()
     assert amend_calls() == [] and "sl_sz" not in eS3.state["watching"][0], eS3.state["watching"]
-    # v2.0.34：同标的同向两条分段仓并发守卫——两单合计 616 张、第一单
-    # TP1 成交 208 后 OKX 只给聚合仓位 408，无法归属单条记录：整组跳过
-    # 张数同步（零张数 amend、两条 sl_sz 均不变、仓位保留跟踪）
+    # H5（取代 v2.0.34 整组跳过）：同标的同向两条分段仓——两单合计
+    # 616 张、聚合仓位 408。① 盘口只有第一条的 SL 单、第二条认领
+    # 不到 → 整组未动（零 amend、sl_sz 不变）且进 order_errors 告警
+    # （旧口径只记日志、快照无痕）
     w_split2 = dict(w_split, plan_id="BE8B", sz="200", sl_sz="200",
                     tp1_sz="100", tp2_sz="100", sl_px="0.2850")
     _pos_agg = [{"instId": "NES-USDT-SWAP", "posSide": "long", "pos": "408", "avgPx": "0.30"}]
@@ -4762,6 +5112,37 @@ def _selftest_inner():
     assert [c for c in amend_calls() if "newSz" in (c[2] or {})] == [], amend_calls()
     _s4 = {w["plan_id"]: w for w in eS4.state["watching"]}
     assert len(_s4) == 2 and _s4["BE8"]["sl_sz"] == "416" and _s4["BE8B"]["sl_sz"] == "200", _s4
+    assert any("双笔止损同步" in e.get("error", "")
+               for e in eS4.state.get("order_errors", [])), eS4.state.get("order_errors")
+    # ② 两条 SL 单都在盘口 → 逐条认领 amend、按覆盖占比分配合计＝408
+    # （416×408/616=275.53→276、200×408/616=132.47→132，lot=1 取整
+    # 余数补小数大者）；再跑一轮幂等零 amend
+    _algo_sl_both = _algo_sl416 + [
+        {"algoId": "S1B", "instId": "NES-USDT-SWAP", "ordType": "conditional",
+         "state": "live", "posSide": "long", "sz": "200",
+         "slTriggerPx": "0.2850", "tpTriggerPx": ""}]
+    calls.clear()
+    eS4b = fresh_exec(FakeSync(cfg, positions=_pos_agg, algos=_algo_sl_both))
+    eS4b.state["watching"] = [dict(w_split), dict(w_split2)]
+    eS4b.reconcile_positions()
+    _sz4b = sorted((c[2].get("algoId"), c[2].get("newSz"))
+                   for c in amend_calls() if "newSz" in (c[2] or {}))
+    assert _sz4b == [("S1", "276"), ("S1B", "132")], amend_calls()
+    _s4b = {w["plan_id"]: w for w in eS4b.state["watching"]}
+    assert _s4b["BE8"]["sl_sz"] == "276" and _s4b["BE8B"]["sl_sz"] == "132", _s4b
+    eS4b.reconcile_positions()
+    assert len([c for c in amend_calls() if "newSz" in (c[2] or {})]) == 2, \
+        "双笔同步后合计＝余仓，应幂等不再 amend"
+    # ③ 交易所已自动缩量（第一条 SL 416→208、第二条 200 不变，合计
+    # 恰＝聚合余仓 408）→ 锚点认领后只同步账面 sl_sz、零 amend
+    _algo_sl_auto = [dict(_algo_sl416[0], sz="208"), _algo_sl_both[1]]
+    calls.clear()
+    eS4c = fresh_exec(FakeSync(cfg, positions=_pos_agg, algos=_algo_sl_auto))
+    eS4c.state["watching"] = [dict(w_split), dict(w_split2)]
+    eS4c.reconcile_positions()
+    assert [c for c in amend_calls() if "newSz" in (c[2] or {})] == [], amend_calls()
+    _s4c = {w["plan_id"]: w for w in eS4c.state["watching"]}
+    assert _s4c["BE8"]["sl_sz"] == "208" and _s4c["BE8B"]["sl_sz"] == "200", _s4c
     # v2.0.34：单条分段仓（无并发组）→ 同步行为与 v2.0.33 一致（amend 对齐余仓）
     calls.clear()
     eS5 = fresh_exec(FakeSync(cfg, positions=_pos_half, algos=_algo_sl416))
@@ -5756,11 +6137,11 @@ def _selftest_inner():
     def _wc(ts, close, vol="10", confirm="1"):
         return [str(ts), str(close), str(close), str(close), str(close),
                 str(vol), "0", "0", confirm]
-    _w = {"id": "W0", "symbol": "NESUSDT", "direction": "short",
+    _w = {"id": "W0", "symbol": "NESUSDT", "direction": "short", "min_r": 1.9,
           "trigger": {"kind": "close_below", "price": 0.30},
           "void": {"kind": "close_above", "price": 0.32},
           "order": {"entry": 0.30, "stop": 0.32, "take_profit": 0.22,
-                    "take_profit2": 0.24, "margin_usdt": 25, "leverage": 5}}
+                    "take_profit2": 0.20, "margin_usdt": 25, "leverage": 5}}
     # 纯判定：收盘跌破触发线 → trigger；作废根在前 → void 优先；
     # 量比门槛未达不触发、达标才触发
     _v, _c = Executor._eval_watch_candles(_w, [_wc(1, 0.31), _wc(2, 0.29)])
@@ -5821,9 +6202,12 @@ def _selftest_inner():
     calls.clear()
     eW5._manage_watches()
     assert eW5.state["watch_done"].get("W7") == "fired", eW5.state.get("watch_done")
-    # v2.0.58 护栏：收盘0.29/stop0.32/tp0.2375 复算R=1.75，常规单缺省
-    # min_r=2.0 不开火记 skipped_r；min_r=1.5（强确认续跌）照常开火
-    _w175 = dict(_w, id="W8", order=dict(_w["order"], take_profit=0.2375))
+    # v2.0.58 护栏：收盘0.29/stop0.32/tp0.2375 复算R=1.75，min_r=2.0
+    # 不开火记 skipped_r；min_r=1.5（强确认续跌）照常开火（H4 后
+    # min_r 无缺省、须显式写）
+    _w175 = dict(_w, id="W8", min_r=2.0,
+                 order=dict(_w["order"], take_profit=0.2375,
+                            take_profit2=0.22))
     eW6 = fresh_exec(FakeWatch(cfg))
     eW6.state["watches"] = [_w175]
     calls.clear()
@@ -6495,7 +6879,108 @@ def _selftest_inner():
     finally:
         globals()["ORDERS_PATH"] = _saved_op47
 
-    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）、v2.0.46（net_mode 归一化：config 原值 net_mode 时空单 set-leverage 不带 posSide、下单体 posSide=net）、v2.0.47（CPI 后九项：split_tp 尾零数值认领、cancel 等待/watch/未知如实回报且等待单封死、waiting required 按生效保证金、外部 _margin_final 忽略而内部参数强制、新单 mark 且存量不迁移、be_trigger_r=0.5 移位而普通仓不变、事件 IOC 0.5R 封顶多空镜像、双实例同帧保本一致＋快照 be 对照字段、margin_final=100 不放大且一号超上限拦截）全部通过")
+    # ===== v2.0.60 执行链审计 H1/H2/H4/H5/H8/H9 专项 =====
+    import inspect as _inspect
+    assert _inspect.signature(OkxClient.request).parameters[
+        "expect_code0"].default is True, "H8：request 默认须判 code"
+    # H9 leverage 恰为 5：20/NaN/inf/非数值一律 SkipPlan 且零 set-leverage
+    for _lev in (20, float("nan"), float("inf"), "x"):
+        calls.clear()
+        try:
+            ex.place_plan(dict(plan, id="T60LEV", leverage=_lev))
+            raise AssertionError(f"leverage={_lev} 应 SkipPlan（H9）")
+        except SkipPlan:
+            pass
+        assert not [c for c in calls if "set-leverage" in c[1]], calls
+    # H9 set_leverage 时序：偏离暂缓（BudgetWait）时不调用；成功下单时
+    # 在 trade/order 之前调用恰一次
+    calls.clear()
+    try:
+        ex.place_plan(dict(plan, id="T60DEV", market=True, entry=0.27,
+                           stop=0.25, take_profit=0.34, take_profit2=0.36))
+        raise AssertionError("偏离 >5% 应 BudgetWait")
+    except BudgetWait:
+        pass
+    assert not [c for c in calls if "set-leverage" in c[1]], \
+        "H9：暂缓计划不得先改杠杆"
+    calls.clear()
+    assert ex.place_plan(dict(plan, id="T60OK", market=True))
+    _paths60 = [c[1] for c in calls if c[0] == "POST"]
+    _lev_i = [i for i, x in enumerate(_paths60) if "set-leverage" in x]
+    _ord_i = [i for i, x in enumerate(_paths60) if "trade/order" in x]
+    assert len(_lev_i) == 1 and len(_ord_i) == 1 and _lev_i[0] < _ord_i[0], _paths60
+    # H8 avail 取不到 → BudgetWait 暂缓、零 POST
+    class FakeNoBal(Fake):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
+            if "account/balance" in path:
+                calls.append((method, path, body_obj))
+                return {"code": "50001", "msg": "boom", "data": []}
+            return super().request(method, path, body_obj, signed)
+    calls.clear()
+    e60nb = fresh_exec(FakeNoBal(cfg))
+    try:
+        e60nb.place_plan(dict(plan, id="T60NB", market=True))
+        raise AssertionError("avail 取不到应 BudgetWait（H8）")
+    except BudgetWait:
+        pass
+    assert not [c for c in calls if c[0] == "POST"], calls
+    # H4 min_r 钳制：缺失/NaN/inf/0.1/99 拒武装，1.5/1.9/2.5 放行
+    _w_no_mr = dict(_w); del _w_no_mr["min_r"]
+    assert Executor._watch_plan_bad(_w_no_mr) is not None, "缺 min_r 拒武装"
+    for _mr in (float("nan"), float("inf"), 0.1, 99, "x", True):
+        assert Executor._watch_plan_bad(dict(_w, min_r=_mr)) is not None, _mr
+    for _mr in (1.5, 1.9, 2.5):
+        assert Executor._watch_plan_bad(dict(_w, min_r=_mr)) is None, _mr
+    # H4 开火复算 fail-closed：state 里混入 min_r=NaN 的线触发也不开火
+    e60w = fresh_exec(FakeWatch(cfg))
+    e60w.state["watches"] = [dict(_w, id="W60NAN", min_r=float("nan"))]
+    e60w.state["watch_done"] = {}; e60w.state["watch_events"] = []
+    calls.clear()
+    e60w._manage_watches()
+    assert e60w.state["watch_done"].get("W60NAN") == "skipped_r", e60w.state
+    assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], calls
+    # H2 watch expires 解析失败按已过期出局
+    e60x = fresh_exec(FakeWatch(cfg))
+    e60x.state["watches"] = [dict(_w, id="W60EXP", expires_at="垃圾时间")]
+    e60x.state["watch_done"] = {}; e60x.state["watch_events"] = []
+    e60x._manage_watches()
+    assert e60x.state["watch_done"].get("W60EXP") == "expired", e60x.state
+    # H2 tick：expires 解析失败/已到期 → handled=expired_plan＋order_errors
+    _saved_op60, _saved_wp60 = globals()["ORDERS_PATH"], globals()["WATCH_PATH"]
+    try:
+        with _tfv.TemporaryDirectory() as _td60:
+            globals()["ORDERS_PATH"] = os.path.join(_td60, "orders.json")
+            globals()["WATCH_PATH"] = os.path.join(_td60, "watch.json")
+            with open(globals()["WATCH_PATH"], "w", encoding="utf-8") as f:
+                json.dump([], f)
+            with open(globals()["ORDERS_PATH"], "w", encoding="utf-8") as f:
+                json.dump([dict(plan, id="T60EXP1", market=True,
+                                expires_at="垃圾"),
+                           dict(plan, id="T60EXP2", market=True,
+                                expires_at="2020-01-01T00:00:00+08:00")], f)
+            e60t = fresh_exec(Fake(cfg))
+            e60t.state["placed"] = []; e60t.state["watching"] = []
+            e60t.state["watches"] = []; e60t.state["watch_done"] = {}
+            e60t._last_sync = time.time(); e60t._last_snapshot = time.time()
+            e60t._last_beat = time.time(); e60t.breakeven_enabled = False
+            calls.clear()
+            e60t.tick()
+            assert e60t.state["handled"].get("T60EXP1") == "expired_plan", e60t.state
+            assert e60t.state["handled"].get("T60EXP2") == "expired_plan", e60t.state
+            _err_ids60 = {e.get("id") for e in e60t.state.get("order_errors", [])}
+            assert {"T60EXP1", "T60EXP2"} <= _err_ids60, e60t.state.get("order_errors")
+            assert not [c for c in calls if c[0] == "POST" and "trade/order" in c[1]], calls
+    finally:
+        globals()["ORDERS_PATH"] = _saved_op60
+        globals()["WATCH_PATH"] = _saved_wp60
+    # H1 配套：快照 active_watches 带 margin（生效保证金）
+    e60s = fresh_exec(FakeSnap(cfg))
+    e60s.state["watches"] = [dict(_w, id="W60SNAP")]
+    _snap60 = e60s._collect_snapshot()
+    _aw60 = [x for x in _snap60["active_watches"] if x["id"] == "W60SNAP"]
+    assert _aw60 and _aw60[0].get("margin") == 25, _snap60["active_watches"]
+
+    print("SELFTEST OK：签名、整单下单、TP/SL 挂载、条件触发、最大亏损计算、余额预检、未上架跳过、仓位了结侦测、多单并行、实盘口径拦截、喂单同步、自更新校验、保本移位（多/空达 1R 原子改止损、未达不改、失败不置位、幂等、存量仓跳过、--once 不触发、两价未全对不认单）、保本补录（无歧义单仓与成对同价双单可补、止损价不唯一/无 algo/无仓位拒绝、补录不发单、--once 不补）、请求重试（GET 传输错误 3 次尝试、POST 不重试）、v2.0.17 修复回归（版本防降级、急停撤部分成交单、序号哈希绑定双源取大、clOrdId 反查收编、handled 原子落盘、状态损坏停单、市价无价暂缓/越线跳过/偏离暂缓、序关系拦截、查询 code 非 0 不当事实、撤单 sCode 校验、amend 失败清 algo_id、补录张数唯一性、畸形计划跳过、save_json 落盘回读）、v2.0.18 平仓指令通道（commands_seq 解析与哈希绑定双源取大、全平走 close-position、部分平 reduce-only 市价单、无持仓跳过标 handled、重复 id 不重复执行、畸形指令跳过、序号回退整轮忽略）、v2.0.19 账户快照上报（token 两处为空零请求、txt 文件回退与 config 优先、快照组装与余额/持仓/历史口径、contents API 404 创建与 sha 更新分支、token 只碰单一路径且不入快照、5 分钟节流、PUT 失败不抛不重试）、v2.0.20 修复回归（clOrdId 反查 51603 视为无此单照常下单并记 placed、反查其他非 0 code 仍 BudgetWait 不下单）、v2.0.21 修复回归（快照自测段 GH_TOKEN_PATH 密封、同目录有真实 token 文件时零逃逸请求；balance.total 为 None 跳过上报不 PUT）、v2.0.23 ntfy 推送通道（加解密往返一致、tag/密文篡改与错误 master 丢弃、orders 落盘与序号推进/旧序号忽略/缺序号丢弃、commands 只落盘不执行、假流消费跳过非 message 行、dry_run 不落文件、无密钥零请求不启线程、txt 回退解析）、v2.0.27 cancel 撤单指令（未成交撤单摘除并标 handled 且只撤一次、未知 plan_id 幂等跳过、部分成交保留跟踪、sCode 非 0 不标 handled 下轮重试、缺 plan_id 跳过）、v2.0.28 撤单竞态修复（已成交不强撤、保留条目记 already_filled；已取消零成交不强撤、当场摘除条目；两例均标 handled 且 cancel_order 零调用）、v2.0.29 远程开关 halt/resume（halt 指令无 symbol 经分流置位并标 handled 且触发未成交挂单撤销、重复投递不重复执行、halted 时 tick 零下单且计划不标 handled、resume 后清标志且跳过的计划照常下单、快照 halted 字段与状态一致）、v2.0.31 watch 机械型武装线（纯判定触发/量比门槛/作废优先、结构校验、本地对账新增/撤线/终局防复活、触发即市价执行且 handled 同步、cancel_watch 无 symbol 分流撤线、快照 active_watches 与 watch_events）、v2.0.32 watch 武装时刻下限（只评估武装后收盘的根、触发根收盘早于武装时刻不开火）、v2.0.33 分段止盈（张数拆分偶数/奇数/单张/minSz 边界/lot 步进、SL 全仓＋TP1 50%＋TP2 余仓三单拆分、缺 TP2 与坏 TP2 回退（口径见 v2.0.35）、split 仓保本认 SL-only 单且只改价不带 newSz、TP1 部分成交后止损张数 amend 同步与交易所已自动缩量的账面同步及幂等、存量仓零影响）、v2.0.35（TP2 回退序关系：TP1 超 3R 且缺 TP2 时回退 TP2 取 3R 处与 TP1 外推 1R 处的远者、多空镜像各一例、旧两例回退期望值按新口径更新；序号闸收紧：同序号同内容幂等接受且不重复执行、同序号异内容整对拒绝，commands 与 orders 两通道各验；tick 内 conditional 死分支删除后实盘口径拦截用例照旧通过）、v2.0.36 存量仓补二段止盈（split_tp 指令：happy path 三单价/张数/reduceOnly 与 watching 字段全对且旧 OCO 已撤、TP2 被拒回滚撤新单且旧 OCO 保留、幂等重发零挂单且已分段仓跳过、非法 tp2 零改动零请求、无仓位拒绝；快照 version 与逐仓 algos 汇总）、v2.0.37（split_tp 保本已移位仓 algo_id 锚点回退：新 SL 取盘口实际止损价 0.1318、旧 OCO 已撤、watching 字段齐全，无缓存仍拒绝零改动；保本移位后记录 sl_px 同步新止损价）、v2.0.41（快照顶层 applied_seqs 三通道已应用序号与 waiting_plans 等待中计划及资金门槛字段在位）、v2.0.43（触发价去尾零认领：px_eq 数值比、_px_norm 归一、TRUST/LIT 实盘回放）、v2.0.44（双实例同步放大：margin_scale 放大张数、默认上限拦截与 max_margin_usdt 放行、非法 scale 回退、_margin_final 防二次放大、snapshot_file 三态）、v2.0.45（分账户定向 target：instance_id 解析与非法回退、target 不匹配在指令通道标 skipped_target 且零请求、匹配与缺省照常执行；启动日志打印生效上限）、v2.0.46（net_mode 归一化：config 原值 net_mode 时空单 set-leverage 不带 posSide、下单体 posSide=net）、v2.0.47（CPI 后九项：split_tp 尾零数值认领、cancel 等待/watch/未知如实回报且等待单封死、waiting required 按生效保证金、外部 _margin_final 忽略而内部参数强制、新单 mark 且存量不迁移、be_trigger_r=0.5 移位而普通仓不变、事件 IOC 0.5R 封顶多空镜像、双实例同帧保本一致＋快照 be 对照字段、margin_final=100 不放大且一号超上限拦截）、v2.0.60（H2 过期 fail-closed、H4 min_r 钳制与 R 护栏 fail-closed、H5 双笔逐条同步与告警、H8 request 默认判 code 与 avail 暂缓、H9 杠杆恰 5/lock_r 强制 0/set_leverage 后移、H1 快照 margin）全部通过")
 
 
 def snapshot(client):
