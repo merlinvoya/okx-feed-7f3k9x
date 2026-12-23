@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 09:44:53",
+ "ts": "2026-12-23 09:50:25",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 200.22867251129068,
+  "total": 199.17405251129068,
   "available": 36.337933374301144
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 2214.0,
    "avg_px": 0.05636,
-   "upl": -3.0995999999999966,
+   "upl": -4.051619999999996,
    "margin": 24.964526617219985,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 77.0,
    "avg_px": 0.1623,
-   "upl": -6.545000000000006,
+   "upl": -7.46899999999999,
    "margin": 25.0022154597698,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": -4.0936,
+   "upl": -4.876199999999989,
    "margin": 38.86740459,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 4.803399999999807,
+   "upl": 4.577799999999804,
    "margin": 19.87799247,
    "algos": [
     {
@@ -152,7 +152,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 14.288999999999993,
+   "upl": 15.963399999999986,
    "margin": 49.8146,
    "algos": [
     {
@@ -352,14 +352,6 @@
    "expires_at": "2026-12-23T14:45:00+08:00"
   },
   {
-   "id": "R67AS-ZHIPUUSDT",
-   "symbol": "ZHIPUUSDT",
-   "direction": "short",
-   "trigger_price": 60.45,
-   "void_price": 61.99,
-   "expires_at": "2026-12-23T14:45:00+08:00"
-  },
-  {
    "id": "R67AS-TRUSTUSDT",
    "symbol": "TRUSTUSDT",
    "direction": "short",
@@ -393,12 +385,6 @@
   }
  ],
  "watch_events": [
-  {
-   "id": "R66US-JELLYJELLY",
-   "event": "fired",
-   "ts": "2026-12-22 22:00:35",
-   "detail": "已按预批单市价执行（保证金 50.00U）"
-  },
   {
    "id": "R66US-SOXL",
    "event": "triggered",
@@ -452,6 +438,12 @@
    "event": "void",
    "ts": "2026-12-23 09:30:30",
    "detail": "15m 收盘 29.39 命中作废 {\"kind\": \"close_above\", \"price\": 29.3}"
+  },
+  {
+   "id": "R67AS-ZHIPUUSDT",
+   "event": "skipped_r",
+   "ts": "2026-12-23 09:45:25",
+   "detail": "15m 收盘 57.95 触发但复算 R=1.16<min_r 1.9，不开火"
   }
  ],
  "applied_seqs": {
