@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 14:43:04",
+ "ts": "2026-12-23 14:48:24",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 198.32469089243946,
+  "total": 198.88479089243947,
   "available": 79.55210068882224
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 2.9799999999999818,
+   "upl": 3.4269999999999947,
    "margin": 25.052873373617462,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 2.387599999999805,
+   "upl": 2.3499999999998065,
    "margin": 19.87281683,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 18.649799999999974,
+   "upl": 18.815399999999983,
    "margin": 49.8146,
    "algos": [
     {
@@ -274,23 +274,8 @@
    "time": "2026-12-19 10:17:58"
   }
  ],
- "active_watches": [
-  {
-   "id": "R67AS-PONSUSDT",
-   "symbol": "PONSUSDT",
-   "direction": "short",
-   "trigger_price": 0.12727,
-   "void_price": 0.1402,
-   "expires_at": "2026-12-23T14:45:00+08:00"
-  }
- ],
+ "active_watches": [],
  "watch_events": [
-  {
-   "id": "R66US-LA",
-   "event": "fired",
-   "ts": "2026-12-23 05:00:31",
-   "detail": "已按预批单市价执行（保证金 38.89U）"
-  },
   {
    "id": "MK-ONDO-20261223",
    "event": "triggered",
@@ -344,6 +329,12 @@
    "event": "fired",
    "ts": "2026-12-23 11:15:24",
    "detail": "已按预批单市价执行（保证金 25.00U）"
+  },
+  {
+   "id": "R67AS-PONSUSDT",
+   "event": "expired",
+   "ts": "2026-12-23 14:45:12",
+   "detail": "expires_at=2026-12-23T14:45:00+08:00"
   }
  ],
  "applied_seqs": {
