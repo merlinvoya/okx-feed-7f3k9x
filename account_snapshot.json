@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 09:28:52",
+ "ts": "2026-12-23 09:34:14",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 201.3948125112907,
+  "total": 202.7039525112907,
   "available": 36.337933374301144
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 2214.0,
    "avg_px": 0.05636,
-   "upl": -2.6125200000000013,
+   "upl": -2.5903799999999944,
    "margin": 24.964526617219985,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 77.0,
    "avg_px": 0.1623,
-   "upl": -6.1600000000000055,
+   "upl": -6.082999999999992,
    "margin": 25.0022154597698,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": -3.3110000000000115,
+   "upl": -3.1303999999999976,
    "margin": 38.86740459,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 5.3955999999998125,
+   "upl": 4.925599999999813,
    "margin": 19.87799247,
    "algos": [
     {
@@ -152,7 +152,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 13.258599999999989,
+   "upl": 14.712199999999974,
    "margin": 49.8146,
    "algos": [
     {
@@ -344,14 +344,6 @@
  ],
  "active_watches": [
   {
-   "id": "R67AS-MINIMAXUSDT",
-   "symbol": "MINIMAXUSDT",
-   "direction": "short",
-   "trigger_price": 28.71,
-   "void_price": 29.3,
-   "expires_at": "2026-12-23T14:45:00+08:00"
-  },
-  {
    "id": "R67AS-PONSUSDT",
    "symbol": "PONSUSDT",
    "direction": "short",
@@ -401,12 +393,6 @@
   }
  ],
  "watch_events": [
-  {
-   "id": "R66US-JELLYJELLY",
-   "event": "triggered",
-   "ts": "2026-12-22 22:00:31",
-   "detail": "15m 收盘 0.02605 命中触发 {\"kind\": \"close_above\", \"price\": 0.02582}"
-  },
   {
    "id": "R66US-JELLYJELLY",
    "event": "fired",
@@ -460,6 +446,12 @@
    "event": "skipped_r",
    "ts": "2026-12-23 07:00:06",
    "detail": "15m 收盘 0.05705 触发但复算 R=1.63<min_r 1.9，不开火"
+  },
+  {
+   "id": "R67AS-MINIMAXUSDT",
+   "event": "void",
+   "ts": "2026-12-23 09:30:30",
+   "detail": "15m 收盘 29.39 命中作废 {\"kind\": \"close_above\", \"price\": 29.3}"
   }
  ],
  "applied_seqs": {
