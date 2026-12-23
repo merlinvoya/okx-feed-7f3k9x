@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-23 12:32:28",
+ "ts": "2026-12-23 12:37:47",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 197.7809433124395,
-  "available": 28.53174508407094
+  "total": 197.30027379243947,
+  "available": 46.789174566290924
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 1.5048999999999955,
+   "upl": 1.4154999999999889,
    "margin": 25.052873373617462,
    "algos": [
     {
@@ -45,46 +45,12 @@
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
-   "symbol": "STRKUSDT",
-   "inst_id": "STRK-USDT-SWAP",
-   "direction": "long",
-   "size": 2214.0,
-   "avg_px": 0.05636,
-   "upl": -6.664139999999997,
-   "margin": 24.958499002219984,
-   "algos": [
-    {
-     "sl": 0.05328,
-     "tp": null,
-     "sz": 2214.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.06358,
-     "sz": 554.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.06691,
-     "sz": 1660.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
    "symbol": "LAUSDT",
    "inst_id": "LA-USDT-SWAP",
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": -5.598600000000002,
+   "upl": -5.89960000000001,
    "margin": 38.87710902253131,
    "algos": [
     {
@@ -118,7 +84,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 3.4215999999998084,
+   "upl": 3.684799999999811,
    "margin": 19.87281683,
    "algos": [
     {
@@ -152,7 +118,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 17.987399999999976,
+   "upl": 17.692999999999984,
    "margin": 49.8146,
    "algos": [
     {
@@ -201,6 +167,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "STRKUSDT",
+   "inst_id": "STRK-USDT-SWAP",
+   "realized_pnl": -6.761169037780014,
+   "close_px": 0.05336,
+   "time": "2026-12-23 12:32:58"
+  },
   {
    "symbol": "ONDOUSDT",
    "inst_id": "ONDO-USDT-SWAP",
@@ -333,13 +306,6 @@
    "realized_pnl": -2.5105028709702286,
    "close_px": 0.7561,
    "time": "2026-12-19 00:47:43"
-  },
-  {
-   "symbol": "XRPUSDT",
-   "inst_id": "XRP-USDT-SWAP",
-   "realized_pnl": -3.1224634789058676,
-   "close_px": 0.7696,
-   "time": "2026-12-19 00:47:42"
   }
  ],
  "active_watches": [
@@ -416,7 +382,7 @@
  ],
  "applied_seqs": {
   "feed": 173,
-  "commands": 56,
+  "commands": 57,
   "watch": 30
  },
  "waiting_plans": [],
