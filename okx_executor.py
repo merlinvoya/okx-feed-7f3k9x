@@ -588,7 +588,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.58"
+VERSION = "2.0.59"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -713,7 +713,21 @@ class OkxClient:
         digest = hmac.new(self.secret.encode("utf-8"), msg, hashlib.sha256).digest()
         return base64.b64encode(digest).decode()
 
-    def request(self, method, path, body_obj=None, signed=True):
+    @staticmethod
+    def _check_code(resp, method, path):
+        """code 校验（2026-12-23 审计）：expect_code0 的调用 code 非
+        "0" 抛 RuntimeError，不许把接口拒绝当成功继续。默认不查——
+        place_order 的 sCode 分支（51008 等资金/合规终局）、clOrdId
+        反查 51603 等路径靠读 code/sCode 自行裁决，全局抛错会打断。"""
+        code = resp.get("code") if isinstance(resp, dict) else None
+        if code != "0":
+            msg = resp.get("msg") if isinstance(resp, dict) else ""
+            raise RuntimeError(f"{method} {path} 返回 code={code}"
+                               f"（{msg or '无 msg'}）")
+        return resp
+
+    def request(self, method, path, body_obj=None, signed=True,
+                expect_code0=False):
         body = json.dumps(body_obj) if body_obj is not None else ""
         if self.dry_run and method in ("POST",):
             log(f"[演练] 不发送：{method} {path} {body}")
@@ -744,7 +758,10 @@ class OkxClient:
                 req.add_header("OK-ACCESS-PASSPHRASE", self.passphrase)
             try:
                 with urllib.request.urlopen(req, timeout=20) as resp:
-                    return json.loads(resp.read().decode("utf-8"))
+                    _r = json.loads(resp.read().decode("utf-8"))
+                    if expect_code0:
+                        self._check_code(_r, method, path)
+                    return _r
             except urllib.error.HTTPError as e:
                 raw = e.read().decode("utf-8", "ignore")
                 raise RuntimeError(f"HTTP {e.code} {method} {path}: {raw[:300]}")
@@ -801,7 +818,10 @@ class OkxClient:
         # 双向持仓模式下逐仓设杠杆必须带 posSide，否则 OKX 报 51000 Parameter posSide error
         if pos_side and pos_side != "net":
             body["posSide"] = pos_side
-        return self.request("POST", "/api/v5/account/set-leverage", body)
+        # 2026-12-23 审计：set_leverage 失败必须抛错、不继续下单——
+        # 旧版不判 code，杠杆没设上照样下单，止损/强平全错位
+        return self.request("POST", "/api/v5/account/set-leverage", body,
+                            expect_code0=True)
 
     def place_order(self, body):
         return self.request("POST", "/api/v5/trade/order", body)
@@ -4099,7 +4119,7 @@ def _selftest_inner():
     calls = []
 
     class Fake(OkxClient):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             calls.append((method, path, body_obj))
             if "instruments" in path:
                 return {"code": "0", "data": [{"ctVal": "1", "lotSz": "1", "minSz": "1", "tickSz": "0.0001"}]}
@@ -4158,7 +4178,7 @@ def _selftest_inner():
     # "net"：set-leverage 不带 posSide、下单体 posSide="net"（旧版拿
     # "net" 与原值直比永不命中、二号首单被 51000 卡死，见 changelog）
     class FakeNet(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "account/config" in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": [{"posMode": "net_mode"}]}
@@ -4178,6 +4198,21 @@ def _selftest_inner():
     assert len(_lev) == 1 and "posSide" not in (_lev[0][2] or {}), _lev
     _nposts = [c for c in calls if c[0] == "POST" and "trade/order" in c[1]]
     assert len(_nposts) == 1 and _nposts[0][2].get("posSide") == "net", _nposts
+    # 2026-12-23 审计：set_leverage 判 code——_check_code 非 "0" 抛错、
+    # "0" 放行；set_leverage 必须带 expect_code0=True（失败不继续下单）
+    assert OkxClient._check_code({"code": "0"}, "POST", "/x") == {"code": "0"}
+    try:
+        OkxClient._check_code({"code": "51000", "msg": "posSide error"},
+                              "POST", "/api/v5/account/set-leverage")
+        raise AssertionError("code 非 0 必须抛错")
+    except RuntimeError as _e:
+        assert "51000" in str(_e)
+    _kw = {}
+    _c0 = OkxClient.__new__(OkxClient)
+    _c0.request = lambda m, p, b=None, signed=True, expect_code0=False: \
+        _kw.update(expect_code0=expect_code0) or {"code": "0"}
+    _c0.set_leverage("BTC-USDT-SWAP", 5, "net")
+    assert _kw.get("expect_code0") is True, _kw
     # v2.0.26 双模式：限价挂单（假现价 0.30 在入场 0.28 的等待侧）→
     # post_only 带 px、止盈止损随单挂、placed 带 timeout_hours
     calls.clear()
@@ -4288,7 +4323,7 @@ def _selftest_inner():
 
     # 余额不足：可用 10U < 全单 25U＋缓冲 → InsufficientBalance，且不发出任何下单
     class FakeLowBal(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "account/balance" in path:
                 return {"code": "0", "data": [{"details": [{"availBal": "10"}]}]}
             return super().request(method, path, body_obj, signed)
@@ -4336,7 +4371,7 @@ def _selftest_inner():
 
     # 了结记账：持仓历史有实现盈亏 -3.5 → 今日已实现亏损 += 3.5；取不到 → 按 risk 全额计
     class FakeHist(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "positions-history" in path:
                 return {"code": "0", "data": [{"instId": "NES-USDT-SWAP", "realizedPnl": "-3.5"}]}
             if "account/positions" in path:
@@ -4348,7 +4383,7 @@ def _selftest_inner():
     assert e10.state["watching"] == [] and abs(e10.state["day_realized_loss"] - 3.5) < 1e-9, e10.state
 
     class FakeNoHist(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "positions-history" in path:
                 return {"code": "0", "data": []}
             if "account/positions" in path:
@@ -4361,7 +4396,7 @@ def _selftest_inner():
 
     # v2.0.10 回归：同标的同方向双单同时了结 → 聚合实现盈亏只计一次（rp=-10 只 +10，不是 +20）
     class FakeHistPair(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "positions-history" in path:
                 return {"code": "0", "data": [{"instId": "HYPE-USDT-SWAP", "realizedPnl": "-10"}]}
             if "account/positions" in path:
@@ -4377,7 +4412,7 @@ def _selftest_inner():
 
     # v2.0.10 回归：双单了结且实现盈亏取不到 → 按组内 risk 之和只计一次（7.0+6.5=13.5）
     class FakeNoHistPair(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "positions-history" in path:
                 return {"code": "0", "data": []}
             if "account/positions" in path:
@@ -4395,7 +4430,7 @@ def _selftest_inner():
     # since 落在两行之间 → 只取新集盈亏；since 晚于两行 → None（不串账）
     _t_old, _t_new = 1_700_000_000_000, 1_700_003_600_000  # 毫秒，相隔 1h
     class FakeHistTwo(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "positions-history" in path:
                 return {"code": "0", "data": [
                     {"instId": "NES-USDT-SWAP", "realizedPnl": "-7.0", "uTime": str(_t_new)},
@@ -4414,7 +4449,7 @@ def _selftest_inner():
     # v2.0.25 回归（F14a）：部分成交按比例切分风险——placed 与 watching
     # 两边 risk 合计恒等于原 risk，不再双计
     class FakePartial(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 return {"code": "0", "data": [{"state": "partially_filled", "accFillSz": "5"}]}
             return super().request(method, path, body_obj, signed)
@@ -4432,7 +4467,7 @@ def _selftest_inner():
     # v2.0.25 回归（F14b）：保本仓 risk=0 了结也先查实现盈亏——history
     # 返回 -1.5 → day_realized_loss 增加 1.5（旧逻辑直接跳过、永远漏记）
     class FakeHistBE(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "positions-history" in path:
                 return {"code": "0", "data": [{"instId": "NES-USDT-SWAP", "realizedPnl": "-1.5"}]}
             if "account/positions" in path:
@@ -4448,7 +4483,7 @@ def _selftest_inner():
 
     # 未上架：instruments 返回空 → InstrumentMissing
     class FakeNoInst(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "instruments" in path:
                 return {"code": "0", "data": []}
             return super().request(method, path, body_obj, signed)
@@ -4460,7 +4495,7 @@ def _selftest_inner():
 
     # 仓位了结侦测：跟踪中的仓位在持仓接口里消失 → 停止跟踪；还在 → 继续跟踪
     class FakeNoPos(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "account/positions" in path:
                 return {"code": "0", "data": []}
             return super().request(method, path, body_obj, signed)
@@ -4470,7 +4505,7 @@ def _selftest_inner():
     assert e3.state["watching"] == [], "仓位已了结应停止跟踪"
 
     class FakeHasPos(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "account/positions" in path:
                 return {"code": "0", "data": [{"instId": "NES-USDT-SWAP", "posSide": "long", "pos": "10", "notionalUsd": "125"}]}
             return super().request(method, path, body_obj, signed)
@@ -4544,7 +4579,7 @@ def _selftest_inner():
             self._be_last = last
             self._be_amend_ok = amend_ok
             self._be_algos = algos
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "orders-algo-pending" in path:
                 calls.append((method, path, body_obj))
                 if self._be_algos is not None:
@@ -4673,7 +4708,7 @@ def _selftest_inner():
             super().__init__(cfg)
             self._sy_pos = positions
             self._sy_algos = algos
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "account/positions" in path and "positions-history" not in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": self._sy_pos or []}
@@ -4761,7 +4796,7 @@ def _selftest_inner():
             super().__init__(cfg)
             self._bf_pos = positions
             self._bf_algos = algos
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "account/positions" in path and "positions-history" not in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": self._bf_pos or []}
@@ -4870,7 +4905,7 @@ def _selftest_inner():
     # F1 下单前 clOrdId 反查：单已存在 → 收编进 placed、不发下单 POST；
     # 查单异常 → BudgetWait 绝不盲下；已取消 → 照常下单
     class FakeDup(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": [{"ordId": "EXIST1", "state": "live",
@@ -4885,7 +4920,7 @@ def _selftest_inner():
     assert eD.state["handled"].get("TDUP") == "placed", "收编也应与 placed 一起写 handled（F2a）"
 
     class FakeLookupFail(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 raise RuntimeError("网络错误 GET /api/v5/trade/order: boom")
             return super().request(method, path, body_obj, signed)
@@ -4899,7 +4934,7 @@ def _selftest_inner():
         "查单异常绝不许盲下"
 
     class FakeCanceled(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": [{"ordId": "OLD1", "state": "canceled", "sz": "416"}]}
@@ -4913,7 +4948,7 @@ def _selftest_inner():
     # 回答，须放行走正常下单并记 placed（v2.0.19 前被当查询失败无限
     # BudgetWait，第一笔新单 R5-EU-SOXL 被永久卡住）
     class FakeNoOrder(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 calls.append((method, path, body_obj))
                 return {"code": "51603", "data": []}
@@ -4928,7 +4963,7 @@ def _selftest_inner():
     # v2.0.20 回归：反查返回其他非 0 code（如 50011）仍按查询失败
     # BudgetWait、本轮绝不下单
     class FakeLookupOtherCode(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 calls.append((method, path, body_obj))
                 return {"code": "50011", "data": []}
@@ -4985,7 +5020,7 @@ def _selftest_inner():
     # F7 市价单回退闸：拉不到现价 → BudgetWait 不下单；现价越 TP → SkipPlan；
     # 现价未越线但相对计划入场偏离 >5% → BudgetWait
     class FakeNoTick(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "market/ticker" in path:
                 return {"code": "0", "data": []}
             return super().request(method, path, body_obj, signed)
@@ -5002,7 +5037,7 @@ def _selftest_inner():
         def __init__(self, cfg, last):
             super().__init__(cfg)
             self._tk = last
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "market/ticker" in path:
                 return {"code": "0", "data": [{"last": self._tk}]}
             return super().request(method, path, body_obj, signed)
@@ -5098,7 +5133,7 @@ def _selftest_inner():
 
     # F4 急停撤单覆盖 partially_filled
     class FakeStop(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": [{"state": "partially_filled", "accFillSz": "10"}]}
@@ -5118,7 +5153,7 @@ def _selftest_inner():
     # F13 查询 code 非 0 不当事实：reconcile 不得了结；order_status 抛错；
     # manage_placed 撤单 sCode 非 0 保留 placed、为 0 才摘除
     class FakeBadCode(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "account/positions" in path and "positions-history" not in path:
                 return {"code": "51000", "data": [], "msg": "boom"}
             return super().request(method, path, body_obj, signed)
@@ -5129,7 +5164,7 @@ def _selftest_inner():
     assert len(eR.state["watching"]) == 1, "positions 返回 code 非 0 时不许判了结"
 
     class FakeBadOrd(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 return {"code": "51000", "data": [], "msg": "boom"}
             return super().request(method, path, body_obj, signed)
@@ -5143,7 +5178,7 @@ def _selftest_inner():
         def __init__(self, cfg, scode):
             super().__init__(cfg)
             self._scode = scode
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": [{"state": "live", "accFillSz": "0"}]}
@@ -5228,7 +5263,7 @@ def _selftest_inner():
         def __init__(self, cfg, positions=None):
             super().__init__(cfg)
             self._cmd_pos = positions
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "close-position" in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": [{"instId": "PIEVERSE-USDT-SWAP", "posSide": "long"}]}
@@ -5344,7 +5379,7 @@ def _selftest_inner():
             self._scode = scode
             self._ostate = ostate
             self.cancel_calls = 0
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "GET" and "trade/order?" in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": [{"state": self._ostate, "accFillSz": self._fill}]}
@@ -5428,7 +5463,7 @@ def _selftest_inner():
         def __init__(self, cfg):
             super().__init__(cfg)
             self.reqs = []
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             self.reqs.append(path)
             if "positions-history" in path:
                 return {"code": "0", "data": [{"instId": "SOXL-USDT-SWAP",
@@ -5534,7 +5569,7 @@ def _selftest_inner():
         assert _gh3.count("PUT") == 1, "PUT 失败只记日志、不许重试"
         # v2.0.21：余额取不到（balance.total=None）→ 整段跳过、GitHub 零请求，防空快照覆盖好快照
         class FakeSnapNoBal(FakeSnap):
-            def request(self, method, path, body_obj=None, signed=True):
+            def request(self, method, path, body_obj=None, signed=True, **_kw):
                 if "account/balance" in path:
                     self.reqs.append(path)
                     return {"code": "0", "data": []}
@@ -5742,7 +5777,7 @@ def _selftest_inner():
     assert Executor._watch_plan_bad(dict(_w, trigger={"kind": "touch", "price": 0.3})) is not None
 
     class FakeWatch(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "candles" in path:
                 # 最新在前：一根在途根 + 两根已收盘（触发根收 0.29 < 0.30、量 20）
                 return {"code": "0", "data": [
@@ -5765,7 +5800,7 @@ def _selftest_inner():
     # v2.0.32 武装时刻下限：触发根收盘时刻早于 armed_at 不许凭旧根开火，
     # 晚于 armed_at 才照常开火（根 ts 用真实 epoch ms，收盘＝ts＋900000）
     class FakeWatch2(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "candles" in path:
                 return {"code": "0", "data": [
                     _wc(1700002700000, 0.295, "10", "0"),
@@ -5856,7 +5891,7 @@ def _selftest_inner():
     assert eW4._collect_snapshot()["order_errors"][0]["id"] == "X"
     # v2.0.52：合规限制拒绝 → SkipPlan 终局，不无限重试
     class FakeCompliance(Fake):
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if method == "POST" and "trade/order" in path:
                 return {"code": "1", "data": [{"sCode": "51155", "sMsg":
                         "You can't trade this pair or borrow this crypto due to local compliance restrictions. "}]}
@@ -5957,7 +5992,7 @@ def _selftest_inner():
             self._fail_tp2 = fail_tp2
             self.algo_posts = []
             self.cancel_algo_calls = []
-        def request(self, method, path, body_obj=None, signed=True):
+        def request(self, method, path, body_obj=None, signed=True, **_kw):
             if "account/positions" in path and "positions-history" not in path:
                 calls.append((method, path, body_obj))
                 return {"code": "0", "data": self._sp_pos or []}
