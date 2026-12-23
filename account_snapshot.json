@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 15:30:12",
+ "ts": "2026-12-23 15:35:13",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 196.2176908924395,
+  "total": 196.06979089243947,
   "available": 79.55210068882224
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 2.994899999999997,
+   "upl": 2.7117999999999824,
    "margin": 25.052873373617462,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 3.2429999999998125,
+   "upl": 3.562599999999806,
    "margin": 19.87281683,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 15.668999999999993,
+   "upl": 15.503399999999987,
    "margin": 49.8146,
    "algos": [
     {
@@ -274,23 +274,8 @@
    "time": "2026-12-19 10:17:58"
   }
  ],
- "active_watches": [
-  {
-   "id": "R68EU-SOXLUSDT",
-   "symbol": "SOXLUSDT",
-   "direction": "short",
-   "trigger_price": 35.95,
-   "void_price": 37.1,
-   "expires_at": "2026-12-23T21:15:00+08:00"
-  }
- ],
+ "active_watches": [],
  "watch_events": [
-  {
-   "id": "MK-ONDO-20261223",
-   "event": "triggered",
-   "ts": "2026-12-23 06:30:08",
-   "detail": "15m 收盘 0.1619 命中触发 {\"kind\": \"close_above\", \"price\": 0.1595}"
-  },
   {
    "id": "MK-ONDO-20261223",
    "event": "fired",
@@ -344,12 +329,18 @@
    "event": "expired",
    "ts": "2026-12-23 14:45:12",
    "detail": "expires_at=2026-12-23T14:45:00+08:00"
+  },
+  {
+   "id": "R68EU-SOXLUSDT",
+   "event": "void",
+   "ts": "2026-12-23 15:30:15",
+   "detail": "15m 收盘 37.72 命中作废 {\"kind\": \"close_above\", \"price\": 37.1}"
   }
  ],
  "applied_seqs": {
   "feed": 173,
   "commands": 58,
-  "watch": 32
+  "watch": 33
  },
  "waiting_plans": [],
  "order_errors": [
