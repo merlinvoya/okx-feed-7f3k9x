@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-23 12:37:47",
+ "ts": "2026-12-23 12:43:07",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 197.30027379243947,
-  "available": 46.789174566290924
+  "total": 196.80019089243947,
+  "available": 79.55210068882224
  },
  "positions": [
   {
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 1.4154999999999889,
+   "upl": 1.3707999999999856,
    "margin": 25.052873373617462,
    "algos": [
     {
@@ -43,40 +43,6 @@
    ]
   },
   {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "LAUSDT",
-   "inst_id": "LA-USDT-SWAP",
-   "direction": "long",
-   "size": 602.0,
-   "avg_px": 0.03229,
-   "upl": -5.89960000000001,
-   "margin": 38.87710902253131,
-   "algos": [
-    {
-     "sl": 0.02995,
-     "tp": null,
-     "sz": 602.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.0391,
-     "sz": 452.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.03744,
-     "sz": 150.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
    "be_moved": true,
    "be_trigger_r": 1.0,
    "symbol": "USELESSUSDT",
@@ -84,7 +50,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 3.684799999999811,
+   "upl": 3.609599999999814,
    "margin": 19.87281683,
    "algos": [
     {
@@ -118,7 +84,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 17.692999999999984,
+   "upl": 17.527399999999975,
    "margin": 49.8146,
    "algos": [
     {
@@ -167,6 +133,13 @@
   }
  ],
  "recent_history": [
+  {
+   "symbol": "LAUSDT",
+   "inst_id": "LA-USDT-SWAP",
+   "realized_pnl": -6.211426777468691,
+   "close_px": 0.03129,
+   "time": "2026-12-23 12:39:36"
+  },
   {
    "symbol": "STRKUSDT",
    "inst_id": "STRK-USDT-SWAP",
@@ -299,13 +272,6 @@
    "realized_pnl": -0.9800114749615078,
    "close_px": 0.000985,
    "time": "2026-12-19 10:17:58"
-  },
-  {
-   "symbol": "TRUMPUSDT",
-   "inst_id": "TRUMP-USDT-SWAP",
-   "realized_pnl": -2.5105028709702286,
-   "close_px": 0.7561,
-   "time": "2026-12-19 00:47:43"
   }
  ],
  "active_watches": [
@@ -382,7 +348,7 @@
  ],
  "applied_seqs": {
   "feed": 173,
-  "commands": 57,
+  "commands": 58,
   "watch": 30
  },
  "waiting_plans": [],
