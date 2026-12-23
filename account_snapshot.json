@@ -1,39 +1,426 @@
 {
- "ts": "2026-12-23 22:53:08",
+ "ts": "2026-12-23 22:53:22",
  "version": "2.0.60",
- "halted": true,
+ "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 10000.0,
-  "available": 10000.0
+  "total": 193.64073674666423,
+  "available": 5.063503588822237
  },
- "positions": [],
+ "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "JELLYJELLYUSDT",
+   "inst_id": "JELLYJELLY-USDT-SWAP",
+   "direction": "short",
+   "size": 105.0,
+   "avg_px": 0.0236253333333335,
+   "upl": -0.2589999999982433,
+   "margin": 49.6132,
+   "algos": [
+    {
+     "sl": 0.02541,
+     "tp": null,
+     "sz": 105.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.0179,
+     "sz": 79.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.01856,
+     "sz": 26.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "TAOUSDT",
+   "inst_id": "TAO-USDT-SWAP",
+   "direction": "short",
+   "size": 76.0,
+   "avg_px": 162.43184210526317,
+   "upl": 1.453000000000003,
+   "margin": 24.68964,
+   "algos": [
+    {
+     "sl": 170.1,
+     "tp": null,
+     "sz": 76.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 140.17,
+     "sz": 57.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 141.21,
+     "sz": 19.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "TRUSTUSDT",
+   "inst_id": "TRUST-USDT-SWAP",
+   "direction": "short",
+   "size": 149.0,
+   "avg_px": 0.08385,
+   "upl": 7.8820999999999835,
+   "margin": 25.219637837840445,
+   "algos": [
+    {
+     "sl": 0.08991,
+     "tp": null,
+     "sz": 149.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.04798,
+     "sz": 112.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.06539,
+     "sz": 37.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
+  {
+   "be_moved": true,
+   "be_trigger_r": 1.0,
+   "symbol": "USELESSUSDT",
+   "inst_id": "USELESS-USDT-SWAP",
+   "direction": "long",
+   "size": 94.0,
+   "avg_px": 0.1057900000000002,
+   "upl": 1.2877999999998138,
+   "margin": 19.86255532,
+   "algos": [
+    {
+     "sl": 0.10573,
+     "tp": null,
+     "sz": 94.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.12365,
+     "sz": 24.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.13437,
+     "sz": 70.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "CBRSUSDT",
+   "inst_id": "CBRS-USDT-SWAP",
+   "direction": "short",
+   "size": 1.84,
+   "avg_px": 135.3657608695652,
+   "upl": 9.008199999999984,
+   "margin": 49.8146,
+   "algos": [
+    {
+     "sl": 146.13,
+     "tp": null,
+     "sz": 0.92,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 101.45,
+     "sz": 0.69,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 104.5,
+     "sz": 0.23,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": 146.13,
+     "tp": null,
+     "sz": 0.92,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 104.5,
+     "sz": 0.23,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 101.45,
+     "sz": 0.69,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  }
+ ],
  "recent_history": [
   {
-   "symbol": "",
-   "inst_id": "",
-   "realized_pnl": null,
-   "close_px": null,
-   "time": null
+   "symbol": "LAUSDT",
+   "inst_id": "LA-USDT-SWAP",
+   "realized_pnl": -6.211426777468691,
+   "close_px": 0.03129,
+   "time": "2026-12-23 12:39:36"
+  },
+  {
+   "symbol": "STRKUSDT",
+   "inst_id": "STRK-USDT-SWAP",
+   "realized_pnl": -6.761169037780014,
+   "close_px": 0.05336,
+   "time": "2026-12-23 12:32:58"
+  },
+  {
+   "symbol": "ONDOUSDT",
+   "inst_id": "ONDO-USDT-SWAP",
+   "realized_pnl": -7.813105540230201,
+   "close_px": 0.1523,
+   "time": "2026-12-23 10:23:10"
+  },
+  {
+   "symbol": "SOXLUSDT",
+   "inst_id": "SOXL-USDT-SWAP",
+   "realized_pnl": -15.047154636291614,
+   "close_px": 38.77,
+   "time": "2026-12-23 05:52:39"
+  },
+  {
+   "symbol": "XPLUSDT",
+   "inst_id": "XPL-USDT-SWAP",
+   "realized_pnl": -0.5438313474902816,
+   "close_px": 0.02412,
+   "time": "2026-12-23 05:50:50"
+  },
+  {
+   "symbol": "RIVERUSDT",
+   "inst_id": "RIVER-USDT-SWAP",
+   "realized_pnl": -10.642883599850425,
+   "close_px": 1.0701735414954807,
+   "time": "2026-12-23 04:40:48"
+  },
+  {
+   "symbol": "GALAUSDT",
+   "inst_id": "GALA-USDT-SWAP",
+   "realized_pnl": -5.859583149997488,
+   "close_px": 0.0007537842444136,
+   "time": "2026-12-23 01:15:10"
+  },
+  {
+   "symbol": "JELLYJELLYUSDT",
+   "inst_id": "JELLYJELLY-USDT-SWAP",
+   "realized_pnl": -4.50336750000224,
+   "close_px": 0.02565,
+   "time": "2026-12-22 22:32:28"
+  },
+  {
+   "symbol": "ASTSUSDT",
+   "inst_id": "ASTS-USDT-SWAP",
+   "realized_pnl": 0.26281229,
+   "close_px": 32.03,
+   "time": "2026-12-22 20:47:22"
+  },
+  {
+   "symbol": "FOGOUSDT",
+   "inst_id": "FOGO-USDT-SWAP",
+   "realized_pnl": -16.94588468402076,
+   "close_px": 0.0012386214926006,
+   "time": "2026-12-22 20:31:53"
+  },
+  {
+   "symbol": "EDENUSDT",
+   "inst_id": "EDEN-USDT-SWAP",
+   "realized_pnl": -27.34176263999886,
+   "close_px": 0.0667485108115444,
+   "time": "2026-12-21 13:56:00"
+  },
+  {
+   "symbol": "USELESSUSDT",
+   "inst_id": "USELESS-USDT-SWAP",
+   "realized_pnl": 14.217560162566723,
+   "close_px": 0.1234775,
+   "time": "2026-12-20 20:22:03"
+  },
+  {
+   "symbol": "APRUSDT",
+   "inst_id": "APR-USDT-SWAP",
+   "realized_pnl": -0.6209802024429291,
+   "close_px": 0.0211,
+   "time": "2026-12-20 13:23:23"
+  },
+  {
+   "symbol": "EGLDUSDT",
+   "inst_id": "EGLD-USDT-SWAP",
+   "realized_pnl": -2.6663703,
+   "close_px": 2.501,
+   "time": "2026-12-20 03:48:23"
+  },
+  {
+   "symbol": "SOXSUSDT",
+   "inst_id": "SOXS-USDT-SWAP",
+   "realized_pnl": 6.178914,
+   "close_px": 32.76,
+   "time": "2026-12-20 00:54:04"
+  },
+  {
+   "symbol": "NVDAUSDT",
+   "inst_id": "NVDA-USDT-SWAP",
+   "realized_pnl": 3.670810854663714,
+   "close_px": 141.18,
+   "time": "2026-12-20 00:54:03"
+  },
+  {
+   "symbol": "MEMEUSDT",
+   "inst_id": "MEME-USDT-SWAP",
+   "realized_pnl": 12.20488787558451,
+   "close_px": 0.0003549507635598,
+   "time": "2026-12-20 00:54:01"
+  },
+  {
+   "symbol": "CFXUSDT",
+   "inst_id": "CFX-USDT-SWAP",
+   "realized_pnl": -2.7792895273791483,
+   "close_px": 0.03064,
+   "time": "2026-12-20 00:54:00"
+  },
+  {
+   "symbol": "AXTIUSDT",
+   "inst_id": "AXTI-USDT-SWAP",
+   "realized_pnl": 17.84901135,
+   "close_px": 41.0575,
+   "time": "2026-12-20 00:53:58"
+  },
+  {
+   "symbol": "GALAUSDT",
+   "inst_id": "GALA-USDT-SWAP",
+   "realized_pnl": -0.9800114749615078,
+   "close_px": 0.000985,
+   "time": "2026-12-19 10:17:58"
   }
  ],
  "active_watches": [],
- "watch_events": [],
- "applied_seqs": {
-  "feed": null,
-  "commands": null,
-  "watch": null
- },
- "waiting_plans": [
+ "watch_events": [
   {
-   "id": "HALT-T1",
-   "symbol": "NESUSDT",
-   "direction": "long",
-   "entry": 0.3,
-   "margin_usdt": 25.0,
-   "margin_effective": 25.0,
-   "required_available": 26.0
+   "id": "R67AS-USARUSDT",
+   "event": "void",
+   "ts": "2026-12-23 10:15:23",
+   "detail": "15m 收盘 5.49 命中作废 {\"kind\": \"close_below\", \"price\": 5.531}"
+  },
+  {
+   "id": "R67AS-WDCUSDT",
+   "event": "skipped_r",
+   "ts": "2026-12-23 10:15:24",
+   "detail": "15m 收盘 348.17 触发但复算 R=1.87<min_r 1.9，不开火"
+  },
+  {
+   "id": "R67AS-TRUSTUSDT",
+   "event": "triggered",
+   "ts": "2026-12-23 11:15:20",
+   "detail": "15m 收盘 0.08385 命中触发 {\"kind\": \"close_below\", \"price\": 0.08395}"
+  },
+  {
+   "id": "R67AS-TRUSTUSDT",
+   "event": "fired",
+   "ts": "2026-12-23 11:15:24",
+   "detail": "已按预批单市价执行（保证金 25.00U）"
+  },
+  {
+   "id": "R67AS-PONSUSDT",
+   "event": "expired",
+   "ts": "2026-12-23 14:45:12",
+   "detail": "expires_at=2026-12-23T14:45:00+08:00"
+  },
+  {
+   "id": "R68EU-SOXLUSDT",
+   "event": "void",
+   "ts": "2026-12-23 15:30:15",
+   "detail": "15m 收盘 37.72 命中作废 {\"kind\": \"close_above\", \"price\": 37.1}"
+  },
+  {
+   "id": "R69US-TAOUSDT",
+   "event": "triggered",
+   "ts": "2026-12-23 21:45:01",
+   "detail": "15m 收盘 162.31 命中触发 {\"kind\": \"close_below\", \"price\": 162.62}"
+  },
+  {
+   "id": "R69US-TAOUSDT",
+   "event": "fired",
+   "ts": "2026-12-23 21:45:07",
+   "detail": "已按预批单市价执行（保证金 25.00U）"
+  },
+  {
+   "id": "R69US-JELLYJELLYUSDT",
+   "event": "triggered",
+   "ts": "2026-12-23 21:45:07",
+   "detail": "15m 收盘 0.02365 命中触发 {\"kind\": \"close_below\", \"price\": 0.02373}"
+  },
+  {
+   "id": "R69US-JELLYJELLYUSDT",
+   "event": "fired",
+   "ts": "2026-12-23 21:45:12",
+   "detail": "已按预批单市价执行（保证金 50.00U）"
   }
  ],
- "order_errors": []
+ "applied_seqs": {
+  "feed": 176,
+  "commands": 59,
+  "watch": 34
+ },
+ "waiting_plans": [],
+ "order_errors": [
+  {
+   "id": "R52-PI-LIMIT-20261218",
+   "ts": "2026-12-18 11:32:31",
+   "error": "RuntimeError: OKX 拒绝下单：You can't trade this pair or borrow this crypto due to local compliance restrictions. "
+  },
+  {
+   "id": "R53-HMSTR-LIVE",
+   "ts": "2026-12-18 18:03:07",
+   "error": "RuntimeError: 网络错误 POST /api/v5/trade/order: <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1032)>"
+  }
+ ]
 }
