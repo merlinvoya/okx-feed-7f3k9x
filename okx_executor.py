@@ -706,6 +706,11 @@ F16/F30-F34/F36/F37；不推 GitHub 由主代理统一推送）：
     （不可管理条目不永久保留）；resume 顺延上限 7 天、
     halted_since 缺失不复活已过期条目（取代 v2.0.62 低5
     给满 15 分钟窗口径）、halt 期间新武装只顺延武装后时长
+
+v2.0.64（2026-12-23，执行链减肥，行为零变化）：删锁利段死代码
+（lock_r 已钳死 0，split_lock_sizes/place_plan 锁利分支/
+attachAlgoOrds 锁利单永不可达）、未引用常量 GH_SNAPSHOT_URL 与
+锁别名；tick 内重复 _effective_margin/_max_margin 合并复用。
 """
 
 import base64
@@ -728,7 +733,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 BASE = "https://www.okx.com"
-VERSION = "2.0.63"
+VERSION = "2.0.64"
 # 主代理工作参数（2026-12-01 用户嫌 25U 寒酸后上调；本金 300 多 U 口径）：
 # 单笔保证金上限与单日亏损预算自 v2.0.8 起以此常量为准，
 # 原 config 两键（max_margin_per_order_usdt / daily_max_loss_budget_usdt）不再生效。
@@ -746,8 +751,6 @@ FEED_BASES = [
 FEED_SYNC_SECONDS = 10
 # v2.0.19：账户快照上报——github_token 只许碰仓库里这一个文件路径，写死不许他用
 SNAPSHOT_SECONDS = 300
-GH_SNAPSHOT_URL = ("https://api.github.com/repos/merlinvoya/okx-feed-7f3k9x"
-                   "/contents/account_snapshot.json")
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1287,22 +1290,6 @@ def split_tp_sizes(total, lot, min_sz):
     return tp1_units * lot, tp2_units * lot
 
 
-def split_lock_sizes(total, lot, min_sz):
-    """v2.0.48：锁利分段张数（纯函数）：锁利 25%／TP1 25%／TP2 余仓约 50%，
-    各段按 lot 取整且不小于 min_sz；拆不出三段（任一段 <min_sz）返回 None，
-    调用方退回 split_tp_sizes 分段（TP1 25%/TP2 75%）。返回 (lock_sz, tp1_sz, tp2_sz)。"""
-    if lot <= 0:
-        lot = 1
-    units = int(round(float(total) / lot))
-    min_units = max(1, int(math.ceil(min_sz / lot - 1e-9)))
-    lock_u = int(round(units * 0.25))
-    tp1_u = int(round(units * 0.25))
-    tp2_u = units - lock_u - tp1_u
-    if min(lock_u, tp1_u, tp2_u) < min_units:
-        return None
-    return lock_u * lot, tp1_u * lot, tp2_u * lot
-
-
 def _ver_tuple(v):
     """语义版本转可比较元组："2.0.17" → (2, 0, 17)；解析不了返回 None"""
     try:
@@ -1489,9 +1476,6 @@ class Executor:
         self._last_sync = 0.0
         self._last_snapshot = 0.0  # v2.0.19：快照上报节流（内存时间戳，重启后首轮可立即报）
         self._ntfy_thread = None  # v2.0.23：ntfy 订阅线程（无密钥时不启、恒为 None）
-        # M6：与主线程 save_json 共用全局 state 锁（旧 _ntfy_lock 名保留）
-        self._state_lock = _STATE_LOCK
-        self._ntfy_lock = _STATE_LOCK
         self._ntfy_last_id = self.state.get("ntfy_last_msg_id")  # v2.0.38：ntfy since 回放锚点（最后成功消费的消息 id，持久化在 state）
         self._no_exec = False  # 自测时置 True：自更新只校验换文件、不真的重启进程
         self.breakeven_enabled = True  # v2.0.12：保本移位开关；--once 模式由 main() 关掉
@@ -1853,16 +1837,9 @@ class Executor:
             if (is_long and not tp2 > tp) or (not is_long and not tp2 < tp):
                 tp1_sz, tp2_sz = float(total_contracts), 0.0
                 tp2 = tp
-        # v2.0.48 锁利段（v2.0.49 起缺省关）：显式 lock_r>0 且锁利价在 TP1 内侧、三段可拆才启用，否则走 TP1 25%/TP2 75% 分段
+        # 锁利段已取消（H9 lock_r 强制 0，见上）：新单 lock 字段恒
+        # 0/None 写进 placed 记录，存量仓 lock 字段照旧由 relayout 处理
         lock_sz, lock_px = 0.0, None
-        if lock_r > 0 and tp2_sz > 0:
-            _dist = abs(entry - float(o["stop"]))
-            _lp = entry + lock_r * _dist if is_long else entry - lock_r * _dist
-            if (is_long and _lp < tp) or (not is_long and _lp > tp):
-                _ls = split_lock_sizes(total_contracts, lot, min_sz)
-                if _ls is not None:
-                    lock_sz, tp1_sz, tp2_sz = _ls
-                    lock_px = _lp
         if market and event_ioc:
             # v2.0.47⑦：IOC 限价封顶 entry 沿事件方向 ±0.5R（见 changelog）
             ord_type = "ioc"
@@ -1882,9 +1859,6 @@ class Executor:
             {"slTriggerPx": fmt_px(float(o["stop"]), tick), "slOrdPx": "-1",
              "slTriggerPxType": "mark", "sz": fmt_sz(total_contracts)},
         ]
-        if lock_sz > 0 and lock_px is not None:
-            attach.append({"tpTriggerPx": fmt_px(lock_px, tick), "tpOrdPx": "-1",
-                           "tpTriggerPxType": "mark", "sz": fmt_sz(lock_sz)})
         attach.append({"tpTriggerPx": fmt_px(tp, tick), "tpOrdPx": "-1",
                        "tpTriggerPxType": "mark", "sz": fmt_sz(tp1_sz)})
         if tp2_sz > 0:
@@ -2072,7 +2046,7 @@ class Executor:
                 _bad = "缺 id/symbol 或 direction 非法"
             else:
                 try:
-                    self._effective_margin(o)
+                    _eff_m = self._effective_margin(o)
                 except (TypeError, ValueError):
                     _bad = "margin_usdt/margin_final 不可解析或非正"
             if _bad:
@@ -2104,12 +2078,14 @@ class Executor:
                 self._clear_waiting(oid)
                 continue
             # v2.0.47⑨：按生效保证金（放大/margin_final 后）对本实例上限校验
-            _eff_m = self._effective_margin(o)
-            if _eff_m > self._max_margin():
-                log(f"跳过 {oid}：生效保证金 {_eff_m:g}U 超本实例上限 {self._max_margin():g}U，标记已处理（调小保证金后再删 state 中该条）")
+            # （_eff_m 已在上方畸形校验时算过，同层不重复算；place_plan
+            # 入口仍独立复算，那是纵深防御不删）
+            _cap_m = self._max_margin()
+            if _eff_m > _cap_m:
+                log(f"跳过 {oid}：生效保证金 {_eff_m:g}U 超本实例上限 {_cap_m:g}U，标记已处理（调小保证金后再删 state 中该条）")
                 self._record_order_error(
                     oid, f"skipped_margin：生效保证金 {_eff_m:g}U 超本实例"
-                         f"上限 {self._max_margin():g}U", kind="skipped_margin")
+                         f"上限 {_cap_m:g}U", kind="skipped_margin")
                 self.state["handled"][oid] = "skipped_margin"
                 self._clear_waiting(oid)
                 continue
@@ -4354,8 +4330,9 @@ class Executor:
         """计划/指令/watch 带 target 时只许目标实例处理：不匹配返回原因
         字符串，匹配或未带 target（缺省 both）返回 None。"""
         t = str(item.get("target") or "both").strip()
-        if t in ("main", "acc2") and t != self._instance_id():
-            return f"target={t} 非本实例（{self._instance_id()}）"
+        _iid = self._instance_id()
+        if t in ("main", "acc2") and t != _iid:
+            return f"target={t} 非本实例（{_iid}）"
         return None
 
     # ---- v2.0.19 账户快照上报 ----
@@ -5812,11 +5789,6 @@ def _selftest_inner():
     assert ex._policy_skip(dict(plan, id="P4", limit=True, kind="conditional")) is not None
     # v2.0.33 分段止盈：split_tp_sizes 纯函数矩阵——偶数/奇数/单张/
     # minSz 边界/lot 步进
-    assert split_lock_sizes(416, 1, 1) == (104, 104, 208)
-    assert split_lock_sizes(4, 1, 1) == (1, 1, 2)
-    assert split_lock_sizes(3, 1, 1) == (1, 1, 1)
-    assert split_lock_sizes(2, 1, 1) is None, "三段拆不出退回旧分段"
-    assert split_lock_sizes(10, 1, 5) is None, "minSz 边界拆不出三段"
     assert split_tp_sizes(100, 1, 1) == (25, 75)
     assert split_tp_sizes(101, 1, 1) == (25, 76), "TP1 25% 四舍五入、余数归 TP2"
     assert split_tp_sizes(416, 1, 1) == (104, 312)
