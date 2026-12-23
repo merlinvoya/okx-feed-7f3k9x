@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 10:11:30",
+ "ts": "2026-12-23 10:16:49",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 200.52961251129068,
+  "total": 200.6125325112907,
   "available": 36.337933374301144
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "long",
    "size": 2214.0,
    "avg_px": 0.05636,
-   "upl": -3.5202600000000026,
+   "upl": -3.321000000000003,
    "margin": 24.964526617219985,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 77.0,
    "avg_px": 0.1623,
-   "upl": -6.6990000000000105,
+   "upl": -6.776000000000002,
    "margin": 25.0022154597698,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "long",
    "size": 602.0,
    "avg_px": 0.03229,
-   "upl": -5.237400000000016,
+   "upl": -4.635399999999999,
    "margin": 38.86740459,
    "algos": [
     {
@@ -118,7 +118,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 4.173599999999804,
+   "upl": 4.474399999999805,
    "margin": 19.87799247,
    "algos": [
     {
@@ -152,7 +152,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 16.75459999999997,
+   "upl": 15.889799999999974,
    "margin": 49.8146,
    "algos": [
     {
@@ -366,37 +366,9 @@
    "trigger_price": 0.3348,
    "void_price": 0.322,
    "expires_at": "2026-12-23T14:45:00+08:00"
-  },
-  {
-   "id": "R67AS-USARUSDT",
-   "symbol": "USARUSDT",
-   "direction": "long",
-   "trigger_price": 5.696,
-   "void_price": 5.531,
-   "expires_at": "2026-12-23T14:45:00+08:00"
-  },
-  {
-   "id": "R67AS-WDCUSDT",
-   "symbol": "WDCUSDT",
-   "direction": "short",
-   "trigger_price": 348.67,
-   "void_price": 354.34,
-   "expires_at": "2026-12-23T14:45:00+08:00"
   }
  ],
  "watch_events": [
-  {
-   "id": "R66US-SOXL",
-   "event": "triggered",
-   "ts": "2026-12-22 23:00:27",
-   "detail": "15m 收盘 36.76 命中触发 {\"kind\": \"close_below\", \"price\": 37.06}"
-  },
-  {
-   "id": "R66US-SOXL",
-   "event": "fired",
-   "ts": "2026-12-22 23:00:30",
-   "detail": "已按预批单市价执行（保证金 50.00U）"
-  },
   {
    "id": "MK-SOXS-20261223",
    "event": "void",
@@ -444,6 +416,18 @@
    "event": "skipped_r",
    "ts": "2026-12-23 09:45:25",
    "detail": "15m 收盘 57.95 触发但复算 R=1.16<min_r 1.9，不开火"
+  },
+  {
+   "id": "R67AS-USARUSDT",
+   "event": "void",
+   "ts": "2026-12-23 10:15:23",
+   "detail": "15m 收盘 5.49 命中作废 {\"kind\": \"close_below\", \"price\": 5.531}"
+  },
+  {
+   "id": "R67AS-WDCUSDT",
+   "event": "skipped_r",
+   "ts": "2026-12-23 10:15:24",
+   "detail": "15m 收盘 348.17 触发但复算 R=1.87<min_r 1.9，不开火"
   }
  ],
  "applied_seqs": {
