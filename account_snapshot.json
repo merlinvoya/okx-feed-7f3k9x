@@ -1,7 +1,7 @@
 {
- "ts": "2026-12-23 22:53:06",
+ "ts": "2026-12-23 22:53:08",
  "version": "2.0.60",
- "halted": false,
+ "halted": true,
  "balance": {
   "ccy": "USDT",
   "total": 10000.0,
@@ -26,25 +26,7 @@
  },
  "waiting_plans": [
   {
-   "id": "BAD1",
-   "symbol": null,
-   "direction": null,
-   "entry": null,
-   "margin_usdt": null,
-   "margin_effective": null,
-   "required_available": null
-  },
-  {
-   "id": "BAD2",
-   "symbol": "NESUSDT",
-   "direction": "long",
-   "entry": null,
-   "margin_usdt": null,
-   "margin_effective": null,
-   "required_available": null
-  },
-  {
-   "id": "GOOD1",
+   "id": "HALT-T1",
    "symbol": "NESUSDT",
    "direction": "long",
    "entry": 0.3,
