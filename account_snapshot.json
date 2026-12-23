@@ -1,10 +1,10 @@
 {
- "ts": "2026-12-23 21:24:05",
+ "ts": "2026-12-23 21:29:17",
  "version": "2.0.58",
  "halted": false,
  "balance": {
   "ccy": "USDT",
-  "total": 199.94619384666245,
+  "total": 200.32089384666244,
   "available": 79.55210068882224
  },
  "positions": [
@@ -16,7 +16,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 6.600699999999985,
+   "upl": 6.555999999999981,
    "margin": 25.219637837840445,
    "algos": [
     {
@@ -50,7 +50,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 3.816399999999812,
+   "upl": 4.0795999999998145,
    "margin": 19.86255532,
    "algos": [
     {
@@ -84,7 +84,7 @@
    "direction": "short",
    "size": 1.84,
    "avg_px": 135.3657608695652,
-   "upl": 15.06179999999997,
+   "upl": 15.245799999999985,
    "margin": 49.8146,
    "algos": [
     {
@@ -274,7 +274,24 @@
    "time": "2026-12-19 10:17:58"
   }
  ],
- "active_watches": [],
+ "active_watches": [
+  {
+   "id": "R69US-TAOUSDT",
+   "symbol": "TAOUSDT",
+   "direction": "short",
+   "trigger_price": 162.62,
+   "void_price": 165.12,
+   "expires_at": "2026-12-24T08:45:00+08:00"
+  },
+  {
+   "id": "R69US-JELLYJELLYUSDT",
+   "symbol": "JELLYJELLYUSDT",
+   "direction": "short",
+   "trigger_price": 0.02373,
+   "void_price": 0.02467,
+   "expires_at": "2026-12-24T08:45:00+08:00"
+  }
+ ],
  "watch_events": [
   {
    "id": "MK-ONDO-20261223",
@@ -340,7 +357,7 @@
  "applied_seqs": {
   "feed": 174,
   "commands": 59,
-  "watch": 33
+  "watch": 34
  },
  "waiting_plans": [],
  "order_errors": [
