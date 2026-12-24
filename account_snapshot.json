@@ -1,186 +1,50 @@
 {
- "ts": "2026-12-24 16:44:24",
+ "ts": "2026-12-24 16:49:46",
  "version": "2.0.64",
  "halted": false,
  "halted_since": null,
  "balance": {
   "ccy": "USDT",
-  "total": 173.40734036721065,
-  "available": 22.939094005654407
+  "total": 172.41749381221067,
+  "available": 172.41749381221067
  },
- "positions": [
+ "positions": [],
+ "recent_history": [
   {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "ONDOUSDT",
-   "inst_id": "ONDO-USDT-SWAP",
-   "direction": "long",
-   "size": 42.0,
-   "avg_px": 0.1656,
-   "upl": 0.4200000000000004,
-   "margin": 13.928138345446374,
-   "algos": [
-    {
-     "sl": 0.1528,
-     "tp": null,
-     "sz": 42.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.2036,
-     "sz": 10.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.2098,
-     "sz": 32.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "NOTUSDT",
-   "inst_id": "NOT-USDT-SWAP",
-   "direction": "long",
-   "size": 4369.0,
-   "avg_px": 0.0002863476081485,
-   "upl": -2.729580000079653,
-   "margin": 25.803660741098415,
-   "algos": [
-    {
-     "sl": 0.0002697,
-     "tp": null,
-     "sz": 4369.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.0003451,
-     "sz": 3277.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.0003349,
-     "sz": 1092.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "JELLYJELLYUSDT",
-   "inst_id": "JELLYJELLY-USDT-SWAP",
-   "direction": "short",
-   "size": 105.0,
-   "avg_px": 0.0236253333333335,
-   "upl": -1.308999999998237,
-   "margin": 49.41928285175,
-   "algos": [
-    {
-     "sl": 0.02541,
-     "tp": null,
-     "sz": 105.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.0179,
-     "sz": 79.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.01856,
-     "sz": 26.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "TRUSTUSDT",
-   "inst_id": "TRUST-USDT-SWAP",
-   "direction": "short",
-   "size": 149.0,
-   "avg_px": 0.08385,
-   "upl": 6.257999999999993,
-   "margin": 25.494039263339555,
-   "algos": [
-    {
-     "sl": 0.08991,
-     "tp": null,
-     "sz": 149.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.04798,
-     "sz": 112.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.06539,
-     "sz": 37.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  },
-  {
-   "be_moved": true,
-   "be_trigger_r": 1.0,
    "symbol": "USELESSUSDT",
    "inst_id": "USELESS-USDT-SWAP",
-   "direction": "long",
-   "size": 94.0,
-   "avg_px": 0.1057900000000002,
-   "upl": 13.347999999999809,
-   "margin": 19.83570516,
-   "algos": [
-    {
-     "sl": 0.10573,
-     "tp": null,
-     "sz": 94.0,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 0.12365,
-     "sz": 24.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 0.13437,
-     "sz": 70.0,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
-  }
- ],
- "recent_history": [
+   "realized_pnl": 12.766280059999811,
+   "close_px": 0.11954,
+   "time": "2026-12-24 16:47:10"
+  },
+  {
+   "symbol": "TRUSTUSDT",
+   "inst_id": "TRUST-USDT-SWAP",
+   "realized_pnl": 6.250535663339507,
+   "close_px": 0.0799132214765101,
+   "time": "2026-12-24 16:47:10"
+  },
+  {
+   "symbol": "JELLYJELLYUSDT",
+   "inst_id": "JELLYJELLY-USDT-SWAP",
+   "realized_pnl": -1.8566901482482514,
+   "close_px": 0.02376,
+   "time": "2026-12-24 16:47:10"
+  },
+  {
+   "symbol": "NOTUSDT",
+   "inst_id": "NOT-USDT-SWAP",
+   "realized_pnl": -1.509874298981733,
+   "close_px": 0.000281384321355,
+   "time": "2026-12-24 16:47:10"
+  },
+  {
+   "symbol": "ONDOUSDT",
+   "inst_id": "ONDO-USDT-SWAP",
+   "realized_pnl": 0.074123345446374,
+   "close_px": 0.1659,
+   "time": "2026-12-24 16:47:10"
+  },
   {
    "symbol": "HBARUSDT",
    "inst_id": "HBAR-USDT-SWAP",
@@ -285,41 +149,6 @@
    "realized_pnl": 14.217560162566723,
    "close_px": 0.1234775,
    "time": "2026-12-20 20:22:03"
-  },
-  {
-   "symbol": "APRUSDT",
-   "inst_id": "APR-USDT-SWAP",
-   "realized_pnl": -0.6209802024429291,
-   "close_px": 0.0211,
-   "time": "2026-12-20 13:23:23"
-  },
-  {
-   "symbol": "EGLDUSDT",
-   "inst_id": "EGLD-USDT-SWAP",
-   "realized_pnl": -2.6663703,
-   "close_px": 2.501,
-   "time": "2026-12-20 03:48:23"
-  },
-  {
-   "symbol": "SOXSUSDT",
-   "inst_id": "SOXS-USDT-SWAP",
-   "realized_pnl": 6.178914,
-   "close_px": 32.76,
-   "time": "2026-12-20 00:54:04"
-  },
-  {
-   "symbol": "NVDAUSDT",
-   "inst_id": "NVDA-USDT-SWAP",
-   "realized_pnl": 3.670810854663714,
-   "close_px": 141.18,
-   "time": "2026-12-20 00:54:03"
-  },
-  {
-   "symbol": "MEMEUSDT",
-   "inst_id": "MEME-USDT-SWAP",
-   "realized_pnl": 12.20488787558451,
-   "close_px": 0.0003549507635598,
-   "time": "2026-12-20 00:54:01"
   }
  ],
  "active_watches": [],
