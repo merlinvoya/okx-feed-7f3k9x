@@ -1,12 +1,12 @@
 {
- "ts": "2026-12-24 16:55:04",
+ "ts": "2026-12-24 17:29:40",
  "version": "2.0.64",
  "halted": false,
  "halted_since": null,
  "balance": {
   "ccy": "USDT",
-  "total": 172.41749381221067,
-  "available": 172.41749381221067
+  "total": 0.4174938122106643,
+  "available": 0.4174938122106643
  },
  "positions": [],
  "recent_history": [
