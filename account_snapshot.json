@@ -1,11 +1,11 @@
 {
- "ts": "2026-12-24 10:10:43",
+ "ts": "2026-12-24 10:15:56",
  "version": "2.0.64",
  "halted": false,
  "halted_since": null,
  "balance": {
   "ccy": "USDT",
-  "total": 173.88580901242307,
+  "total": 177.12490901242302,
   "available": 40.16001816065441
  },
  "positions": [
@@ -17,7 +17,7 @@
    "direction": "short",
    "size": 27.6,
    "avg_px": 0.0452,
-   "upl": -1.1040000000000125,
+   "upl": -1.2696000000000058,
    "margin": 24.96298008,
    "algos": [
     {
@@ -51,7 +51,7 @@
    "direction": "short",
    "size": 105.0,
    "avg_px": 0.0236253333333335,
-   "upl": -0.8889999999982177,
+   "upl": 1.6310000000017526,
    "margin": 49.52369904767631,
    "algos": [
     {
@@ -85,7 +85,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 6.630499999999993,
+   "upl": 6.913599999999987,
    "margin": 25.39249023409077,
    "algos": [
     {
@@ -119,7 +119,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 9.362399999999814,
+   "upl": 9.963999999999803,
    "margin": 19.84672149,
    "algos": [
     {
@@ -409,12 +409,18 @@
    "event": "fired",
    "ts": "2026-12-23 21:45:12",
    "detail": "已按预批单市价执行（保证金 50.00U）"
+  },
+  {
+   "id": "MK-NOTUSDT-long",
+   "event": "skipped_r",
+   "ts": "2026-12-24 10:15:27",
+   "detail": "15m 收盘 0.0002923 触发但复算 R=1.88<min_r 1.9，不开火"
   }
  ],
  "applied_seqs": {
   "feed": 177,
   "commands": 61,
-  "watch": 34
+  "watch": 35
  },
  "waiting_plans": [],
  "waiting_plans_error": null,
@@ -436,6 +442,13 @@
    "id": "R53-HMSTR-LIVE",
    "ts": "2026-12-18 18:03:07",
    "error": "RuntimeError: 网络错误 POST /api/v5/trade/order: <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1032)>"
+  },
+  {
+   "id": "MK-NOTUSDT-long",
+   "ts": "2026-12-24 10:15:27",
+   "ts_epoch": 1798078527.7514982,
+   "kind": "skipped_r",
+   "error": "watch skipped_r：15m 收盘 0.0002923 触发但复算 R=1.88<min_r 1.9，不开火"
   }
  ]
 }
