@@ -1,12 +1,12 @@
 {
- "ts": "2026-12-24 09:39:42",
+ "ts": "2026-12-24 09:44:44",
  "version": "2.0.64",
  "halted": false,
  "halted_since": null,
  "balance": {
   "ccy": "USDT",
-  "total": 193.68164981242305,
-  "available": 1.0542589606544066
+  "total": 193.98252901242304,
+  "available": 60.180438160654404
  },
  "positions": [
   {
@@ -17,7 +17,7 @@
    "direction": "short",
    "size": 27.6,
    "avg_px": 0.0452,
-   "upl": -0.3588000000000141,
+   "upl": -0.3864000000000034,
    "margin": 24.96298008,
    "algos": [
     {
@@ -51,7 +51,7 @@
    "direction": "short",
    "size": 105.0,
    "avg_px": 0.0236253333333335,
-   "upl": 0.1610000000017761,
+   "upl": 0.5810000000017589,
    "margin": 49.52369904767631,
    "algos": [
     {
@@ -85,7 +85,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 4.663699999999991,
+   "upl": 5.036199999999991,
    "margin": 25.39249023409077,
    "algos": [
     {
@@ -119,7 +119,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 9.033399999999812,
+   "upl": 8.83599999999981,
    "margin": 19.84672149,
    "algos": [
     {
@@ -144,64 +144,16 @@
      "tp_type": "mark"
     }
    ]
-  },
-  {
-   "be_moved": false,
-   "be_trigger_r": 1.0,
-   "symbol": "CBRSUSDT",
-   "inst_id": "CBRS-USDT-SWAP",
-   "direction": "short",
-   "size": 1.84,
-   "avg_px": 135.3657608695652,
-   "upl": 9.615400000000006,
-   "margin": 49.8146,
-   "algos": [
-    {
-     "sl": 146.13,
-     "tp": null,
-     "sz": 0.92,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 101.45,
-     "sz": 0.69,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 104.5,
-     "sz": 0.23,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": 146.13,
-     "tp": null,
-     "sz": 0.92,
-     "sl_type": "mark",
-     "tp_type": ""
-    },
-    {
-     "sl": null,
-     "tp": 104.5,
-     "sz": 0.23,
-     "sl_type": "",
-     "tp_type": "mark"
-    },
-    {
-     "sl": null,
-     "tp": 101.45,
-     "sz": 0.69,
-     "sl_type": "",
-     "tp_type": "mark"
-    }
-   ]
   }
  ],
  "recent_history": [
+  {
+   "symbol": "CBRSUSDT",
+   "inst_id": "CBRS-USDT-SWAP",
+   "realized_pnl": 9.187042700000001,
+   "close_px": 130.24,
+   "time": "2026-12-24 09:43:39"
+  },
   {
    "symbol": "TAOUSDT",
    "inst_id": "TAO-USDT-SWAP",
@@ -334,13 +286,6 @@
    "realized_pnl": -2.7792895273791483,
    "close_px": 0.03064,
    "time": "2026-12-20 00:54:00"
-  },
-  {
-   "symbol": "AXTIUSDT",
-   "inst_id": "AXTI-USDT-SWAP",
-   "realized_pnl": 17.84901135,
-   "close_px": 41.0575,
-   "time": "2026-12-20 00:53:58"
   }
  ],
  "active_watches": [],
