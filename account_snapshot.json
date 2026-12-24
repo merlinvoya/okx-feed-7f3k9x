@@ -1,14 +1,48 @@
 {
- "ts": "2026-12-24 12:11:12",
+ "ts": "2026-12-24 12:16:35",
  "version": "2.0.64",
  "halted": false,
  "halted_since": null,
  "balance": {
   "ccy": "USDT",
-  "total": 171.03424374009717,
-  "available": 15.076411525654407
+  "total": 172.29251774009717,
+  "available": 1.1312355256544069
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "ONDOUSDT",
+   "inst_id": "ONDO-USDT-SWAP",
+   "direction": "long",
+   "size": 42.0,
+   "avg_px": 0.1656,
+   "upl": 0.0419999999999954,
+   "margin": 13.9104,
+   "algos": [
+    {
+     "sl": 0.1528,
+     "tp": null,
+     "sz": 42.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.2036,
+     "sz": 10.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.2098,
+     "sz": 32.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -17,7 +51,7 @@
    "direction": "long",
    "size": 4369.0,
    "avg_px": 0.0002863476081485,
-   "upl": -3.428620000079646,
+   "upl": -2.7732700000796537,
    "margin": 25.539173990417734,
    "algos": [
     {
@@ -51,7 +85,7 @@
    "direction": "short",
    "size": 27.6,
    "avg_px": 0.0452,
-   "upl": -0.5244000000000074,
+   "upl": -0.6348000000000029,
    "margin": 24.96298008,
    "algos": [
     {
@@ -85,7 +119,7 @@
    "direction": "short",
    "size": 105.0,
    "avg_px": 0.0236253333333335,
-   "upl": -3.198999999998233,
+   "upl": -2.3589999999982307,
    "margin": 49.50091012162624,
    "algos": [
     {
@@ -119,7 +153,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 7.449999999999986,
+   "upl": 7.494699999999989,
    "margin": 25.447354252476902,
    "algos": [
     {
@@ -153,7 +187,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 10.368199999999803,
+   "upl": 10.198999999999803,
    "margin": 19.84123377,
    "algos": [
     {
@@ -322,23 +356,7 @@
    "time": "2026-12-20 00:54:00"
   }
  ],
- "active_watches": [
-  {
-   "id": "MK-ONDOUSDT-long",
-   "symbol": "ONDOUSDT",
-   "direction": "long",
-   "trigger_price": 0.1651,
-   "void_price": 0.16,
-   "margin": 14.0,
-   "min_r": 1.9,
-   "pending_fire": false,
-   "pending_reason": null,
-   "armed_at": 1798083782122.0,
-   "fire_deadline": null,
-   "last_fire_error": null,
-   "expires_at": "2026-12-24T13:38:00+08:00"
-  }
- ],
+ "active_watches": [],
  "watch_events": [
   {
    "id": "R66US-SOXL",
@@ -465,6 +483,18 @@
    "event": "skipped_r",
    "ts": "2026-12-24 10:15:27",
    "detail": "15m 收盘 0.0002923 触发但复算 R=1.88<min_r 1.9，不开火"
+  },
+  {
+   "id": "MK-ONDOUSDT-long",
+   "event": "triggered",
+   "ts": "2026-12-24 12:15:23",
+   "detail": "15m 收盘 0.1655 命中触发 {\"kind\": \"close_above\", \"price\": 0.1651}"
+  },
+  {
+   "id": "MK-ONDOUSDT-long",
+   "event": "fired",
+   "ts": "2026-12-24 12:15:28",
+   "detail": "已按预批单市价执行（保证金 14.00U）"
   }
  ],
  "applied_seqs": {
