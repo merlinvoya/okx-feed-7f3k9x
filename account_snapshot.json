@@ -1,14 +1,48 @@
 {
- "ts": "2026-12-24 10:47:22",
+ "ts": "2026-12-24 10:52:40",
  "version": "2.0.64",
  "halted": false,
  "halted_since": null,
  "balance": {
   "ccy": "USDT",
-  "total": 174.04660901242303,
-  "available": 40.16001816065441
+  "total": 174.59597637734342,
+  "available": 15.076411525654407
  },
  "positions": [
+  {
+   "be_moved": false,
+   "be_trigger_r": 1.0,
+   "symbol": "NOTUSDT",
+   "inst_id": "NOT-USDT-SWAP",
+   "direction": "long",
+   "size": 4369.0,
+   "avg_px": 0.0002863476081485,
+   "upl": -0.1081800000796365,
+   "margin": 25.021054,
+   "algos": [
+    {
+     "sl": 0.0002697,
+     "tp": null,
+     "sz": 4369.0,
+     "sl_type": "mark",
+     "tp_type": ""
+    },
+    {
+     "sl": null,
+     "tp": 0.0003451,
+     "sz": 3277.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    },
+    {
+     "sl": null,
+     "tp": 0.0003349,
+     "sz": 1092.0,
+     "sl_type": "",
+     "tp_type": "mark"
+    }
+   ]
+  },
   {
    "be_moved": false,
    "be_trigger_r": 1.0,
@@ -17,7 +51,7 @@
    "direction": "short",
    "size": 27.6,
    "avg_px": 0.0452,
-   "upl": -1.2420000000000164,
+   "upl": -1.1040000000000125,
    "margin": 24.96298008,
    "algos": [
     {
@@ -85,7 +119,7 @@
    "direction": "short",
    "size": 149.0,
    "avg_px": 0.08385,
-   "upl": 6.21329999999999,
+   "upl": 6.317599999999991,
    "margin": 25.39249023409077,
    "algos": [
     {
@@ -119,7 +153,7 @@
    "direction": "long",
    "size": 94.0,
    "avg_px": 0.1057900000000002,
-   "upl": 9.973399999999812,
+   "upl": 10.556199999999809,
    "margin": 19.84672149,
    "algos": [
     {
@@ -418,7 +452,7 @@
   }
  ],
  "applied_seqs": {
-  "feed": 177,
+  "feed": 178,
   "commands": 61,
   "watch": 35
  },
